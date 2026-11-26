@@ -28,12 +28,16 @@ import json
 import logging
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 import numpy as np
 import pandas as pd
 
-from grabette_dataset_tools.grasp_projection_convert import _gripper_columns
+from grabette_dataset_tools.grasp_projection_convert import _gripper_pairs
+
+if TYPE_CHECKING:
+    from lerobot.datasets import LeRobotDataset
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +115,7 @@ def strip_name_prefix(root: Path, prefix: str, features: tuple[str, ...]) -> Non
     info_path.write_text(json.dumps(info, indent=4))
 
 
-def add_gripper_state(root: Path, repo_id: str, output_root: Path) -> Path:
+def add_gripper_state(root: Path, repo_id: str, output_root: Path) -> LeRobotDataset:
     """Add `observation.state` = the action's (proximal, distal) pair.
 
     Follows convert_dataset.py's convention for the 2D gripper-only
@@ -122,14 +126,17 @@ def add_gripper_state(root: Path, repo_id: str, output_root: Path) -> Path:
     from lerobot.datasets.dataset_tools import modify_features
 
     root, output_root = Path(root), Path(output_root)
-    info = json.loads((root / "meta" / "info.json").read_text())
-    if "observation.state" in info["features"]:
+    ds = LeRobotDataset(repo_id, root=root)
+    if "observation.state" in ds.features:
         raise SystemExit("observation.state already exists; nothing to add.")
 
-    names = info["features"]["action"].get("names")
-    dim = int(info["features"]["action"]["shape"][0])
-    ip, idl = _gripper_columns(names, dim)
-    logger.info("  gripper columns in action: %s -> observation.state", (ip, idl))
+    names = ds.features["action"].get("names")
+    dim = int(ds.features["action"]["shape"][0])
+    pairs = _gripper_pairs(names, dim)
+    cols = [c for _, ip, idl in pairs for c in (ip, idl)]
+    # One gripper keeps the historical unprefixed names; bimanual keeps the sides.
+    state_names = STATE_NAMES if len(pairs) == 1 else [names[c] for c in cols]
+    logger.info("  gripper columns in action: %s -> observation.state %s", cols, state_names)
 
     # Derive the state from each ROW's own action rather than from a
     # pre-assembled array. modify_features passes the row dict to a callable, so
@@ -139,24 +146,21 @@ def add_gripper_state(root: Path, repo_id: str, output_root: Path) -> Path:
     # it assigns straight into a DataFrame column.)
     def state_of_row(row, _ep_idx, _frame_in_ep):
         a = np.asarray(row["action"], dtype=np.float32)
-        return np.array([a[ip], a[idl]], dtype=np.float32)
+        return a[cols].astype(np.float32)
 
     sample = pd.read_parquet(
         sorted((root / "data").rglob("*.parquet"))[0], columns=["action"])
     arr = np.stack(sample["action"].to_numpy()).astype(np.float32)
-    logger.info("  state range prox [%.3f, %.3f] dist [%.3f, %.3f] (first file)",
-                arr[:, ip].min(), arr[:, ip].max(),
-                arr[:, idl].min(), arr[:, idl].max())
+    for name, c in zip(state_names, cols):
+        logger.info("  state range %s [%.3f, %.3f] (first file)", name, arr[:, c].min(), arr[:, c].max())
 
-    ds = LeRobotDataset(repo_id, root=root)
-    out = modify_features(
+    return modify_features(
         ds,
         add_features={"observation.state": (
-            state_of_row, {"dtype": "float32", "shape": [2], "names": STATE_NAMES})},
+            state_of_row, {"dtype": "float32", "shape": [len(cols)], "names": state_names})},
         output_dir=output_root,
         repo_id=repo_id,
     )
-    return Path(out.root)
 
 
 @click.command()
@@ -186,11 +190,10 @@ def main(src_root, dst_root, repo_id, camera, strip_prefix, task, overwrite):
     # observation.state first: modify_features writes the new dataset, so the
     # surgical edits below then apply to the copy and the source stays clean.
     logger.info("Adding observation.state")
-    out = add_gripper_state(src_root, repo_id, dst_root)
-
+    ds = add_gripper_state(src_root, repo_id, dst_root)
+    out, features = Path(ds.root), ds.features
     if camera:
-        info = json.loads((out / "meta" / "info.json").read_text())
-        vids = [k for k in info["features"] if k.startswith("observation.images.")]
+        vids = ds.meta.camera_keys
         match = [k for k in vids if k == camera or k.endswith("." + camera)]
         if not match:
             raise SystemExit(f"--camera {camera!r} matches none of {vids}")
@@ -199,6 +202,15 @@ def main(src_root, dst_root, repo_id, camera, strip_prefix, task, overwrite):
             rename_video_feature(out, match[0], "observation.images.cam0")
 
     if strip_prefix:
+        others = [n for n in features["action"].get("names") or []
+                  if not str(n).startswith(strip_prefix)]
+        if others:
+            raise SystemExit(
+                f"--strip_prefix {strip_prefix!r}: action channels {others} do not "
+                "carry it, so this is not a single prefixed arm. On a multi-arm "
+                "dataset the prefixes are how training and evaluate.py tell the "
+                "arms apart; leave them (use --cameras, not --camera, in the ACT pipeline)."
+            )
         logger.info("Stripping channel-name prefix %r", strip_prefix)
         strip_name_prefix(out, strip_prefix, ("action", "observation.state"))
 

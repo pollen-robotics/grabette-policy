@@ -169,19 +169,27 @@ def _check_gripper_channels(src, info, status):
                 "'the last two', which cannot tell radians from a normalised closure"
             )
             continue
-        last2 = tuple(str(n).lower() for n in names[-2:])
-        if last2 == PROJECTED_GRIPPER:
-            projected = True
-            _check_unit_range(src, key, status)
-        elif last2 == RAW_GRIPPER:
-            if projected is None:
-                projected = False
-            _warn_if_unit_range(src, key, status)
-        else:
-            status["errors"].append(
-                f"'{key}' last two channels are {last2}, expected "
-                f"{RAW_GRIPPER} (raw angles) or {PROJECTED_GRIPPER} (projected)"
-            )
+        # One gripper pair per arm, the last two channels of its block. Bimanual
+        # channels carry a side prefix: right_strategy, right_closure.
+        blocks = {}
+        for i, n in enumerate(names):
+            side, base = re.match(r"^((?:left|right)_)?(.*)$", str(n).lower()).groups()
+            blocks.setdefault(side, []).append((i, base))
+        for block in blocks.values():
+            cols = [i for i, _ in block[-2:]]
+            last2 = tuple(base for _, base in block[-2:])
+            if last2 == PROJECTED_GRIPPER:
+                projected = True
+                _check_unit_range(src, key, status, cols)
+            elif last2 == RAW_GRIPPER:
+                if projected is None:
+                    projected = False
+                _warn_if_unit_range(src, key, status, cols)
+            else:
+                status["errors"].append(
+                    f"'{key}' gripper channels are {last2}, expected "
+                    f"{RAW_GRIPPER} (raw angles) or {PROJECTED_GRIPPER} (projected)"
+                )
     return projected
 
 
@@ -233,9 +241,9 @@ def _check_projection_sidecar(src, projected, status):
         )
 
 
-def _check_unit_range(src, key, status):
+def _check_unit_range(src, key, status, cols):
     """Channels named (strategy, closure) are normalised, so they live in [0, 1]."""
-    lo, hi = _channel_range(src, key, status)
+    lo, hi = _channel_range(src, key, cols)
     if hi is None:
         return
     if hi > 1.0 + _UNIT_TOL or lo < -_UNIT_TOL:
@@ -245,10 +253,10 @@ def _check_unit_range(src, key, status):
         )
 
 
-def _warn_if_unit_range(src, key, status):
+def _warn_if_unit_range(src, key, status, cols):
     """Raw angles CAN happen to fit in [0, 1] rad (measured q99 0.894), so this is
     genuinely ambiguous and only a human can settle it."""
-    lo, hi = _channel_range(src, key, status)
+    lo, hi = _channel_range(src, key, cols)
     if hi is None:
         return
     if hi <= 1.0 + _UNIT_TOL:
@@ -259,8 +267,8 @@ def _warn_if_unit_range(src, key, status):
         )
 
 
-def _channel_range(src, key, status):
-    """(min, max) over the last two channels, from meta/stats.json."""
+def _channel_range(src, key, cols):
+    """(min, max) over the given gripper channels, from meta/stats.json."""
     try:
         stats = src.read_json("meta/stats.json")
     except Exception:
@@ -268,7 +276,7 @@ def _channel_range(src, key, status):
     s = stats.get(key)
     if not s or "min" not in s or "max" not in s:
         return None, None
-    return float(min(s["min"][-2:])), float(max(s["max"][-2:]))
+    return float(min(s["min"][i] for i in cols)), float(max(s["max"][i] for i in cols))
 
 
 def _check_stats(src, status):

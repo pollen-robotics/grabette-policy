@@ -403,19 +403,36 @@ def test_hand_speed_has_no_bias_at_the_ends_of_the_episode():
     assert hand_speed(pos, FPS) == pytest.approx([0.2] * 20)
 
 
-@pytest.mark.parametrize("names, expected", [
-    (["x", "y", "z", "ax", "ay", "az", "proximal", "distal"], ([0, 1, 2], False)),
+@pytest.mark.parametrize("names, arm, expected", [
+    (["x", "y", "z", "ax", "ay", "az", "proximal", "distal"], "", ([0, 1, 2], False)),
     (["right_x", "right_y", "right_z", "right_ax", "right_ay", "right_az",
-      "right_proximal", "right_distal"], ([0, 1, 2], False)),
+      "right_proximal", "right_distal"], "", ([0, 1, 2], False)),
     (["dx", "dy", "dz"] + [f"dr6d_{i}" for i in range(6)] + ["proximal", "distal"],
-     ([0, 1, 2], True)),
-    (["proximal", "distal"], None),
-    (None, None),
+     "", ([0, 1, 2], True)),
+    ([f"{s}_{c}" for s in ("left", "right") for c in ("x", "y", "z", "proximal", "distal")],
+     "right_", ([5, 6, 7], False)),
+    (["proximal", "distal"], "", None),
+    (None, "", None),
 ])
-def test_position_channels_are_found_by_name(names, expected):
+def test_position_channels_are_found_by_name(names, arm, expected):
     from grabette_dataset_tools.grasp_projection_convert import _pose_columns
 
-    assert _pose_columns(names) == expected
+    assert _pose_columns(names, arm) == expected
+
+
+_ARM = ["x", "y", "z", "ax", "ay", "az", "proximal", "distal"]
+
+
+@pytest.mark.parametrize("names, expected", [
+    ([f"left_{n}" for n in _ARM] + [f"right_{n}" for n in _ARM], [("left_", 6, 7), ("right_", 14, 15)]),
+    ([f"right_{n}" for n in _ARM], [("", 6, 7)]),
+    (_ARM, [("", 6, 7)]),
+    (None, [("", 6, 7)]),
+])
+def test_gripper_pairs_one_per_arm(names, expected):
+    from grabette_dataset_tools.grasp_projection_convert import _gripper_pairs
+
+    assert _gripper_pairs(names, 8 if names is None else len(names)) == expected
 
 
 def test_the_sidecar_records_when_the_close_fires(tmp_path):

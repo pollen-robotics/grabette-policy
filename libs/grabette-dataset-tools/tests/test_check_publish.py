@@ -133,15 +133,19 @@ def test_unnamed_channels_are_an_error(tmp_path):
     assert any("unnamed" in e for e in st["errors"]), st
 
 
-def test_projected_channels_above_one_are_an_error(tmp_path):
+@pytest.mark.parametrize("action_names, state_names, action_max", [
+    (("dx", "dy", "dz", "strategy", "closure"), ("strategy", "closure"),
+     (0.1, 0.1, 0.1, 1.5, 1.4)),
+    # bimanual: only the LEFT arm holds radians
+    (("left_dx", "left_strategy", "left_closure", "right_dx", "right_strategy", "right_closure"),
+     ("right_strategy", "right_closure"), (0.1, 1.5, 1.4, 0.1, 0.9, 1.0)),
+])
+def test_projected_channels_above_one_are_an_error(tmp_path, action_names, state_names,
+                                                   action_max):
     """Named (strategy, closure) but holding radians — the mislabel that would
     send a full close as a partial one."""
-    st = check_publish(make_root(
-        tmp_path,
-        action_names=("dx", "dy", "dz", "strategy", "closure"),
-        state_names=("strategy", "closure"),
-        action_max=(0.1, 0.1, 0.1, 1.5, 1.4),
-    ))
+    st = check_publish(make_root(tmp_path, action_names=action_names,
+                                 state_names=state_names, action_max=action_max))
     assert any("cannot leave [0, 1]" in e for e in st["errors"]), st
 
 
