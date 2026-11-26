@@ -37,6 +37,7 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pyarrow.parquet as pq
 
 from lerobot.datasets import LeRobotDataset, delete_episodes, remove_feature
 
@@ -200,8 +201,18 @@ def main():
     # Camera plan (also shown on --dry_run, so the operator sees the full effect).
     src = LeRobotDataset(args.repo_id, root=args.root)
     to_remove = cameras_to_remove(src, args.keep_cameras)
+    kept = [c for c in src.meta.video_keys if c not in to_remove]
+    # A video segment shorter than its episode (frames dropped at recording) cannot
+    # be cut by delete_episodes and would serve the next episode's frames: drop it.
+    for e in range(src.meta.total_episodes):
+        ep = src.meta.episodes[e]
+        for cam in kept:
+            span = (round(ep[f"videos/{cam}/to_timestamp"] * src.meta.fps)
+                    - round(ep[f"videos/{cam}/from_timestamp"] * src.meta.fps))
+            if span != ep["length"] and e not in reject:
+                reject.append(e)
+                logger.info(f"REJECT ep {e}: {cam} has {span} video frames for {ep['length']} data frames")
     if args.keep_cameras:
-        kept = [c for c in src.meta.video_keys if c not in to_remove]
         if to_remove:
             logger.info(f"Cameras: keeping {kept}, REMOVING {to_remove} "
                         f"(unused streams double training decode cost, and a corrupt "
@@ -225,28 +236,32 @@ def main():
             raise FileExistsError(f"{dst_root} exists; pass --overwrite_output or pick another output.")
         shutil.rmtree(dst_root)
 
-    # Order: reject episodes FIRST, strip cameras SECOND. This is the only order
-    # lerobot 0.6.0 supports: delete_episodes cannot consume remove_feature's
-    # output (its per-episode image-stats quantiles come back (3,) where
-    # aggregate_stats requires (3,1,1) → ValueError). The reverse chaining is
-    # also the historically proven path. Costs a re-encode of the soon-to-be-
-    # dropped camera during rejection — correctness over speed.
+    # Order: strip cameras FIRST, reject episodes SECOND, so delete_episodes never
+    # re-encodes a dropped camera (whose segments may not match the episode lengths).
+    # remove_feature copies the per-episode metadata as is: the removed cameras'
+    # stats/videos columns are pruned, as delete_episodes cannot aggregate them.
     work = src
-    ep_tmp = None
-    if reject:
-        target = dst_root if not to_remove else dst_root.with_name(dst_root.name + "_eptmp")
-        if target != dst_root:
-            ep_tmp = target
-            if ep_tmp.exists():
-                shutil.rmtree(ep_tmp)
-        logger.info(f"Removing {len(reject)} episode(s) ...")
-        work = delete_episodes(work, reject, output_dir=target, repo_id=args.output_repo_id)
+    cam_tmp = None
     if to_remove:
-        logger.info(f"Removing camera stream(s) {to_remove} → {dst_root}")
-        remove_feature(work, to_remove, output_dir=dst_root, repo_id=args.output_repo_id)
-        if ep_tmp is not None:
-            shutil.rmtree(ep_tmp)  # intermediate kept-episodes copy, no longer needed
-    elif not reject:
+        target = dst_root if not reject else dst_root.with_name(dst_root.name + "_camtmp")
+        if target != dst_root:
+            cam_tmp = target
+            if cam_tmp.exists():
+                shutil.rmtree(cam_tmp)
+        logger.info(f"Removing camera stream(s) {to_remove} → {target}")
+        work = remove_feature(work, to_remove, output_dir=target, repo_id=args.output_repo_id)
+        if cam_tmp is not None:
+            stale = tuple(f"{p}/{c}/" for c in to_remove for p in ("stats", "videos"))
+            for f in (cam_tmp / "meta/episodes").rglob("*.parquet"):
+                t = pq.read_table(f)
+                pq.write_table(t.drop_columns([c for c in t.column_names if c.startswith(stale)]), f)
+            work = LeRobotDataset(args.output_repo_id, root=cam_tmp)
+    if reject:
+        logger.info(f"Removing {len(reject)} episode(s) → {dst_root}")
+        delete_episodes(work, reject, output_dir=dst_root, repo_id=args.output_repo_id)
+        if cam_tmp is not None:
+            shutil.rmtree(cam_tmp)  # intermediate camera-stripped copy, no longer needed
+    elif not to_remove:
         logger.info(f"No rejects → copying to {dst_root}")
         copy_dataset(Path(work.root), dst_root, args.overwrite_output)
 
