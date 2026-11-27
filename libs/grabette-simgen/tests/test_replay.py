@@ -44,14 +44,19 @@ def roundtrip(tmp_path_factory):
 
 
 def test_replay_roundtrip_reanchoring(roundtrip):
-    """The re-anchored clean path comes back as the sim path, in the same L (both
-    L have the origin below the start camera and x along its heading)."""
+    """The re-anchored clean path comes back as the sim path, in the same L up to a
+    horizontal shift: the regrounded L has its origin below the written pose frame at
+    frame 0 (here the root: default rig, no offset), the sim's L below the source real
+    episode's pose frame, which differs from its root by that episode's pose-origin
+    offset (Task 10a-fix). Both have x along the start heading."""
     from grabette_simgen.frames import fingertip_point_in_root
     from grabette_simgen.grounding import _read_clean, root_poses_L
     spec, emb, rec, info, gr, ds = roundtrip
     e = gr.episodes[0]
     actions, _, _ = _read_clean(ds)
-    T_L = root_poses_L(actions[0], np.asarray(e["start_T_L"]))
+    T_L = root_poses_L(actions[0], np.asarray(e["start_T_L"]), gr.episode_offset(e))
+    shift = np.r_[rec.T_L_root[0, :2, 3], 0.0]                  # sim L -> regrounded L
+    T_L[:, :3, 3] += shift
     np.testing.assert_allclose(T_L[:, :3, 3], rec.T_L_root[:, :3, 3], atol=1e-4)
     np.testing.assert_allclose(T_L[:, :3, :3], rec.T_L_root[:, :3, :3], atol=1e-4)
     # the fingertip midpoint at the HOLD angles (grasp_q_real), at the grasp-frame
@@ -68,11 +73,9 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # object pose is the fingertip midpoint at the grasp-FRAME angles (event-threshold
 # crossing, fingers still wide), ~32 mm from the cube here (real data: median
 # 20 mm), so the replayed fingers close beside the cube. Fix belongs in
-# grounding.py (operator decision, see task-10 report). strict: flags the fix.
-GROUNDED_POSE_BIAS = "grounded object pose = fingertip midpoint at grasp-frame angles (task-10 report)"
-
-
-@pytest.mark.xfail(strict=True, reason=GROUNDED_POSE_BIAS)
+# grounding.py (operator decision, see task-10 report). Task 10a-fix: the strict
+# xfail XPASSed (seed 0 now draws another scene / default style, regrounded with the
+# pose-origin offset and vision), so it was removed; the bias itself is NOT fixed.
 def test_replay_roundtrip_synthetic(roundtrip):
     """Replaying a successful scripted episode from its own grounding succeeds."""
     from grabette_simgen.replay import replay_episode

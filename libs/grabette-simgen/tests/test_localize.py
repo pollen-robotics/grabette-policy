@@ -138,15 +138,13 @@ def test_localize_rejects_wrong_size():
 
 
 @pytest.mark.skipif(not (CLEAN.is_dir() and ORIG.is_dir()), reason="red-cube data absent")
-@pytest.mark.xfail(strict=True, reason="pose frame oak_l vs dcam_left + stale KB8 intrinsics; "
-                                       "re-enable after Task 10a")
 def test_real_vision_grounding():
     """Real red-cube demos: >= 80% vision poses, median spread <= 5 mm; the
     vision - fingertip xy offset is reported (sanity bound only)."""
     from grabette_simgen.grounding import extract_grounding
     from grabette_simgen.spec import DetectSpec, load_task
-    spec = load_task(RED_CUBE)                               # detect is off in task.yaml (10a)
-    spec.objects["cube"] = spec.objects["cube"].model_copy(update={"detect": DetectSpec(method="color")})
+    spec = load_task(RED_CUBE)
+    assert spec.objects["cube"].detect == DetectSpec(method="color")      # on in task.yaml (10a-fix)
     gr = extract_grounding(CLEAN, RAW_REPO, CLEAN.parent, orig_root=ORIG, spec=spec, workers=8)
     E = gr.episodes
     vis = [e for e in E if e["object_pose_source"] == "vision"]

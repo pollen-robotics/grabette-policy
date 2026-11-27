@@ -9,6 +9,9 @@ objects:
     mass: 0.015
     rgba: [0.85, 0.15, 0.1, 1]
     friction: [0.8, 0.01, 0.001]
+    # grounded pose measured in the wrist images (localize.py); enabled in Task 10a-fix
+    # (21-episode drift: slope p50 -0.005, spread p50 3.3 mm)
+    detect: {method: color}
   tray:
     shape: tray
     base: [0.165, 0.100]

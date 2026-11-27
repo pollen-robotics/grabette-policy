@@ -57,6 +57,29 @@ def level_frame_from(n, h0: float) -> np.ndarray:
     return T
 
 
+# Pose-origin offset (rig.Rig.pose_origin_offset_m, Task 10a-fix). A dataset's poses
+# are of its SLAM pose origin P, which sits at t_off from the floating scene's root
+# D (URDF dcam_left) in D's axes (same rotation): a point x_D rigid on the gripper
+# is at T_L_pose . (x_D - t_off) (frame_fit/fit.py model). So the root is
+# T_pose_root = [I | -t_off], and these two helpers are the ONLY place it is
+# applied: grounding (dataset -> root poses) and the writer (root -> dataset poses).
+
+def _T_pose_root(t_off) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, 3] = -np.asarray(t_off, dtype=float)
+    return T
+
+
+def root_from_pose(T_pose, t_off) -> np.ndarray:
+    """(...,4,4) poses of the dataset pose frame P -> poses of the scene root D."""
+    return np.asarray(T_pose, dtype=float) @ _T_pose_root(t_off)
+
+
+def pose_from_root(T_root, t_off) -> np.ndarray:
+    """(...,4,4) poses of the scene root D -> poses of the dataset pose frame P."""
+    return np.asarray(T_root, dtype=float) @ _T_pose_root(-np.asarray(t_off, dtype=float))
+
+
 # Constant anchor rotation of every clean-dataset episode (frame-0 action).
 R_ANCHOR = rotvec_to_matrix([-1.209, 1.209, -1.209])[0]
 

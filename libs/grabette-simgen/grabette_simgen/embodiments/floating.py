@@ -8,6 +8,11 @@ relpose) to the mocap body `grabette_mocap`. Moving the mocap drags the gripper
 under physics, so contacts push back on it. The two finger joints are driven by
 the scene's own compliant position actuators. The wrist camera renders through
 the rig's RPi calibration (gripette_sim FisheyeCamera(calib=...)).
+
+Every pose it takes (scene.start_T_L, plan waypoints) and records is the ROOT's;
+the dataset pose frame differs from it by the rig's pose-origin offset
+(`rig.Rig.pose_origin_offset_m`), applied only at the data boundaries: grounding
+(dataset -> root) and the writer (root -> dataset), from `record.meta`.
 """
 from typing import Callable
 
@@ -184,7 +189,10 @@ class FloatingGripette:
             images=images,
             arm_q=None,
             fps=FPS,
-            meta={"embodiment": self.name, "substeps": substeps, "pose_frame": self.rig.pose_frame},
+            # T_*_root are the scene root's (URDF dcam_left) poses; the writer shifts them
+            # into the dataset pose frame by this offset (frames.pose_from_root)
+            meta={"embodiment": self.name, "substeps": substeps, "pose_frame": self.rig.pose_frame,
+                  "pose_origin_offset_m": self.rig.pose_origin_offset_m},
         )
 
 

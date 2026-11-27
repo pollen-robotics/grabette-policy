@@ -3,7 +3,9 @@
 The poses of a dataset are in its rig's pose frame (`rig.rig_for_dataset`, from
 the raw recordings' metadata: dcam_left for the Orbbec Gemini 305, oak_l for the
 OAK-D), recorded in `meta["rig"]` with the RPi intrinsics; "root" below is that
-frame (= the floating scene's `grabette_root`).
+frame (= the floating scene's `grabette_root`), shifted by the episode's
+recording-device pose-origin offset (`device_id`, `pose_origin_offset_m` per
+episode; `rig.pose_origin_offset`, `frames.root_from_pose`).
 
 Per clean episode, in the level start frame L (`frames.level_frame_from`: z = table
 normal, origin = table point below the frame-0 root, table top at z = 0):
@@ -44,8 +46,8 @@ import openarm_gripette_simu
 from openarm_gripette_simu.retarget import relative_poses
 from scipy.spatial.transform import Rotation
 
-from .frames import fingertip_point_in_root, level_frame_from
-from .rig import Rig, default_rig, rig_for_dataset, rig_from_meta
+from .frames import fingertip_point_in_root, level_frame_from, pose_from_root, root_from_pose
+from .rig import Rig, default_rig, episode_devices, pose_origin_offset, rig_for_dataset, rig_from_meta
 
 logger = logging.getLogger(__name__)
 
@@ -176,21 +178,27 @@ def _jsonable(o):
     return o
 
 
-def root_poses_L(a: np.ndarray, T_L_cam0: np.ndarray) -> np.ndarray:
-    """(N,4,4) root (pose-frame) pose in L per frame of a clean episode's `action` rows `a`:
-    T_L_cam0 . T0^-1 . T_t (the inverse of the clean re-anchoring). T_L_cam0 =
-    inv(level_frame_from(n, h0)), which is also the episode's `start_T_L`."""
+def root_poses_L(a: np.ndarray, start_T_L: np.ndarray, t_off) -> np.ndarray:
+    """(N,4,4) scene-root pose in L per frame of a clean episode's `action` rows `a`.
+    The rows are poses of the dataset pose frame P: T_L_P(t) = T_L_P(0) . T0^-1 . T_t
+    (the inverse of the clean re-anchoring), then root = P shifted by the episode's
+    pose-origin offset t_off (`frames.root_from_pose`). start_T_L: the frame-0 ROOT
+    pose in L (the episode's `start_T_L`; T_L_P(0) = inv(level_frame_from(n, h0)))."""
     t_rel, R_rel = relative_poses(a)
     T_rel = np.tile(np.eye(4), (len(a), 1, 1))
     T_rel[:, :3, :3], T_rel[:, :3, 3] = R_rel, t_rel
-    return np.asarray(T_L_cam0, dtype=float) @ T_rel
+    return root_from_pose(pose_from_root(start_T_L, t_off) @ T_rel, t_off)
 
 
-def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None) -> dict:
+def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
+             t_off=(0.0, 0.0, 0.0)) -> dict:
     """Everything one kept episode contributes, in L (lengths m, angles deg, times s).
-    scene_xml: the rig's floating scene (gripper geometry; None = default rig)."""
+    scene_xml: the rig's floating scene (gripper geometry; None = default rig);
+    t_off: the episode's pose-origin offset. The table plane (n, h0) is in the
+    frame-0 pose frame P (depth camera), so L is P's level frame, not shifted."""
     from .writer import real_grip_to_sim
-    T_L = root_poses_L(a, np.linalg.inv(level_frame_from(n, h0)))   # root in L, per frame
+    start = root_from_pose(np.linalg.inv(level_frame_from(n, h0)), t_off)
+    T_L = root_poses_L(a, start, t_off)                             # root in L, per frame
     g, r = ev.grasp, ev.release
     F = fingertip_point_in_root(*real_grip_to_sim(a[g:g + 1, 6:8])[0], scene_xml)
     P = (T_L @ F)[:, :3, 3]                                         # hand-fixed grasp point in L
@@ -349,6 +357,11 @@ class Grounding:
         """The recording rig (meta["rig"]; a grounding without one predates rigs: oak_l)."""
         return rig_from_meta(self.meta.get("rig"))
 
+    def episode_offset(self, e: dict) -> np.ndarray:
+        """Pose-origin offset t_off of kept episode `e`: its recording device's
+        (`e["pose_origin_offset_m"]`), else the rig's dataset-level one."""
+        return np.asarray(e.get("pose_origin_offset_m", self.rig.pose_origin_offset_m), dtype=float)
+
     def to_json(self, path: Path) -> None:
         Path(path).write_text(json.dumps(
             {"meta": self.meta, "episodes": self.episodes, "excluded": self.excluded}, indent=1) + "\n")
@@ -449,6 +462,10 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         orig_map = _cvt().match_episodes(actions, _cvt().read_episodes(orig_root, "action"))
         by_orig = frame0_planes(raw_repo, orig_map, cache_dir)
         planes = {i: by_orig[o] for i, o in enumerate(orig_map)}
+    # pose-origin offset per episode: its recording device's (raw dir = orig episode),
+    # else (no raw repo / no clean -> raw map) the rig's dataset-level one
+    devices = episode_devices(raw_repo) if raw_repo is not None and orig_map is not None else None
+    offsets = {}                                    # device_id -> t_off, one table lookup each
     episodes, excluded = [], []
     for i, a in enumerate(actions):
         ids = {"episode": i, "orig_episode": None if orig_map is None else int(orig_map[i])}
@@ -457,12 +474,18 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
             excluded.append({**ids, "reason": ev.reason})
             continue
         n, h0 = planes[i]
-        episodes.append({**ids, **_episode(a, ev, n, h0, fps, scene_xml)})
+        dev = None if devices is None else devices[orig_map[i]]
+        if dev is not None and dev not in offsets:
+            offsets[dev] = pose_origin_offset(dev)
+        t_off = np.asarray(rig.pose_origin_offset_m) if dev is None else offsets[dev]
+        episodes.append({**ids, "device_id": dev, "pose_origin_offset_m": _jsonable(t_off),
+                         **_episode(a, ev, n, h0, fps, scene_xml, t_off)})
 
     obj_name, ospec = grounded_object(spec)
     if ospec is not None:
         from .skills import _half_height
-        T_eps = {e["episode"]: root_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"]))
+        T_eps = {e["episode"]: root_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"]),
+                                            e["pose_origin_offset_m"])
                  for e in episodes}
         dets = {}
         if ospec.detect is not None:
@@ -490,6 +513,8 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         "grasp_point": "fingertip midpoint (thumb_tip, finger_tip) at the grasp-frame angles",
         "frame": f"L: z = table normal, origin = table point below the frame-0 {rig.pose_frame}",
         "rig": rig.to_meta(),
+        # per-device offsets applied to the episodes (each episode also stores its own)
+        "pose_origin_offsets_m": {str(k): v for k, v in offsets.items()},
         "fingertip_crosscheck_m": xc,
         "object": obj_name,
         "object_pose": (None if ospec is None else

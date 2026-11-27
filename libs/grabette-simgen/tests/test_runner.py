@@ -96,7 +96,8 @@ PINCH_TIP_R = 0.015
 @pytest.mark.xfail(strict=False, reason="Task 10a: with the dcam_left regrounding + style pool, seed 0 "
                    "draws a low-distal style (q_real 1.23, 0.02): distal contact 18.4 mm > PINCH_TIP_R "
                    "(low-distal styles 17-21 mm, main mode 5-11 mm over seeds 0-11, old scene alike); "
-                   "controller decision, see task-10a report")
+                   "controller decision, see task-10a report. 10a-fix (offset + vision pool): "
+                   "still fails, grip_soft_tip_r contact 17.0 mm from its site")
 def test_grasp_is_pinch():
     """At the grasp hold (seed 0), only the two fingertip pads touch the cube, both of
     them, each near its tip (no palm / grip_r body geom other than the thumb tip)."""

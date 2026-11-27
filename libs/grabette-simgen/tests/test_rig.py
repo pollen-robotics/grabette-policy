@@ -75,6 +75,41 @@ def test_rig_meta_roundtrip():
     assert rig_from_meta(None).pose_frame == "oak_l"           # grounding without a rig: legacy
 
 
+# --- pose-origin offset (Task 10a-fix) ------------------------------------------------
+# Exact per-device t_off-only fits (/tmp/claude-1000/frame_fit/fit_results.json, keys
+# "<device>_t"), in the dcam_left optical frame, metres.
+FIT_OFFSET = {"grabette-35ed8c08": (0.010080070260358929, -0.023639840584212816, -1.5022731130903312e-05),
+              "grabette-14aafbf5": (0.017039644330838585, -0.011866467881857313, -0.0015590807701309785)}
+
+
+def test_pose_origin_offset_table():
+    for dev, t in FIT_OFFSET.items():
+        np.testing.assert_array_equal(rigmod.pose_origin_offset(dev), t)
+    with pytest.warns(UserWarning, match="grabette-unknown"):
+        np.testing.assert_array_equal(rigmod.pose_origin_offset("grabette-unknown"), (0, 0, 0))
+
+
+def test_rig_offset_from_metadata_and_meta_roundtrip():
+    r = rig_for_dataset(GEMINI_META)                          # device grabette-14aafbf5
+    np.testing.assert_array_equal(r.pose_origin_offset_m, FIT_OFFSET["grabette-14aafbf5"])
+    back = rig_from_meta(json.loads(json.dumps(r.to_meta())))
+    assert back == r and back.pose_origin_offset_m == r.pose_origin_offset_m
+    # a rig meta written before the offset existed: no offset
+    old = {k: v for k, v in r.to_meta().items() if k != "pose_origin_offset_m"}
+    assert rig_from_meta(old).pose_origin_offset_m == (0.0, 0.0, 0.0)
+    assert default_rig().pose_origin_offset_m == (0.0, 0.0, 0.0)
+
+
+def test_rig_offset_mixed_devices_and_episode_devices(tmp_path):
+    """Per-episode devices in raw-dir order; the dataset-level offset of a mixed-device
+    dataset is the episode-weighted mean of the device offsets."""
+    other = {**GEMINI_META, "device_id": "grabette-35ed8c08"}
+    root = _episode_dirs(tmp_path / "a", [GEMINI_META, other, other])
+    assert rigmod.episode_devices(root) == ["grabette-14aafbf5", "grabette-35ed8c08", "grabette-35ed8c08"]
+    expect = (np.asarray(FIT_OFFSET["grabette-14aafbf5"]) + 2 * np.asarray(FIT_OFFSET["grabette-35ed8c08"])) / 3
+    np.testing.assert_allclose(rig_for_dataset(root).pose_origin_offset_m, expect, atol=1e-15)
+
+
 def test_rig_red_cube_is_gemini():
     """The red-cube raw recordings (hub) resolve to the Orbbec dcam_left frame."""
     try:
@@ -248,3 +283,21 @@ def test_floating_uses_rig_scene_and_root():
     old = get_embodiment("floating", rig=Rig(pose_frame="oak_l", scene_xml=OLD_SCENE,
                                             intrinsics=default_rig().intrinsics, source="test"))
     assert old.base_scene == OLD_SCENE
+
+
+def test_floating_records_pose_origin_offset():
+    """Records carry the rig's offset, which the writer applies (sim root -> pose frame)."""
+    import dataclasses
+
+    from grabette_simgen.embodiments import get_embodiment
+    from grabette_simgen.grounding import load_grounding
+    from grabette_simgen.runner import run_episode
+    from grabette_simgen.spec import load_task
+    import grabette_simgen
+
+    rig = dataclasses.replace(default_rig(), pose_origin_offset_m=FIT_OFFSET["grabette-35ed8c08"])
+    task = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
+    spec = load_task(task)
+    rec, _, _ = run_episode(spec, get_embodiment("floating", rig=rig), 0,
+                            grounding=load_grounding(task, spec), render=False)
+    assert rec.meta["pose_origin_offset_m"] == FIT_OFFSET["grabette-35ed8c08"]

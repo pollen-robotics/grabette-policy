@@ -148,7 +148,7 @@ def _red_cube_spec(detect: bool):
     from grabette_simgen.spec import load_task
     spec = load_task(Path(__file__).resolve().parents[1] / "grabette_simgen" / "tasks"
                      / "red_cube_green_tray")
-    # detect is off in the shipped task.yaml (pending Task 10a); toggle it here
+    # detect is on in the shipped task.yaml (since Task 10a-fix); set it explicitly here
     from grabette_simgen.spec import DetectSpec
     spec.objects["cube"] = spec.objects["cube"].model_copy(
         update={"detect": DetectSpec(method="color") if detect else None})
@@ -226,9 +226,28 @@ def test_extract_needs_planes_without_raw_repo(tmp_path):
 
 # --- real data ---------------------------------------------------------------
 
-@pytest.mark.skipif(not (CLEAN.is_dir() and ORIG.is_dir()), reason="red-cube data absent")
-def test_real_grounding():
-    gr = extract_grounding(CLEAN, RAW_REPO, CLEAN.parent, orig_root=ORIG)
+@pytest.fixture(scope="module")
+def real_grounding():
+    if not (CLEAN.is_dir() and ORIG.is_dir()):
+        pytest.skip("red-cube data absent")
+    return extract_grounding(CLEAN, RAW_REPO, CLEAN.parent, orig_root=ORIG)
+
+
+def test_real_grasp_height(real_grounding):
+    """With the per-device pose-origin offset, the fingertip midpoint at the grasp sits
+    at the cube centre height: p50 of (grasp_point_z - 12.5 mm, the red cube's half
+    height) in [-8, +5] mm (frame_fit t_off fit: -3.1 mm; without the offset ~ +14.5)."""
+    h = np.array([e["grasp_point_z"] for e in real_grounding.episodes]) - 0.0125
+    assert -0.008 <= np.median(h) <= 0.005, np.median(h)
+    devs = {e["device_id"] for e in real_grounding.episodes}
+    assert devs == {"grabette-35ed8c08", "grabette-14aafbf5"}
+    from grabette_simgen.rig import pose_origin_offset
+    for e in real_grounding.episodes:
+        assert e["pose_origin_offset_m"] == pose_origin_offset(e["device_id"]).tolist()
+
+
+def test_real_grounding(real_grounding):
+    gr = real_grounding
     total = len(gr.episodes) + len(gr.excluded)
     assert total == 177
     assert len(gr.episodes) >= 0.8 * total, gr.summary()

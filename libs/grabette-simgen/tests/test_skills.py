@@ -36,6 +36,13 @@ def _heading(T):
     return np.arctan2(z[1], z[0])
 
 
+def _obj_yaw(T, style):
+    """Object-frame yaw the grasp at T was built in: its heading minus the style's own
+    heading in the object frame (not 0 since the object yaw is the measured cube yaw,
+    Task 10a-fix, rather than the grasp heading)."""
+    return _heading(T) - _heading(np.asarray(style.grasp_R_obj))
+
+
 def test_skills_registered():
     assert SKILLS["pick"] is pick and SKILLS["place"] is place
 
@@ -84,7 +91,7 @@ def test_pick_uses_fingertips(yaw):
     assert wps[0].t > state.t and all(a.t < b.t for a, b in zip(wps, wps[1:]))
     last = wps[-1].T_L
     # yaw follows the object yaw modulo the cube's 90 deg symmetry
-    psi = _heading(last)
+    psi = _obj_yaw(last, style)
     k = (psi - yaw) / (np.pi / 2)
     assert abs(k - round(k)) < 1e-6
     np.testing.assert_allclose(last[:3, :3], _rz(psi) @ np.asarray(style.grasp_R_obj), atol=1e-6)
@@ -110,7 +117,7 @@ def test_pick_approaches_along_approach_dir():
     state = _state(cube=(0.20, 0.05, yaw))
     style = default_style()
     wps = pick(state, "cube", style)
-    psi = _heading(wps[-1].T_L)
+    psi = _obj_yaw(wps[-1].T_L, style)
     a = _rz(psi) @ np.asarray(style.approach_dir_L)
     d = wps[1].T_L[:3, 3] - wps[0].T_L[:3, 3]
     np.testing.assert_allclose(d, style.pregrasp_dist * a / np.linalg.norm(a), atol=1e-9)

@@ -105,22 +105,28 @@ class Plan:
 # bimodal (34/163 grasps near 0, 129 around 0.74), so medians could mix two
 # grasps no human made; the medoid is in the main (distal ~0.74) mode.
 # Rotations / directions are re-expressed in the object yaw frame (L rotated by
-# the episode's object yaw, -43.9 deg, = the grasp heading by construction of
-# the grounding). tests/test_skills.py re-derives them from grounding.json.
+# the episode's object yaw; -43.9 deg = the grasp heading with fingertip object
+# poses, -17.3 deg = the cube's measured yaw with vision ones, see below).
+# tests/test_skills.py re-derives them from grounding.json.
 # Task 10a (poses = dcam_left, not oak_l): same medoid and grasp_R_obj; the
 # approach / pre-grasp of the (moved) fingertip point were re-derived.
-GRASP_R_OBJ = ((0.2276301919, -0.5323285581, 0.8153593085),
-               (-0.9194640604, -0.3931740601, -0.0),
+# Task 10a-fix (per-device pose-origin offset + vision object pose): same medoid,
+# but its object yaw is now the cube's measured yaw (vision, mod 90 deg: -17.3 deg)
+# instead of the grasp heading (-43.9 deg), so grasp_R_obj / approach are
+# re-expressed in the cube's own frame; pre-grasp re-derived (was 0.10251).
+GRASP_R_OBJ = ((-0.2085910924, -0.6520836064, 0.7288873208),
+               (-0.9239693820, -0.1129004231, -0.3654231459),
                (0.3205781298, -0.7496935805, -0.5789552642))
 GRASP_Q_REAL = (0.9311263561248779, 0.7279505729675293)       # (proximal, distal), real
-APPROACH_DIR_OBJ = (0.8733954700, -0.2412547008, -0.4230561691)  # 25.0 deg below horizontal
-PREGRASP_DIST = 0.10250949628300926
+APPROACH_DIR_OBJ = (0.6223280264, -0.6620471995, -0.4176138566)  # 24.7 deg below horizontal
+PREGRASP_DIST = 0.10246714098392594
 # Same medoid episode: the fingertip midpoint (= object centre) is 60.2 mm above
 # the table at the release (demo p10/p50/p90 19/57/113 mm). For the red cube
 # (half-height 12.5 mm) in the tray (2 mm floor) that is a 45.7 mm gap: the cube
 # is let go above the 30 mm rim, as the demos do. A lower release (Task 6: 20 mm)
 # makes the opening finger hit the tray wall. (Regrounded in dcam_left, Task 10a,
-# the medoid's release point is 70.0 mm; the value is kept, see the 10a report.)
+# the medoid's release point is 70.0 mm; the value is kept, see the 10a report.
+# With the pose-origin offset, Task 10a-fix, it is 52.1 mm; still kept.)
 PLACE_RELEASE_H = 0.0602 - 0.0125 - 0.002
 # Minimum height of the whole gripper (every mesh vertex) above the table at the
 # grasp (m). The runner fails an episode whose gripper geometry goes more than

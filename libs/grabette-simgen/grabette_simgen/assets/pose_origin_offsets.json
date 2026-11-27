@@ -1,0 +1,16 @@
+{
+ "_doc": "Per-device pose-origin offset t_off (metres) of the SLAM pose origin P from the URDF dcam_left frame D (= the floating scene's grabette_root), expressed in the dcam_left optical frame (OpenCV: x right, y down, z forward). A point x_D rigid on the gripper is at x_L = T_L_pose . (x_D - t_off), i.e. the root (D) sits at -t_off in the pose frame P (frames.root_from_pose). Looked up by metadata.json `device_id` (rig.pose_origin_offset); unknown devices get (0, 0, 0) with a warning.",
+ "_provenance": "DATA FIT, not a measurement: frame_fit (/tmp/claude-1000/frame_fit/fit.py, fit_results.json keys '<device>_t'), 2026-11-27, t_off-only least-squares fit (SLAM scale fixed at 1; the joint fit gives s = 0.99 +- 0.02) over 66 red-cube episodes (grasp height + vision consistency residuals), bootstrap sd about +-2 mm per axis. To be replaced once the URDF / CAD dcam_left placement is corrected.",
+ "devices": {
+  "grabette-35ed8c08": {
+   "t_off_m": [0.010080070260358929, -0.023639840584212816, -1.5022731130903312e-05],
+   "sd_m": [0.0016380923656808795, 0.0011050620917109695, 0.0019610405168578333],
+   "orbbec_serial": "CV27864000VS"
+  },
+  "grabette-14aafbf5": {
+   "t_off_m": [0.017039644330838585, -0.011866467881857313, -0.0015590807701309785],
+   "sd_m": [0.0010972956730648936, 0.001735145240536071, 0.0016088070119156138],
+   "orbbec_serial": "CV27864000VA"
+  }
+ }
+}
