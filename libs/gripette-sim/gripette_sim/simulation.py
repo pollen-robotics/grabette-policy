@@ -30,8 +30,14 @@ GRIPPER_JOINT_NAMES = ["proximal", "distal"]
 GRIPETTE_CAM = "gripette_cam"
 
 
-def _load_model(scene_xml: Path) -> mujoco.MjModel:
-    """Load a MuJoCo model, resolving the robot include's mesh paths.
+_INCLUDE_RE = re.compile(r'<include\s+file="([^"]*)"\s*/>')
+
+
+def inline_scene_xml(scene_xml: Path) -> str:
+    """Scene XML with the robot include inlined (and gripette_cam injected).
+
+    Returns the XML string; meshdir is absolute so it can be compiled from any
+    directory. A scene without an <include> is returned unchanged.
 
     MuJoCo ignores `meshdir` from <include>d files and resolves their bare
     mesh filenames relative to the included file's own directory — missing
@@ -41,9 +47,9 @@ def _load_model(scene_xml: Path) -> mujoco.MjModel:
     works for both the `assets/` layout and the older flat layout.
     """
     xml = scene_xml.read_text()
-    inc = re.search(r'<include\s+file="([^"]*)"\s*/>', xml)
+    inc = _INCLUDE_RE.search(xml)
     if inc is None:
-        return mujoco.MjModel.from_xml_path(str(scene_xml))
+        return xml
 
     robot_path = (scene_xml.parent / inc.group(1)).resolve()
     robot_xml = robot_path.read_text()
@@ -80,6 +86,15 @@ def _load_model(scene_xml: Path) -> mujoco.MjModel:
                       f'fovy="130"/>')
             xml = xml.replace(site_el, site_el + cam_el)
 
+    return xml
+
+
+def _load_model(scene_xml: Path) -> mujoco.MjModel:
+    """Load a MuJoCo model, via `inline_scene_xml` when the scene has an include."""
+    if _INCLUDE_RE.search(scene_xml.read_text()) is None:
+        return mujoco.MjModel.from_xml_path(str(scene_xml))
+    xml = inline_scene_xml(scene_xml)
+    # Temp file lives in the scene dir so relative asset paths resolve.
     with tempfile.NamedTemporaryFile(
         mode='w', suffix='.xml', dir=scene_xml.parent, delete=False
     ) as f:

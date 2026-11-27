@@ -137,11 +137,11 @@ def test_mesh_file_convex_hull(tmp_path):
 
 
 def test_real_base_scene_inlines():
-    from grabette_simgen.scene import _inlined_xml
+    from gripette_sim.simulation import inline_scene_xml
     scene = (Path(__file__).resolve().parents[3] / "robots" / "openarm"
              / "openarm_gripette_simu" / "scenes" / "table_grasp.xml")
-    xml, xml_dir = _inlined_xml(scene)
+    xml = inline_scene_xml(scene)
     assert "<include" not in xml and 'name="gripette_cam"' in xml
     ms = mujoco.MjSpec.from_string(xml)
-    ms.modelfiledir = str(xml_dir)
+    ms.modelfiledir = str(scene.parent)
     assert ms.compile().ngeom > 0

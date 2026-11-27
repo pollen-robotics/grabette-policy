@@ -1368,6 +1368,7 @@ dependencies = [
     { name = "openarm-gripette-simu" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "scipy" },
 ]
 
 [package.optional-dependencies]
@@ -1388,6 +1389,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "pyyaml" },
+    { name = "scipy" },
 ]
 provides-extras = ["test"]
 

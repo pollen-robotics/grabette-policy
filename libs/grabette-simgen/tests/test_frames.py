@@ -47,7 +47,7 @@ def test_level_frame_from_camera_above_table():
     # camera looking 45 deg down at a table 0.2 m below it
     c = np.cos(np.pi / 4)
     n = np.array([0.0, -c, -c])  # table normal toward the camera, in the camera frame
-    T = level_frame_from(np.eye(4), n, 0.2)
+    T = level_frame_from(n, 0.2)
     # L's up axis is the table normal, origin is the camera's foot on the plane
     np.testing.assert_allclose(T[:3, 2], n, atol=1e-12)
     np.testing.assert_allclose(np.linalg.inv(T)[:3, 3], [0, 0, 0.2], atol=1e-12)

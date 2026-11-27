@@ -35,25 +35,20 @@ def quat_xyzw_to_wxyz(q) -> np.ndarray:
     return np.concatenate([q[..., 3:], q[..., :3]], axis=-1)
 
 
-def level_frame_from(T0, n, h0: float) -> np.ndarray:
+def level_frame_from(n, h0: float) -> np.ndarray:
     """T_cam0_L: the level frame L as seen from the frame-0 `oak_l`.
 
-    `n` is the table normal (unit, pointing from the table toward the camera)
-    and `h0` the camera height above the table, both expressed in the frame
-    that `T0` (pose of the frame-0 oak_l in that frame) refers to. With
-    T0 = identity they are directly in the camera frame, which is what the
-    frame-0 depth grounding provides.
-
-    L's axes are (forward, left, up) = rows of `level_frame(n_cam)`; its origin
-    is the foot of the camera on the table plane, so the camera sits at
-    (0, 0, h0) in L and the table top is L's z = 0.
+    `n` (unit table normal pointing table -> camera) and `h0` (camera height
+    above the table) are in the frame-0 oak_l frame (OpenCV optical: x right,
+    y down, z forward). L's axes are (forward = optical axis projected on the
+    table, left, up = n); its origin is the point of the table below the
+    camera, so the camera sits at (0, 0, h0) in L and the table top is z = 0.
     """
-    T0 = np.asarray(T0, dtype=float)
-    n_cam = T0[:3, :3].T @ np.asarray(n, dtype=float)
-    n_cam = n_cam / np.linalg.norm(n_cam)
+    n = np.asarray(n, dtype=float)
+    n = n / np.linalg.norm(n)
     T = np.eye(4)
-    T[:3, :3] = level_frame(n_cam).T          # columns = L axes in the camera frame
-    T[:3, 3] = -h0 * n_cam                    # plane: n.x = -h0 in the camera frame
+    T[:3, :3] = level_frame(n).T              # columns = L axes in the camera frame
+    T[:3, 3] = -h0 * n                        # plane: n.x = -h0 in the camera frame
     return T
 
 
