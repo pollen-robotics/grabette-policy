@@ -382,9 +382,21 @@ libs/grabette-simgen/
     - The threshold is `min + thr_frac·(max − min)` of the episode's proximal.
     - Grasp is the first sustained upward crossing; release is the last sustained downward crossing after it.
     - Rejections: `"no_grasp"`, `"no_release"`, `"release_before_grasp"`, `"lost_tracking"` (any `is_lost` within ±0.5 s of an event).
-  - `GRASP_POINT_IN_OAK: (4,4)`. This is the `gripper_center` site relative to `grabette_root`, read with `mj_forward` from `grabette_grasp.xml` at q=0 (the same numbers as Task 5).
-    - Log the cross-check against the Gripette `gripper_center` in `openarm_gripette_model`.
-    - If the two disagree by more than 5 mm, warn loudly: per the design, the operator decides.
+  - **Grasp point (amended after Phase 1 user review: demos are FINGERTIP grasps).**
+    - Add `frames.fingertip_point_in_oak(proximal_sim: float, distal_sim: float) -> (4,4)` to frames.py.
+      - Position: the midpoint of the `thumb_tip` and `finger_tip` sites, relative to `grabette_root`, computed by FK of `grabette_grasp.xml` at the given SIM joint angles.
+      - Orientation: identical to `grabette_root`.
+      - Cache the model so the call stays cheap.
+    - The extractor converts the real angles at the grasp frame to sim angles with the inverse of `writer.sim_grip_to_real`, then calls this function. The object pose is the fingertip-midpoint pose at grasp, and the target pose is the same point at release.
+    - `grasp_point_in_oak()` (`gripper_center`) stays for backward compatibility; Task 8b retires its use in skills.
+    - Log a cross-check against the Gripette `thumb_tip`/`finger_tip` in `openarm_gripette_model`. If the two disagree by more than 5 mm, warn loudly: per the design, the operator decides.
+  - **Grasp-style statistics per kept episode** (amended), all expressed in L:
+    - `grasp_R_L (3,3)`: the `oak_l` orientation at the grasp frame.
+    - `grasp_tilt_deg`: the angle between the oak_l optical axis (+z) and −n, the straight-down direction.
+    - `grasp_q_real (2,)`: the median proximal/distal over the hold window `[grasp + 0.2 s, release − 0.2 s]`, in the real convention.
+    - `approach_dir_L (3,)`: the unit direction of fingertip-midpoint motion over the 0.3 s before grasp.
+    - `pregrasp_dist`: the fingertip-midpoint distance to the object at grasp − 0.5 s.
+    - The summary prints p10/p50/p90 of tilt and of each `grasp_q_real` channel.
   - `frame0_planes(raw_repo: str, episode_ids, cache_dir) -> dict[int, (n, h0)]`:
     - Reads existing `*_planes.json` from `/home/steve/grabette-work/put_red_cube_green_box/pipeline/` when the format matches. Inspect one first.
     - Otherwise fits with `openarm_gripette_simu.retarget.depth_to_points` and `fit_table_plane` on `dcam_depth.mkv`, the same way `examples/convert_to_jointspace.py::table_planes` does. Import that function if it can be imported without side effects; otherwise reproduce its ~20 lines.
@@ -410,6 +422,35 @@ libs/grabette-simgen/
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run the tests. Expected: PASS. Run `simgen ground` on the red-cube data and save `tasks/red_cube_green_tray/grounding.json` (commit it, since it is small). Paste the summary into the commit message.
 - [ ] **Step 5:** Commit `feat(simgen): grounding extractor (events, grasp point, table plane, distributions)`.
+
+### Task 8b: Fingertip pick skill grounded in demo grasp style (added after Phase 1 user review)
+
+The user reviewed the Phase 1 videos and found two problems: the Grabette collides with the table at grasp (the pads sit about 5 mm into it), and the demos grasp the cube by the fingertips, not in a power grasp. This task replaces the Task 6 hand-tuned grasp.
+
+**Files:**
+- Modify: `skills.py`, `embodiments/floating.py` (close target, torque cap), `runner.py` (penetration failure reason)
+- Test: `tests/test_skills.py`, `tests/test_runner.py`
+
+**Interfaces (produces):**
+- `SkillStyle` gains:
+  - `grasp_R_obj: (3,3)`: the oak_l orientation relative to the object yaw frame;
+  - `grasp_q_real: (2,)`: the real-convention finger close target.
+  `approach_dir_L`, `pregrasp_dist` and `grasp_offset_obj` stay.
+- `default_style()` builds these from the **median** of the red-cube grounding (Task 8 output), as module constants with a comment giving their source. It never uses hand-tuned values.
+- `pick` and `place` place the **fingertip midpoint**, computed with `frames.fingertip_point_in_oak` at the target close angles, on the object centre plus `grasp_offset_obj`. They approach along `approach_dir_L` from `pregrasp_dist`.
+- The floating embodiment's close target is `grasp_q_real` mapped to sim. It is not the joint limit. The close is ramped and still torque-capped; retune both for the pinch and comment the chosen values.
+- `run_episode` records `max_table_penetration` per episode: the deepest contact between any gripper geom and the table. Penetration above 1 mm is a failure with reason `"table_penetration"`.
+
+**Steps:**
+- [ ] **Step 1: Failing tests.**
+  - `test_pick_uses_fingertips`: the last pick waypoint's fingertip midpoint, at the target angles, is within 1 mm of the cube centre plus offset.
+  - `test_no_table_penetration`: over 20 solve seeds, `max_table_penetration ≤ 1 mm` for every successful episode.
+  - `test_solve_red_cube_floating`: 20 seeds, at least 18/20, and again on seed0 = 1000.
+  - `test_grasp_is_pinch`: at the grasp hold, only the fingertip pad geoms contact the cube. The palm and `grip_r` body geoms other than the thumb tip do not.
+- [ ] **Step 2:** Run the tests. Expected: FAIL.
+- [ ] **Step 3:** Implement and tune. Do not loosen predicates or the 1 mm penetration threshold.
+- [ ] **Step 4:** Run the tests. Expected: PASS. Render seeds 0–2 with `/tmp/claude-1000/-home-steve-Project-Repo-GRABETTE-GRABETTE-RELEASE-grabette-policy/0db017e9-aa29-4c3e-9db8-83e5a8065391/scratchpad/demo_video.py` into `/tmp/claude-1000/simgen_demo_v2` for the user.
+- [ ] **Step 5:** Commit `feat(simgen): fingertip pick skill grounded in demo grasp style`.
 
 ### Task 9: Grounded samplers and skill styles
 
