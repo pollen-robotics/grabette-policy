@@ -6,6 +6,9 @@ Conventions
 * Rotations are stored as axis-angle rotvecs in datasets, as matrices here.
 * Quaternions: MuJoCo is (w, x, y, z); scipy/ROS is (x, y, z, w).
 """
+import functools
+
+import mujoco
 import numpy as np
 from openarm_gripette_simu.retarget import level_frame, rotvec_to_matrix
 from scipy.spatial.transform import Rotation
@@ -74,6 +77,33 @@ def _T_from_pos_quat_wxyz(pos, quat) -> np.ndarray:
 def grasp_point_in_oak() -> np.ndarray:
     """(4,4) pose of the gripper's grasp point (`gripper_center` site) in the oak_l frame."""
     return _T_from_pos_quat_wxyz(*_GRIP_R_IN_OAK) @ _T_from_pos_quat_wxyz(*_GRIPPER_CENTER_IN_GRIP_R)
+
+
+@functools.lru_cache(maxsize=1)
+def _grasp_model():
+    """grabette_grasp.xml (loaded once) and a scratch MjData for FK."""
+    from .embodiments.floating import SCENE       # lazy: floating imports this module
+    m = mujoco.MjModel.from_xml_path(str(SCENE))
+    return m, mujoco.MjData(m)
+
+
+def fingertip_point_in_oak(proximal_sim: float, distal_sim: float) -> np.ndarray:
+    """(4,4) fingertip-midpoint frame in the oak_l (`grabette_root`) frame.
+
+    Position: midpoint of the `thumb_tip` and `finger_tip` sites, by FK of
+    grabette_grasp.xml at the given SIM joint angles (proximal closes toward
+    NEGATIVE; see writer.sim_grip_to_real). Orientation: that of grabette_root.
+    """
+    m, d = _grasp_model()
+    d.qpos[:] = m.qpos0
+    d.qpos[m.joint("proximal").qposadr[0]] = proximal_sim
+    d.qpos[m.joint("distal").qposadr[0]] = distal_sim
+    mujoco.mj_kinematics(m, d)
+    root = m.body("grabette_root").id
+    mid = 0.5 * (d.site("thumb_tip").xpos + d.site("finger_tip").xpos)
+    T = np.eye(4)
+    T[:3, 3] = d.xmat[root].reshape(3, 3).T @ (mid - d.xpos[root])
+    return T
 
 
 def reanchor(Ts) -> np.ndarray:

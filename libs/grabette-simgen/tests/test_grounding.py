@@ -1,0 +1,174 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from grabette_simgen.frames import fingertip_point_in_oak
+from grabette_simgen.grounding import (
+    Events,
+    Grounding,
+    Rejection,
+    detect_events,
+    extract_grounding,
+    fingertip_crosscheck,
+    grounding_path,
+)
+
+FPS = 30
+DATA = Path("/home/steve/grabette-work/put_red_cube_green_box")
+CLEAN, ORIG = DATA / "pipeline" / "clean", DATA / "raw"
+RAW_REPO = "glannuzel/put-red-cube-in-green-box-raw"
+
+
+def _step(n_s=7.0, high=((2.0, 5.0),), lo=0.0, hi=1.2):
+    t = np.arange(int(n_s * FPS)) / FPS
+    x = np.full_like(t, lo)
+    for a, b in high:
+        x[(t >= a) & (t < b)] = hi
+    return x
+
+
+# --- events ------------------------------------------------------------------
+
+def test_events_simple():
+    ev = detect_events(_step(), FPS)
+    assert isinstance(ev, Events)
+    assert abs(ev.grasp - 2 * FPS) <= 1
+    assert abs(ev.release - 5 * FPS) <= 1
+
+
+def test_events_regrasp():
+    ev = detect_events(_step(high=((1.0, 2.0), (3.0, 4.0))), FPS)
+    assert isinstance(ev, Events)
+    assert abs(ev.grasp - 1 * FPS) <= 1          # first grasp
+    assert abs(ev.release - 4 * FPS) <= 1        # last release
+
+
+def test_events_no_grasp():
+    assert detect_events(np.full(200, 0.3), FPS) == Rejection("no_grasp")
+
+
+def test_events_debounce_ignores_blips():
+    x = _step()
+    x[30:32] = 1.2                               # 2-frame blip before the real grasp
+    ev = detect_events(x, FPS)
+    assert abs(ev.grasp - 2 * FPS) <= 1
+
+
+def test_events_no_release():
+    assert detect_events(_step(high=((2.0, 99.0),)), FPS) == Rejection("no_release")
+
+
+def test_release_before_grasp():
+    # starts closed, opens (a downward crossing), then closes for good
+    x = _step(high=((0.0, 1.0), (3.0, 99.0)))
+    x[:30] = 1.5                                 # the initial closed state is not a grasp
+    assert detect_events(x, FPS) == Rejection("release_before_grasp")
+
+
+def test_events_lost_tracking():
+    lost = np.zeros(7 * FPS)
+    lost[5 * FPS + 10] = 1                       # 0.33 s after the release
+    assert detect_events(_step(), FPS, is_lost=lost) == Rejection("lost_tracking")
+    lost[:] = 0
+    lost[5 * FPS + 20] = 1                       # 0.67 s after: fine
+    assert isinstance(detect_events(_step(), FPS, is_lost=lost), Events)
+
+
+# --- grasp point ---------------------------------------------------------------
+
+def test_fingertip_point_in_oak():
+    T_open = fingertip_point_in_oak(0.0, 0.0)
+    np.testing.assert_allclose(T_open[:3, :3], np.eye(3), atol=1e-12)
+    # values from FK of grabette_grasp.xml (midpoint of thumb_tip and finger_tip)
+    np.testing.assert_allclose(T_open[:3, 3], [0.0200, 0.0530, 0.1007], atol=1e-3)
+    T_closed = fingertip_point_in_oak(-0.9, 0.6)   # SIM angles (proximal closes negative)
+    assert T_closed[0, 3] < T_open[0, 3] - 0.03    # the finger closes toward the thumb (-x)
+
+
+def test_fingertip_crosscheck_gripette_model():
+    # grabette_grasp.xml vs openarm_gripette_model, at real (proximal, distal) angles
+    assert fingertip_crosscheck([(0.0, 0.0), (0.95, 0.6), (1.5, 1.2)]) < 0.005
+
+
+# --- grounding file ----------------------------------------------------------
+
+def test_grounding_path_relative_to_task_dir(tmp_path):
+    from grabette_simgen.spec import load_task
+    task_dir = Path(__file__).resolve().parents[1] / "grabette_simgen" / "tasks" / "red_cube_green_tray"
+    spec = load_task(task_dir)
+    assert grounding_path(task_dir, spec) == task_dir / "grounding.json"
+    assert grounding_path(task_dir / "task.yaml", spec) == task_dir / "grounding.json"
+
+
+def _fake_dataset(n_ep=3):
+    """Synthetic clean episodes: camera 0.2 m above the table, looking 45 deg down;
+    it moves forward 0.1 m, grasps, moves left 0.2 m, releases."""
+    eps = []
+    for _ in range(n_ep):
+        n = 7 * FPS
+        a = np.zeros((n, 8))
+        a[:, 3:6] = [-1.209, 1.209, -1.209]
+        a[:, 6] = _step()
+        a[:, 7] = 0.5 * _step()
+        eps.append(a)
+    return eps
+
+
+def test_grounding_roundtrip_and_synthetic(tmp_path, monkeypatch):
+    import grabette_simgen.grounding as g
+    eps = _fake_dataset()
+    lost = [np.zeros((len(a), 1)) for a in eps]
+    lost[2][2 * FPS] = 1                          # third episode: lost at the grasp
+    monkeypatch.setattr(g, "_read_clean", lambda root: (eps, lost, FPS))
+    c = np.cos(np.pi / 4)
+    planes = {i: (np.array([0.0, -c, -c]), 0.2) for i in range(3)}
+    gr = extract_grounding(tmp_path, None, tmp_path, planes=planes)
+    assert len(gr.episodes) == 2
+    assert gr.excluded == [{"episode": 2, "orig_episode": None, "reason": "lost_tracking"}]
+    e = gr.episodes[0]
+    assert e["table_h0"] == pytest.approx(0.2)
+    np.testing.assert_allclose(np.asarray(e["start_T_L"])[:3, 3], [0, 0, 0.2], atol=1e-9)
+    # static camera: tilt = 45 deg, object = target
+    assert e["grasp_tilt_deg"] == pytest.approx(45.0, abs=1e-6)
+    np.testing.assert_allclose(e["object_pose_L"], e["target_pose_L"], atol=1e-9)
+    np.testing.assert_allclose(e["grasp_q_real"], [1.2, 0.6], atol=1e-9)
+    gr.to_json(tmp_path / "grounding.json")
+    gr2 = Grounding.from_json(tmp_path / "grounding.json")
+    assert gr2.episodes == gr.episodes and gr2.excluded == gr.excluded
+    assert "kept 2/3" in gr.summary()
+
+
+@pytest.mark.parametrize("n_kept, code", [(4, 0), (3, 1)])
+def test_cli_ground_exit_code(tmp_path, monkeypatch, n_kept, code):
+    from click.testing import CliRunner
+
+    import grabette_simgen.grounding as g
+    from grabette_simgen.cli import main
+    gr = Grounding(episodes=[], excluded=[{"episode": 0, "orig_episode": 0, "reason": "no_grasp"}])
+    monkeypatch.setattr(g, "extract_grounding", lambda *a, **k: gr)
+    monkeypatch.setattr(Grounding, "kept_fraction", property(lambda self: n_kept / 5))
+    out = tmp_path / "grounding.json"
+    res = CliRunner().invoke(main, ["ground", str(tmp_path), "--raw-repo", "x/y",
+                                    "--orig-root", str(tmp_path), "--out", str(out)])
+    assert res.exit_code == code, res.output
+    assert out.is_file()
+
+
+def test_extract_needs_planes_without_raw_repo(tmp_path):
+    with pytest.raises(ValueError):
+        extract_grounding(tmp_path, None, tmp_path)
+
+
+# --- real data ---------------------------------------------------------------
+
+@pytest.mark.skipif(not (CLEAN.is_dir() and ORIG.is_dir()), reason="red-cube data absent")
+def test_real_grounding():
+    gr = extract_grounding(CLEAN, RAW_REPO, CLEAN.parent, orig_root=ORIG)
+    total = len(gr.episodes) + len(gr.excluded)
+    assert total == 177
+    assert len(gr.episodes) >= 0.8 * total, gr.summary()
+    assert 0.10 <= np.median([e["table_h0"] for e in gr.episodes]) <= 0.40
+    d = [np.hypot(*(np.subtract(e["object_pose_L"][:2], e["target_pose_L"][:2])))
+         for e in gr.episodes]
+    assert 0.15 <= np.median(d) <= 0.45

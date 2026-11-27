@@ -146,6 +146,34 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
 
 
 @main.command()
+@click.argument("clean_root", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--raw-repo", required=True, help="Hub repo of the raw recordings (frame-0 depth).")
+@click.option("--orig-root", type=click.Path(exists=True, file_okay=False, path_type=Path),
+              required=True,
+              help="Pre-cleaning dataset (original episode order == raw repo dirs), for the "
+                   "clean -> raw episode mapping.")
+@click.option("--out", "out", type=click.Path(path_type=Path), required=True,
+              help="Output grounding.json.")
+@click.option("--cache-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="Where *planes*.json caches are read / written [default: CLEAN_ROOT's parent].")
+def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_dir: Path | None):
+    """Extract grounding.json from a clean-stage dataset; print a summary.
+
+    Exits 1 if fewer than 80% of the episodes are kept.
+    """
+    from .grounding import MIN_KEPT, extract_grounding
+
+    gr = extract_grounding(clean_root, raw_repo, cache_dir or clean_root.parent,
+                           orig_root=orig_root)
+    gr.to_json(out)
+    click.echo(gr.summary())
+    click.echo(f"-> {out}")
+    if gr.kept_fraction < MIN_KEPT:
+        click.echo(f"FAIL: kept fraction {gr.kept_fraction:.0%} < {MIN_KEPT:.0%}")
+        sys.exit(1)
+
+
+@main.command()
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.option("-n", "n", default=20, show_default=True, help="Number of episodes.")
 @click.option("--embodiment", type=click.Choice(sorted(MIN_RATE)), default="floating",

@@ -1,0 +1,355 @@
+"""Grounding extractor: real Grabette demos -> `grounding.json` (design doc 5.3).
+
+Per clean episode, in the level start frame L (`frames.level_frame_from`: z = table
+normal, origin = table point below the frame-0 oak_l, table top at z = 0):
+* the frame-0 table plane (depth fit, cached `*_planes.json`) -> L and `table_h0`;
+* grasp / release events on the real proximal channel (0 = open, + = closing);
+* the grasp point = fingertip midpoint (`frames.fingertip_point_in_oak`) at the
+  grasp-frame finger angles, rigidly attached to oak_l. Object pose = that point
+  at the grasp, target pose = the same (hand-fixed) point at the release;
+  yaw = heading of the oak_l optical axis projected on the table;
+* grasp-style and motion-style samples (see `_episode`).
+
+Clean-data poses: `action` rows are `T_anchor . T0^-1 . T_t` with action[0] ==
+T_anchor exactly, and action[t] is the pose AT frame t (the gripper part of
+action[t] equals observation.state[t]). `retarget.relative_poses(action)` thus
+gives T0^-1 . T_t in the frame-0 oak_l frame, as convert_to_jointspace.py does.
+"""
+import functools
+import importlib.util
+import json
+import logging
+import math
+import warnings
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import openarm_gripette_simu
+from openarm_gripette_simu.retarget import relative_poses
+
+from .frames import fingertip_point_in_oak, level_frame_from
+
+logger = logging.getLogger(__name__)
+
+THR_FRAC = 0.35          # event threshold: min + THR_FRAC * (max - min) of the episode's proximal
+DEBOUNCE_S = 0.15        # a crossing counts if the signal stays on its new side this long
+LOST_WINDOW_S = 0.5      # reject if is_lost within +- this of an event
+HOLD_MARGIN_S = 0.2      # hold window = [grasp + margin, release - margin]
+APPROACH_S = 0.3         # approach direction: grasp-point motion over this time before the grasp
+PREGRASP_S = 0.5         # pre-grasp distance: grasp point at grasp - this, to the object
+LIFT_XY = 0.03           # lift height: z gain when the grasp point first moves this far sideways
+CROSSCHECK_TOL = 0.005   # fingertip midpoint: grabette_grasp.xml vs openarm_gripette_model
+MIN_KEPT = 0.8           # `simgen ground` fails below this kept fraction
+
+
+@dataclass(frozen=True)
+class Events:
+    """Frame indices of the grasp and the release, and the threshold used."""
+    grasp: int
+    release: int
+    thr: float
+
+
+@dataclass(frozen=True)
+class Rejection:
+    reason: str
+
+
+def detect_events(proximal, fps: int, thr_frac: float = THR_FRAC, debounce_s: float = DEBOUNCE_S,
+                  is_lost=None) -> Events | Rejection:
+    """Grasp = first sustained upward threshold crossing of `proximal`; release = last
+    sustained downward crossing after it. Starting above the threshold is not a grasp.
+
+    Rejections: no_grasp, no_release (no downward crossing at all),
+    release_before_grasp (downward crossings only before the grasp), lost_tracking
+    (`is_lost` set within LOST_WINDOW_S of either event).
+    """
+    x = np.asarray(proximal, dtype=float).ravel()
+    lo, hi = float(x.min()), float(x.max())
+    if hi - lo < 1e-6:
+        return Rejection("no_grasp")
+    thr = lo + thr_frac * (hi - lo)
+    above = x >= thr
+    deb = max(1, math.ceil(debounce_s * fps - 1e-9))
+
+    def crossings(state: bool) -> list[int]:
+        """Frames k entering `state` (above or below) and staying there for `deb` frames."""
+        return [k for k in range(1, len(x))
+                if above[k] == state and above[k - 1] != state and np.all(above[k:k + deb] == state)]
+
+    ups, downs = crossings(True), crossings(False)
+    if not ups:
+        return Rejection("no_grasp")
+    g = ups[0]
+    after = [k for k in downs if k > g]
+    if not after:
+        return Rejection("release_before_grasp" if downs else "no_release")
+    r = after[-1]
+    if is_lost is not None:
+        lost = np.asarray(is_lost, dtype=float).ravel() > 0
+        w = round(LOST_WINDOW_S * fps)
+        if any(lost[max(0, e - w):e + w + 1].any() for e in (g, r)):
+            return Rejection("lost_tracking")
+    return Events(g, r, thr)
+
+
+# --- dataset I/O (reused from convert_to_jointspace.py) ----------------------
+
+@functools.lru_cache(maxsize=1)
+def _cvt():
+    """examples/convert_to_jointspace.py (not a package; module level = imports + defs only)."""
+    path = (Path(openarm_gripette_simu.__file__).resolve().parent.parent
+            / "examples" / "convert_to_jointspace.py")
+    spec = importlib.util.spec_from_file_location("_simgen_convert_to_jointspace", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _read_clean(root: Path) -> tuple[list[np.ndarray], list[np.ndarray], int]:
+    """(per-episode action (N, 8), per-episode is_lost (N, 1), fps)."""
+    fps = int(json.loads((Path(root) / "meta" / "info.json").read_text())["fps"])
+    return _cvt().read_episodes(root, "action"), _cvt().read_episodes(root, "is_lost"), fps
+
+
+def frame0_planes(raw_repo: str | None, episode_ids, cache_dir: Path) -> dict[int, tuple[np.ndarray, float]]:
+    """Frame-0 table plane (n, h0) per ORIGINAL (raw) episode index, in the frame-0 oak_l frame.
+
+    Reuses every `*planes*.json` in `cache_dir` written by convert_to_jointspace's
+    `table_planes` ({orig index: {dir, n, h0, inliers}}); the missing ones are fitted
+    from the hub depth by that same function, cached in `cache_dir/simgen_planes.json`.
+    """
+    cache_dir = Path(cache_dir)
+    planes: dict[int, dict] = {}
+    for f in sorted(cache_dir.glob("*planes*.json")):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        for k, v in d.items() if isinstance(d, dict) else ():
+            if not (isinstance(v, dict) and {"n", "h0"} <= v.keys()):
+                continue
+            old = planes.setdefault(int(k), v)
+            if old.get("dir") != v.get("dir"):
+                raise ValueError(f"{f}: episode {k} maps to raw dir {v.get('dir')}, "
+                                 f"another cache says {old.get('dir')}")
+    missing = [int(i) for i in episode_ids if int(i) not in planes]
+    if missing:
+        if raw_repo is None:
+            raise ValueError(f"no cached plane for raw episodes {missing} and no raw repo")
+        logger.info(f"fitting {len(missing)} frame-0 table planes from {raw_repo}")
+        planes.update(_cvt().table_planes(missing, raw_repo, cache_dir / "simgen_planes.json"))
+    return {int(i): (np.asarray(planes[int(i)]["n"], dtype=float), float(planes[int(i)]["h0"]))
+            for i in episode_ids}
+
+
+# --- per-episode quantities --------------------------------------------------
+
+def _jsonable(o):
+    if isinstance(o, dict):
+        return {k: _jsonable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple, np.ndarray)):
+        return [_jsonable(v) for v in o]
+    if isinstance(o, np.generic):
+        return o.item()
+    return o
+
+
+def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int) -> dict:
+    """Everything one kept episode contributes, in L (lengths m, angles deg, times s)."""
+    t_rel, R_rel = relative_poses(a)
+    T_rel = np.tile(np.eye(4), (len(a), 1, 1))
+    T_rel[:, :3, :3], T_rel[:, :3, 3] = R_rel, t_rel
+    T_L = np.linalg.inv(level_frame_from(n, h0)) @ T_rel            # oak_l in L, per frame
+    g, r = ev.grasp, ev.release
+    q_g = a[g, 6:8]
+    F = fingertip_point_in_oak(-q_g[0], q_g[1])                     # real -> sim angles
+    P = (T_L @ F)[:, :3, 3]                                         # hand-fixed grasp point in L
+
+    def pose_xy_yaw(k):
+        z = T_L[k, :3, 2]                                           # optical axis
+        return [float(P[k, 0]), float(P[k, 1]), math.atan2(z[1], z[0])]
+
+    def back(s):
+        return max(0, g - round(s * fps))
+
+    m = round(HOLD_MARGIN_S * fps)
+    lo, hi = (g + m, r - m) if r - m > g + m else (g, r)
+    approach = P[g] - P[back(APPROACH_S)]
+    na = float(np.linalg.norm(approach))
+    side = np.linalg.norm(P[g + 1:r + 1, :2] - P[g, :2], axis=1)
+    k_lift = g + 1 + int(np.argmax(side > LIFT_XY)) if (side > LIFT_XY).any() else None
+    z_lift = P[k_lift, 2] if k_lift is not None else P[g:r + 1, 2].max()
+    R_g = T_L[g, :3, :3]
+    return _jsonable({
+        "start_T_L": T_L[0],
+        "table_h0": float(h0),
+        "object_pose_L": pose_xy_yaw(g),
+        "target_pose_L": pose_xy_yaw(r),
+        "grasp_frame": g,
+        "release_frame": r,
+        "grasp_R_L": R_g,
+        # angle between the optical axis and straight down (-n = -z in L)
+        "grasp_tilt_deg": math.degrees(math.acos(float(np.clip(-R_g[2, 2], -1.0, 1.0)))),
+        "grasp_q_real": np.median(a[lo:hi + 1, 6:8], axis=0),
+        "approach_dir_L": approach / na if na > 1e-6 else np.zeros(3),   # zero = no motion
+        "pregrasp_dist": float(np.linalg.norm(P[back(PREGRASP_S)] - P[g])),
+        "lift_h": float(z_lift - P[g, 2]),
+        "transit_h": float(P[g:r + 1, 2].max()),
+        "grasp_point_z": float(P[g, 2]),
+        "release_point_z": float(P[r, 2]),
+        "t_grasp_s": g / fps,
+        "t_carry_s": (r - g) / fps,
+        "t_retreat_s": (len(a) - 1 - r) / fps,
+    })
+
+
+def fingertip_crosscheck(q_real_pairs) -> float:
+    """Max distance (m) between the fingertip midpoint in oak_l from grabette_grasp.xml
+    (`fingertip_point_in_oak`) and from the Gripette of openarm_gripette_model, at the
+    given REAL (proximal, distal) angles (that model's joints use the real convention)."""
+    import mujoco
+    from openarm_gripette_model import OPENARM_RIGHT_XML
+
+    m = mujoco.MjModel.from_xml_path(str(OPENARM_RIGHT_XML))
+    d = mujoco.MjData(m)
+    worst = 0.0
+    for qp, qd in q_real_pairs:
+        d.qpos[:] = m.qpos0
+        d.qpos[m.joint("proximal").qposadr[0]] = qp
+        d.qpos[m.joint("distal").qposadr[0]] = qd
+        mujoco.mj_kinematics(m, d)
+        oak = d.site("oak_l")
+        mid = 0.5 * (d.site("thumb_tip").xpos + d.site("finger_tip").xpos)
+        ref = oak.xmat.reshape(3, 3).T @ (mid - oak.xpos)
+        worst = max(worst, float(np.linalg.norm(ref - fingertip_point_in_oak(-qp, qd)[:3, 3])))
+    return worst
+
+
+# --- grounding -----------------------------------------------------------------
+
+@dataclass
+class Grounding:
+    """Kept episodes (JSON-ready dicts, see `_episode`, plus `episode` / `orig_episode`
+    indices), excluded episodes with their reasons, and provenance."""
+    episodes: list[dict]
+    excluded: list[dict]
+    meta: dict = field(default_factory=dict)
+
+    def to_json(self, path: Path) -> None:
+        Path(path).write_text(json.dumps(
+            {"meta": self.meta, "episodes": self.episodes, "excluded": self.excluded}, indent=1) + "\n")
+
+    @classmethod
+    def from_json(cls, path: Path) -> "Grounding":
+        d = json.loads(Path(path).read_text())
+        return cls(episodes=d["episodes"], excluded=d["excluded"], meta=d.get("meta", {}))
+
+    @property
+    def kept_fraction(self) -> float:
+        total = len(self.episodes) + len(self.excluded)
+        return len(self.episodes) / total if total else 0.0
+
+    def summary(self) -> str:
+        total = len(self.episodes) + len(self.excluded)
+        lines = [f"kept {len(self.episodes)}/{total} ({self.kept_fraction:.0%})"]
+        for reason, c in Counter(e["reason"] for e in self.excluded).most_common():
+            lines.append(f"  excluded {c:4d}  {reason}")
+        xc = self.meta.get("fingertip_crosscheck_m")
+        if xc is not None:
+            flag = "OK" if xc <= CROSSCHECK_TOL else "!!! WARNING: MODELS DISAGREE, operator must decide"
+            lines.append(f"fingertip midpoint vs openarm_gripette_model: {xc * 1000:.2f} mm ({flag})")
+        if not self.episodes:
+            return "\n".join(lines)
+        E = self.episodes
+        col = {
+            "table_h0 (m)": [e["table_h0"] for e in E],
+            "start tilt (deg)": [math.degrees(math.acos(-e["start_T_L"][2][2])) for e in E],
+            "object x (m)": [e["object_pose_L"][0] for e in E],
+            "object y (m)": [e["object_pose_L"][1] for e in E],
+            "object yaw (deg)": [math.degrees(e["object_pose_L"][2]) for e in E],
+            "target x (m)": [e["target_pose_L"][0] for e in E],
+            "target y (m)": [e["target_pose_L"][1] for e in E],
+            "object->target dist (m)": [math.dist(e["object_pose_L"][:2], e["target_pose_L"][:2])
+                                        for e in E],
+            "grasp tilt (deg)": [e["grasp_tilt_deg"] for e in E],
+            "grasp proximal (rad, real)": [e["grasp_q_real"][0] for e in E],
+            "grasp distal (rad, real)": [e["grasp_q_real"][1] for e in E],
+            "approach elevation (deg below horiz.)": [
+                math.degrees(math.asin(-e["approach_dir_L"][2])) for e in E
+                if any(e["approach_dir_L"])],
+            "pregrasp dist (m)": [e["pregrasp_dist"] for e in E],
+            "grasp point z (m)": [e["grasp_point_z"] for e in E],
+            "release point z (m)": [e["release_point_z"] for e in E],
+            "lift h (m)": [e["lift_h"] for e in E],
+            "transit h (m)": [e["transit_h"] for e in E],
+            "t grasp (s)": [e["t_grasp_s"] for e in E],
+            "t carry (s)": [e["t_carry_s"] for e in E],
+            "t retreat (s)": [e["t_retreat_s"] for e in E],
+        }
+        w = max(map(len, col))
+        lines.append(f"{'':{w}}  {'p10':>8} {'p50':>8} {'p90':>8}")
+        for name, v in col.items():
+            if v:
+                p = np.percentile(v, [10, 50, 90])
+                lines.append(f"{name:{w}}  {p[0]:8.3f} {p[1]:8.3f} {p[2]:8.3f}")
+        return "\n".join(lines)
+
+
+def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
+                      planes: dict | None = None, orig_root: Path | None = None,
+                      thr_frac: float = THR_FRAC, debounce_s: float = DEBOUNCE_S) -> Grounding:
+    """Grounding of a clean-stage dataset.
+
+    planes: {clean episode index: (n, h0)} in the frame-0 oak_l frame; required when
+        `raw_repo` is None. Otherwise they come from `frame0_planes` (cached files in
+        `cache_dir`, else the hub depth), which needs `orig_root` (the pre-cleaning
+        dataset, original episode order == raw repo dirs) for the clean -> raw mapping.
+    """
+    if planes is None and raw_repo is None:
+        raise ValueError("extract_grounding: give `planes` when raw_repo is None")
+    if planes is None and orig_root is None:
+        raise ValueError("extract_grounding: `orig_root` is needed to map clean -> raw episodes")
+    actions, lost, fps = _read_clean(clean_root)
+    orig_map = None
+    if planes is None:
+        orig_map = _cvt().match_episodes(actions, _cvt().read_episodes(orig_root, "action"))
+        by_orig = frame0_planes(raw_repo, orig_map, cache_dir)
+        planes = {i: by_orig[o] for i, o in enumerate(orig_map)}
+    episodes, excluded = [], []
+    for i, a in enumerate(actions):
+        ids = {"episode": i, "orig_episode": None if orig_map is None else int(orig_map[i])}
+        ev = detect_events(a[:, 6], fps, thr_frac, debounce_s, is_lost=lost[i])
+        if isinstance(ev, Rejection):
+            excluded.append({**ids, "reason": ev.reason})
+            continue
+        n, h0 = planes[i]
+        episodes.append({**ids, **_episode(a, ev, n, h0, fps)})
+
+    qs = [(0.0, 0.0)] + ([tuple(np.median([e["grasp_q_real"] for e in episodes], axis=0))]
+                         if episodes else [])
+    xc = fingertip_crosscheck(qs)
+    if xc > CROSSCHECK_TOL:
+        warnings.warn(f"fingertip midpoint: grabette_grasp.xml and openarm_gripette_model differ "
+                      f"by {xc * 1000:.1f} mm (> {CROSSCHECK_TOL * 1000:.0f} mm); the operator decides",
+                      stacklevel=2)
+    meta = _jsonable({
+        "clean_root": str(clean_root), "raw_repo": raw_repo,
+        "orig_root": None if orig_root is None else str(orig_root), "fps": fps,
+        "thr_frac": thr_frac, "debounce_s": debounce_s,
+        "grasp_point": "fingertip midpoint (thumb_tip, finger_tip) at the grasp-frame angles",
+        "frame": "L: z = table normal, origin = table point below the frame-0 oak_l",
+        "fingertip_crosscheck_m": xc,
+    })
+    return Grounding(episodes=episodes, excluded=excluded, meta=meta)
+
+
+def grounding_path(task: Path, spec) -> Path | None:
+    """The spec's `grounding` file, resolved against the task directory (task dir or task.yaml)."""
+    if spec.grounding is None:
+        return None
+    task = Path(task)
+    task_dir = task if task.is_dir() else task.parent
+    return spec.grounding if spec.grounding.is_absolute() else task_dir / spec.grounding
