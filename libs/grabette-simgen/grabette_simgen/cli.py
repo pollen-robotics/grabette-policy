@@ -100,9 +100,7 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
     failed episodes are discarded (counted in meta/simgen.json).
     """
     from .embodiments import get_embodiment
-    from .randomize import sample_randomization
     from .runner import run_episode
-    from .sampling import sample_scene
     from .spec import load_task
     from .writer import write_dataset
 
@@ -124,19 +122,23 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
                 failures[info["reason"]] += 1
                 click.echo(f"seed {seed}: failed ({info['reason']})")
                 continue
-            # Same rng stream as run_episode (scene, then randomization): recompute for the log.
-            rng = np.random.default_rng(seed)
-            scene = sample_scene(spec, None, rng)
-            rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
-            rec.meta["randomization"] = vars(rand)
+            rec.meta["randomization"] = info["randomization"]   # sampled by run_episode
             state["ok"] += 1
             click.echo(f"seed {seed}: ok ({state['ok']}/{n})")
             yield rec
 
     if n < 1:
         raise click.UsageError("-n must be >= 1")
-    write_dataset(successes(), out, repo_id or f"local/{spec.name}", spec.language, spec,
-                  embodiment, failures=failures)
+    try:
+        write_dataset(successes(), out, repo_id or f"local/{spec.name}", spec.language, spec,
+                      embodiment, failures=failures)
+    except ValueError:
+        if state["ok"]:
+            raise
+        hist = "; ".join(f"{k}: {v}" for k, v in failures.most_common())
+        raise click.ClickException(
+            f"no successful episode in {state['attempts']} attempts, nothing written "
+            f"(failures: {hist})")
     click.echo(f"wrote {state['ok']}/{n} episodes in {state['attempts']} attempts -> {out}")
     if state["ok"] < n:
         click.echo(f"warning: only {state['ok']} successes within max_attempts={max_attempts}")

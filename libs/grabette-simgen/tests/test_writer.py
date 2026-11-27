@@ -133,3 +133,21 @@ def test_generate_rejects_workers(tmp_path):
                                     "--out", str(tmp_path / "x")])
     assert res.exit_code != 0
     assert "workers" in res.output
+
+
+def test_generate_zero_successes_exits_cleanly(tmp_path, monkeypatch):
+    import grabette_simgen.runner as runner
+    monkeypatch.setattr(runner, "run_episode",
+                        lambda *a, **k: (None, False, {"reason": "failed:inside"}))
+    res = CliRunner().invoke(main, ["generate", str(RED_CUBE), "-n", "2",
+                                    "--out", str(tmp_path / "none")])
+    assert res.exit_code == 1
+    assert "6 attempts" in res.output and "failed:inside: 6" in res.output
+    assert isinstance(res.exception, SystemExit)        # click error, not a traceback
+    assert not (tmp_path / "none").exists()
+
+
+def test_simgen_json_randomization_from_run_episode(generated):
+    sim = json.loads((generated / "meta" / "simgen.json").read_text())
+    _, _, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
+    assert sim["randomization"] == [info["randomization"]]

@@ -66,3 +66,11 @@ def test_solve_cli_exit_code():
     # a rate above 1 can never be met -> exit code 1
     bad = CliRunner().invoke(main, [*args, "--min-rate", "1.01"])
     assert bad.exit_code == 1, bad.output
+
+
+def test_run_episode_info_has_sampled_scene_and_randomization():
+    import json
+    _, _, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 3, render=False)
+    assert set(info["scene"]) >= {"poses", "start_T_L", "table_h0"}
+    assert "light_intensity" in info["randomization"]
+    json.dumps(info["scene"]), json.dumps(info["randomization"])   # JSON-able

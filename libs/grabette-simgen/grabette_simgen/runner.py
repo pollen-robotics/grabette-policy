@@ -1,4 +1,6 @@
 """Episode runner: sample -> build -> reset -> plan -> execute -> settle -> evaluate."""
+import dataclasses
+import json
 from typing import Any
 
 import mujoco
@@ -15,6 +17,17 @@ from .spec import TaskSpec
 
 SETTLE_S = 0.5          # final settle, gripper open, before evaluating success
 LIFT_CHECK_H = 0.05     # a picked object that never rose this high -> "not_lifted"
+
+
+def _jsonable(obj) -> dict:
+    """Dataclass -> plain JSON-able dict (numpy arrays/scalars become lists/numbers)."""
+    def default(o):
+        if isinstance(o, np.ndarray):
+            return o.tolist()
+        if isinstance(o, np.generic):
+            return o.item()
+        raise TypeError(type(o))
+    return json.loads(json.dumps(dataclasses.asdict(obj), default=default))
 
 
 def _style(grounding, rng: np.random.Generator) -> SkillStyle:
@@ -44,7 +57,8 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
 
     Returns (record, success, info); info = {"predicates": {name: bool},
     "reason": None | "not_lifted:<obj>" | "failed:<pred>+<pred>",
-    "max_lift": {picked object: highest rise above its spawn z (m)}}.
+    "max_lift": {picked object: highest rise above its spawn z (m)},
+    "scene": JSON-able SceneSample, "randomization": JSON-able RandomizationSample}.
     """
     if "head" in spec.cameras:
         raise NotImplementedError("head camera (Casquette) not implemented in v1")
@@ -75,4 +89,5 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
         dropped = [o for o in picked if max_lift[o] < LIFT_CHECK_H]
         reason = (f"not_lifted:{dropped[0]}" if dropped
                   else "failed:" + "+".join(k for k, v in detail.items() if not v))
-    return rec, ok, {"predicates": detail, "reason": reason, "max_lift": max_lift}
+    return rec, ok, {"predicates": detail, "reason": reason, "max_lift": max_lift,
+                     "scene": _jsonable(scene), "randomization": _jsonable(rand)}
