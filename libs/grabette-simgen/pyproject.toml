@@ -2,14 +2,14 @@
 name = "grabette-simgen"
 version = "0.1.0"
 description = "Synthetic MuJoCo task and data generation from Grabette robot datasets: task spec, scene builder, scripted solvers, clean-schema LeRobot writer"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "numpy",
     "click",
     "pyyaml",
     "pydantic>=2",
     "mujoco>=3.6",
-    "lerobot[dataset]>=0.6.1,<0.7.0",
+    "lerobot[dataset]>=0.6.1,<0.7.0 ; python_version >= '3.12'",
     "gripette-sim",
     "openarm-gripette-simu",
 ]
