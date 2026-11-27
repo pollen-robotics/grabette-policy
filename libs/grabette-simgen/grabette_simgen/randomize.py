@@ -1,0 +1,222 @@
+"""Per-episode visual randomization: lights, textures, distractors, camera jitter.
+
+Two phases, because textures and distractors add geometry (must happen before
+compile) while lights and the camera are plain model fields:
+
+  sample_randomization(cfg, scene, spec, rng) -> RandomizationSample   (pure, seeded)
+  apply_to_spec(mjspec, rand, T_world_L)                               (before compile)
+  apply_to_model(model, rand)                                          (after compile)
+
+Reuses the cone-sampling helper of `openarm_gripette_simu.domain_randomization`
+(not modified). Its `_randomize_*` functions draw from the rng themselves and
+look lights up by name, so they do not fit "sample once, apply later"; the
+apply side is reimplemented here.
+"""
+import logging
+import math
+from dataclasses import dataclass, field
+
+import mujoco
+import numpy as np
+from openarm_gripette_simu.domain_randomization import _sample_unit_vector_in_cone
+
+from .spec import (
+    BoxSpec,
+    CapsuleSpec,
+    CylinderSpec,
+    MeshSpec,
+    RandomizeSpec,
+    SphereSpec,
+    TaskSpec,
+    TraySpec,
+)
+
+log = logging.getLogger(__name__)
+
+CLEARANCE_MARGIN = 0.02          # metres, added to the distractor half-extent
+MAX_TRIES = 50                   # placement attempts per distractor
+CAMERA_NAME = "gripette_cam"
+TEXTURE_KINDS = ("flat", "checker", "noise")
+_DOWN = np.array([0.0, 0.0, -1.0])
+
+
+@dataclass
+class RandomizationSample:
+    light_intensity: float
+    light_dir: np.ndarray                       # unit vector, world frame (L is z-up)
+    table_texture: dict | None                  # {kind, rgb1, rgb2, repeat} or None (= untouched)
+    floor_texture: dict | None
+    distractors: list[dict] = field(default_factory=list)   # {shape,size,rgba,x,y,yaw} in L
+    dropped: list[dict] = field(default_factory=list)       # distractors that found no spot
+    n_requested: int = 0
+    camera_jitter: np.ndarray = field(default_factory=lambda: np.zeros(3))
+
+
+def footprint_halfext(ospec) -> tuple[float, float]:
+    """Half-extents (hx, hy) of the object's axis-aligned footprint rectangle (own frame)."""
+    if isinstance(ospec, BoxSpec):
+        return ospec.size[0] / 2, ospec.size[1] / 2
+    if isinstance(ospec, TraySpec):
+        return ospec.top[0] / 2, ospec.top[1] / 2
+    if isinstance(ospec, (CylinderSpec, SphereSpec)):
+        return ospec.radius, ospec.radius
+    if isinstance(ospec, CapsuleSpec):
+        return ospec.radius, ospec.length / 2
+    if isinstance(ospec, MeshSpec):
+        return 0.1, 0.1     # extents unknown before loading: conservative guess
+    raise TypeError(type(ospec))
+
+
+def _dist_point_rect(px, py, cx, cy, yaw, hx, hy) -> float:
+    """Distance from a point to an oriented rectangle (0 inside)."""
+    c, s = math.cos(-yaw), math.sin(-yaw)
+    dx, dy = px - cx, py - cy
+    lx, ly = abs(c * dx - s * dy), abs(s * dx + c * dy)
+    return math.hypot(max(lx - hx, 0.0), max(ly - hy, 0.0))
+
+
+def _sample_texture(rng: np.random.Generator) -> dict:
+    kind = TEXTURE_KINDS[int(rng.integers(len(TEXTURE_KINDS)))]
+    rgb1 = rng.uniform(0.1, 0.9, 3)
+    rgb2 = rgb1 if kind == "flat" else rng.uniform(0.1, 0.9, 3)
+    rep = int(rng.integers(1, 9))
+    return dict(kind=kind, rgb1=rgb1.round(4).tolist(), rgb2=rgb2.round(4).tolist(),
+                repeat=[rep, rep])
+
+
+def _sample_distractor_shape(shapes, size_range, rng) -> dict:
+    return dict(shape=shapes[int(rng.integers(len(shapes)))],
+                size=float(rng.uniform(*size_range)),
+                rgba=[*rng.uniform(0.1, 0.9, 3).round(4).tolist(), 1.0])
+
+
+def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
+                         rng: np.random.Generator) -> RandomizationSample:
+    """Draw every random quantity for one episode. Deterministic in `rng`."""
+    lo, hi = cfg.lighting.intensity
+    intensity = float(rng.uniform(lo, hi))
+    light_dir = _sample_unit_vector_in_cone(
+        _DOWN, math.radians(cfg.lighting.dir_jitter_deg), rng)
+
+    table_tex = _sample_texture(rng) if cfg.textures.table == "procedural" else None
+    floor_tex = _sample_texture(rng) if cfg.textures.floor == "procedural" else None
+
+    cam = rng.uniform(-cfg.camera_jitter_m, cfg.camera_jitter_m, 3) \
+        if cfg.camera_jitter_m > 0 else np.zeros(3)
+
+    # --- distractors: rejection sampling on the table -----------------------
+    from .scene import TABLE_CENTER_XY          # local import: scene imports this module
+    dcfg = cfg.distractors
+    n = int(rng.integers(dcfg.count[0], dcfg.count[1] + 1))
+    sx, sy = spec.environment.table.size[:2]
+    start_xy = np.asarray(scene.start_T_L)[:2, 3]
+    keep_out = []      # (cx, cy, yaw, hx, hy) rectangles of avoided task objects
+    for name in dcfg.avoid:
+        x, y, yaw = scene.poses[name]
+        keep_out.append((x, y, yaw, *footprint_halfext(spec.objects[name])))
+
+    placed, dropped = [], []
+    for _ in range(n):
+        d = _sample_distractor_shape(dcfg.shapes, dcfg.size, rng)
+        half = d["size"] / 2                      # max half-extent (box edge, cylinder/sphere diameter)
+        clear = half + CLEARANCE_MARGIN
+        reach = half * math.sqrt(2)               # circumscribed radius: bounds the yawed footprint
+        if reach >= min(sx, sy) / 2:              # larger than the table: cannot fit
+            dropped.append(d)
+            continue
+        for _try in range(MAX_TRIES):
+            x = float(rng.uniform(TABLE_CENTER_XY[0] - sx / 2 + reach,
+                                  TABLE_CENTER_XY[0] + sx / 2 - reach))
+            y = float(rng.uniform(TABLE_CENTER_XY[1] - sy / 2 + reach,
+                                  TABLE_CENTER_XY[1] + sy / 2 - reach))
+            yaw = float(rng.uniform(-math.pi, math.pi))
+            if math.hypot(x - start_xy[0], y - start_xy[1]) < clear:
+                continue
+            if any(_dist_point_rect(x, y, *k) < clear for k in keep_out):
+                continue
+            # distractors must not touch each other either (circumscribed circles)
+            if any(math.hypot(x - o["x"], y - o["y"])
+                   < reach + o["size"] / 2 * math.sqrt(2) + CLEARANCE_MARGIN for o in placed):
+                continue
+            placed.append(dict(d, x=x, y=y, yaw=yaw))
+            break
+        else:
+            dropped.append(d)
+            log.debug("distractor dropped after %d tries: %s", MAX_TRIES, d)
+
+    return RandomizationSample(
+        light_intensity=intensity, light_dir=light_dir, table_texture=table_tex,
+        floor_texture=floor_tex, distractors=placed, dropped=dropped, n_requested=n,
+        camera_jitter=cam)
+
+
+# --- apply -----------------------------------------------------------------
+
+def _apply_texture(ms: mujoco.MjSpec, geom_name: str, tex: dict, tag: str) -> None:
+    geom = ms.geom(geom_name)
+    if geom is None:
+        log.debug("no geom '%s': %s texture skipped", geom_name, tag)
+        return
+    name = f"simgen_{tag}_tex"
+    kind = tex["kind"]
+    kw = dict(name=name, type=mujoco.mjtTexture.mjTEXTURE_2D, width=128, height=128,
+              rgb1=tex["rgb1"], rgb2=tex["rgb2"])
+    if kind == "checker":
+        kw["builtin"] = mujoco.mjtBuiltin.mjBUILTIN_CHECKER
+    else:
+        kw["builtin"] = mujoco.mjtBuiltin.mjBUILTIN_FLAT
+    if kind == "noise":                           # flat base + random speckles of colour 2
+        kw.update(mark=mujoco.mjtMark.mjMARK_RANDOM, random=0.3, markrgb=tex["rgb2"])
+    ms.add_texture(**kw)
+    mat = ms.add_material(name=f"simgen_{tag}_mat", texrepeat=tex["repeat"])
+    mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
+    geom.material = mat.name
+    geom.rgba = [1.0, 1.0, 1.0, 1.0]              # let the texture show unmodulated
+
+
+def _add_distractor(ms: mujoco.MjSpec, i: int, d: dict, T_world_L: np.ndarray) -> None:
+    size, shape = d["size"], d["shape"]
+    if shape == "box":
+        gtype, gsize, z = mujoco.mjtGeom.mjGEOM_BOX, [size / 2] * 3, size / 2
+    elif shape == "cylinder":
+        gtype, gsize, z = mujoco.mjtGeom.mjGEOM_CYLINDER, [size / 2, size / 2, 0], size / 2  # radius, half-height
+    else:
+        gtype, gsize, z = mujoco.mjtGeom.mjGEOM_SPHERE, [size / 2, 0, 0], size / 2
+    c, s = math.cos(d["yaw"]), math.sin(d["yaw"])
+    T = np.array([[c, -s, 0, d["x"]], [s, c, 0, d["y"]], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+    T = np.asarray(T_world_L) @ T
+    q = np.zeros(4)
+    mujoco.mju_mat2Quat(q, np.ascontiguousarray(T[:3, :3]).ravel())
+    # Static bodies: distractors are visual clutter and must not drift during an episode.
+    body = ms.worldbody.add_body(name=f"distractor_{i}", pos=T[:3, 3].tolist(), quat=q.tolist())
+    body.add_geom(name=f"distractor_{i}_geom", type=gtype, size=gsize, pos=[0, 0, z],
+                  rgba=d["rgba"])
+
+
+def apply_to_spec(ms: mujoco.MjSpec, rand: RandomizationSample,
+                  T_world_L: np.ndarray | None = None) -> None:
+    """Textures and distractors (geometry, before compile)."""
+    T_world_L = np.eye(4) if T_world_L is None else T_world_L
+    if rand.table_texture is not None:
+        _apply_texture(ms, "simgen_tabletop", rand.table_texture, "table")
+    if rand.floor_texture is not None:
+        _apply_texture(ms, "floor", rand.floor_texture, "floor")
+    for i, d in enumerate(rand.distractors):
+        _add_distractor(ms, i, d, T_world_L)
+
+
+def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
+    """Lights and camera jitter (plain model fields, after compile). Applied once per model."""
+    k = rand.light_intensity
+    model.vis.headlight.diffuse[:] = np.clip(model.vis.headlight.diffuse * k, 0, 1)
+    model.vis.headlight.ambient[:] = np.clip(model.vis.headlight.ambient * k, 0, 1)
+    for i in range(model.nlight):
+        model.light_diffuse[i] = np.clip(model.light_diffuse[i] * k, 0, 1)
+        if model.light_type[i] == mujoco.mjtLightType.mjLIGHT_DIRECTIONAL:
+            model.light_dir[i] = rand.light_dir
+
+    cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, CAMERA_NAME)
+    if cam < 0:
+        log.debug("camera '%s' not in model: camera jitter skipped", CAMERA_NAME)
+    else:
+        model.cam_pos[cam] += rand.camera_jitter

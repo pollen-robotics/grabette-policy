@@ -7,6 +7,7 @@ import mujoco
 import numpy as np
 from gripette_sim.simulation import inline_scene_xml
 
+from .randomize import apply_to_model, apply_to_spec
 from .shapes import add_object
 from .spec import TaskSpec
 
@@ -40,7 +41,7 @@ def _place(T: np.ndarray) -> dict[str, Any]:
 
 def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
                 rand: Any | None) -> tuple[mujoco.MjModel, SceneIndex]:
-    """Compile the scene. `rand` (RandomizationSample) is applied by Task 3+."""
+    """Compile the scene. `rand` (RandomizationSample, optional) adds textures/distractors/lights/camera jitter."""
     base = Path(emb.base_scene).resolve()
     ms = mujoco.MjSpec.from_string(inline_scene_xml(base))
     ms.modelfiledir = str(base.parent)          # relative asset paths resolve as in _load_model
@@ -70,7 +71,11 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
             body.add_freejoint(name=f"{name}_joint")
         add_object(body, name, ospec, ms)
 
+    if rand is not None:
+        apply_to_spec(ms, rand, T_wL)
     model = ms.compile()
+    if rand is not None:
+        apply_to_model(model, rand)
 
     index = SceneIndex()
     for name, ospec in spec.objects.items():

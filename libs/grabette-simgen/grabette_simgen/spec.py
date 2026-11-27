@@ -108,10 +108,34 @@ class TableSpec(_Model):
     height_from_grounding: bool = False
 
 
+class LightingSpec(_Model):
+    intensity: tuple[float, float] = (1.0, 1.0)   # multiplier range (headlight + lights)
+    dir_jitter_deg: float = 0.0                   # cone half-angle around straight down
+
+
+class TexturesSpec(_Model):
+    table: Literal["none", "procedural"] = "none"
+    floor: Literal["none", "procedural"] = "none"
+
+
+class DistractorsSpec(_Model):
+    count: tuple[int, int] = (0, 0)                # inclusive range
+    shapes: list[Literal["box", "cylinder", "sphere"]] = ["box", "cylinder", "sphere"]
+    size: tuple[float, float] = (0.02, 0.08)       # full extent (edge / diameter) range, metres
+    avoid: list[str] = []                          # task objects to keep clear of
+
+
+class RandomizeSpec(_Model):
+    """Per-episode visual randomization (all channels default to off)."""
+    lighting: LightingSpec = LightingSpec()
+    textures: TexturesSpec = TexturesSpec()
+    distractors: DistractorsSpec = DistractorsSpec()
+    camera_jitter_m: float = 0.0
+
+
 class EnvironmentSpec(_Model):
     table: TableSpec
-    # Placeholder: Task 3 types this (lighting, textures, distractors, ...).
-    randomize: dict[str, Any] = {}
+    randomize: RandomizeSpec = RandomizeSpec()
 
 
 # --- solver / success ------------------------------------------------------
