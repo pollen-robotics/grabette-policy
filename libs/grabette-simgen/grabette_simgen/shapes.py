@@ -83,7 +83,13 @@ def _mesh_vertices(path, scale: float) -> tuple[np.ndarray, np.ndarray]:
     tmp = mujoco.MjSpec()
     tmp.add_mesh(name="m", file=str(path)).scale = [scale] * 3
     model = tmp.compile()
-    return model.mesh_vert.copy(), model.mesh_face.copy()
+    # MuJoCo re-centres meshes and aligns them to the principal inertia axes
+    # (mesh_pos / mesh_quat); undo that to get vertices in the file's frame.
+    quat = model.mesh_quat[0]
+    verts = np.empty((model.nmeshvert, 3))
+    for i, v in enumerate(model.mesh_vert):
+        mujoco.mju_rotVecQuat(verts[i], v.astype(float), quat)
+    return verts + model.mesh_pos[0], model.mesh_face.copy()
 
 
 def _add_mesh(body, name: str, spec: MeshSpec, mjspec) -> list:
@@ -91,6 +97,8 @@ def _add_mesh(body, name: str, spec: MeshSpec, mjspec) -> list:
         raise NotImplementedError(
             "mesh generation backend not implemented (design §5.4); "
             "use shape primitives or source: file")
+    if mjspec is None:
+        raise ValueError("mesh objects need the owning MjSpec (add_object(..., mjspec=))")
     if spec.path is None:
         raise ValueError("mesh with source: file needs `path`")
     path = str(spec.path)
@@ -114,8 +122,6 @@ def _add_mesh(body, name: str, spec: MeshSpec, mjspec) -> list:
         parts = [(np.asarray(v), np.asarray(f))
                  for v, f in coacd.run_coacd(coacd.Mesh(verts, faces))]
 
-    if mjspec is None:
-        raise ValueError("mesh objects need the owning MjSpec (add_object(..., mjspec=))")
     geoms = []
     for i, (v, f) in enumerate(parts):
         mname = f"{name}_mesh{i}"

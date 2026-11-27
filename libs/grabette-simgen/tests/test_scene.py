@@ -145,3 +145,20 @@ def test_real_base_scene_inlines():
     ms = mujoco.MjSpec.from_string(xml)
     ms.modelfiledir = str(scene.parent)
     assert ms.compile().ngeom > 0
+
+
+def test_mesh_file_asymmetric_extents(tmp_path):
+    """Non-symmetric box: extents must keep the file's axes (0.3 x 0.1 x 0.05)."""
+    obj = tmp_path / "box.obj"
+    verts = [(x, y, z) for x in (0, .3) for y in (0, .1) for z in (0, .05)]
+    obj.write_text("".join(f"v {a} {b} {c}\n" for a, b, c in verts)
+                   + "f 1 2 4 3\nf 5 6 8 7\nf 1 2 6 5\nf 3 4 8 7\nf 1 3 7 5\nf 2 4 8 6\n")
+    ms = mujoco.MjSpec()
+    body = ms.worldbody.add_body(name="m")
+    add_object(body, "m", MeshSpec(shape="mesh", source="file", path=obj, scale=2.0), ms)
+    model = ms.compile()
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    v = data.geom_xpos[0] + model.mesh_vert @ data.geom_xmat[0].reshape(3, 3).T
+    np.testing.assert_allclose(np.ptp(v, axis=0), [0.6, 0.2, 0.1], atol=1e-5)
+    assert abs(v[:, 2].min()) < 1e-5
