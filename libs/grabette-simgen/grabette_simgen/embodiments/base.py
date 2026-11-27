@@ -12,6 +12,10 @@ class Embodiment(Protocol):
     name: str
     base_scene: Path                  # scene XML whose task bodies get stripped
     strip_bodies: tuple[str, ...]
+    # Optional (read with getattr default None): gripper root body name and the
+    # two finger-tip collision geom names, used by the grasped/released predicates.
+    gripper_root_body: str | None
+    finger_tip_geoms: tuple[str, str] | None
 
     def T_world_L(self, scene: "SceneSample") -> np.ndarray:
         """(4,4) pose of the level frame L in the MuJoCo world."""

@@ -27,6 +27,10 @@ class SceneIndex:
     body: dict[str, int] = field(default_factory=dict)
     geoms: dict[str, list[int]] = field(default_factory=dict)
     joint: dict[str, int | None] = field(default_factory=dict)
+    object_specs: dict[str, Any] = field(default_factory=dict)   # name -> ObjectSpec
+    spawn_z: dict[str, float] = field(default_factory=dict)      # body z in world at build
+    gripper_bodies: list[int] = field(default_factory=list)      # gripper root + descendants
+    finger_tip_geoms: tuple[int, int] | None = None
 
 
 def _mat_to_quat(R: np.ndarray) -> np.ndarray:
@@ -82,7 +86,28 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
         bid = model.body(name).id
         index.body[name] = bid
         index.geoms[name] = [g for g in range(model.ngeom) if model.geom_bodyid[g] == bid]
+        index.object_specs[name] = ospec
         index.joint[name] = None if ospec.fixed else model.joint(f"{name}_joint").id
+
+    # Gripper info (optional embodiment attributes).
+    root = getattr(emb, "gripper_root_body", None)
+    if root is not None:
+        root_id = model.body(root).id
+        for b in range(model.nbody):
+            a = b
+            while a > 0 and a != root_id:
+                a = int(model.body_parentid[a])
+            if a == root_id:
+                index.gripper_bodies.append(b)
+    tips = getattr(emb, "finger_tip_geoms", None)
+    if tips is not None:
+        index.finger_tip_geoms = (model.geom(tips[0]).id, model.geom(tips[1]).id)
+
+    # Spawn heights (body origin z in world) for `lifted`.
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    for name, bid in index.body.items():
+        index.spawn_z[name] = float(data.xpos[bid][2])
     return model, index
 
 
