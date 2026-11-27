@@ -1,0 +1,120 @@
+import csv
+from pathlib import Path
+
+import numpy as np
+import pytest
+from click.testing import CliRunner
+
+import grabette_simgen
+from grabette_simgen.cli import main
+from grabette_simgen.embodiments import get_embodiment
+from grabette_simgen.grounding import extract_grounding, load_grounding
+from grabette_simgen.spec import load_task
+
+RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
+CLEAN = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean")
+
+
+def test_evenly_spaced():
+    from grabette_simgen.replay import evenly_spaced
+    assert evenly_spaced(163, 20)[0] == 0 and evenly_spaced(163, 20)[-1] == 162
+    assert len(evenly_spaced(163, 20)) == 20
+    assert evenly_spaced(5, 20) == [0, 1, 2, 3, 4]
+
+
+@pytest.fixture(scope="module")
+def roundtrip(tmp_path_factory):
+    """Scripted sim episode (seed 0) -> clean dataset -> grounding with the known sim
+    table plane (no raw repo, no orig dataset: `planes` given, so no clean -> raw
+    mapping is needed). Returns (spec, emb, rec, info, grounding, dataset root)."""
+    from grabette_simgen.runner import run_episode
+    from grabette_simgen.writer import write_dataset
+
+    tmp = tmp_path_factory.mktemp("roundtrip")
+    spec, emb = load_task(RED_CUBE), get_embodiment("floating")
+    rec, ok, info = run_episode(spec, emb, 0, grounding=load_grounding(RED_CUBE, spec), render=True)
+    assert ok
+    ds = write_dataset([rec], tmp / "ds", "local/replay_test", spec.language, spec, "floating")
+    # the sim table plane in the frame-0 oak_l frame: L's z axis, camera at h0 above it
+    T0 = rec.T_L_oak[0]
+    planes = {0: (T0[:3, :3].T @ np.array([0.0, 0.0, 1.0]), float(T0[2, 3]))}
+    gr = extract_grounding(ds, None, tmp, planes=planes)
+    assert len(gr.episodes) == 1, gr.excluded
+    return spec, emb, rec, info, gr, ds
+
+
+def test_replay_roundtrip_reanchoring(roundtrip):
+    """The re-anchored clean path comes back as the sim path, in the same L (both
+    L have the origin below the start camera and x along its heading)."""
+    from grabette_simgen.frames import fingertip_point_in_oak
+    from grabette_simgen.grounding import _read_clean, oak_poses_L
+    spec, emb, rec, info, gr, ds = roundtrip
+    e = gr.episodes[0]
+    actions, _, _ = _read_clean(ds)
+    T_L = oak_poses_L(actions[0], np.asarray(e["start_T_L"]))
+    np.testing.assert_allclose(T_L[:, :3, 3], rec.T_L_oak[:, :3, 3], atol=1e-4)
+    np.testing.assert_allclose(T_L[:, :3, :3], rec.T_L_oak[:, :3, :3], atol=1e-4)
+    # the fingertip midpoint at the HOLD angles (grasp_q_real), at the grasp-frame
+    # pose, is on the sampled cube. (The grounded `object_pose_L` uses the
+    # grasp-FRAME angles, fingers still opening wide at the threshold crossing:
+    # here ~32 mm off; see the task-10 report.)
+    cube = info["scene"]["poses"]["cube"]
+    q = np.asarray(e["grasp_q_real"])
+    tip = (T_L[e["grasp_frame"]] @ fingertip_point_in_oak(-q[0], q[1]))[:3, 3]
+    assert np.hypot(tip[0] - cube[0], tip[1] - cube[1]) < 0.01
+
+
+# Known failure, NOT of the replay (re-anchoring is checked above): the grounded
+# object pose is the fingertip midpoint at the grasp-FRAME angles (event-threshold
+# crossing, fingers still wide), ~32 mm from the cube here (real data: median
+# 20 mm), so the replayed fingers close beside the cube. Fix belongs in
+# grounding.py (operator decision, see task-10 report). strict: flags the fix.
+GROUNDED_POSE_BIAS = "grounded object pose = fingertip midpoint at grasp-frame angles (task-10 report)"
+
+
+@pytest.mark.xfail(strict=True, reason=GROUNDED_POSE_BIAS)
+def test_replay_roundtrip_synthetic(roundtrip):
+    """Replaying a successful scripted episode from its own grounding succeeds."""
+    from grabette_simgen.replay import replay_episode
+    spec, emb, rec, info, gr, ds = roundtrip
+    ok, rinfo = replay_episode(spec, gr, ds, 0, emb)
+    assert ok, rinfo["reason"]
+    assert rinfo["max_table_penetration"] < 1e-3          # the scripted path cleared the table
+
+
+def _fake_replay(fail_below: int):
+    """Episodes with id < fail_below fail."""
+    def fake(spec, grounding, clean_root, episode_id, emb):
+        ok = episode_id >= fail_below
+        return ok, {"reason": None if ok else "failed:inside", "max_table_penetration": 0.002,
+                    "diag": {"episode": episode_id, "grasp_tilt_deg": 50.0 + episode_id}}
+    return fake
+
+
+@pytest.mark.parametrize("fail_below, code", [(0, 0), (100, 1)])   # 5 spread over ids 0-176
+def test_cli_replay_real_exit_code_and_csv(tmp_path, monkeypatch, fail_below, code):
+    import grabette_simgen.replay as replay
+    monkeypatch.setattr(replay, "replay_episode", _fake_replay(fail_below))
+    out = tmp_path / "replay.csv"
+    res = CliRunner().invoke(main, ["replay-real", str(RED_CUBE), str(tmp_path), "--episodes", "5",
+                                    "--min-rate", "0.8", "--out-csv", str(out)])
+    assert res.exit_code == code, res.output + repr(res.exception)
+    rows = list(csv.DictReader(out.open()))
+    assert len(rows) == 5
+    assert {"episode", "success", "reason", "max_table_penetration_mm", "grasp_tilt_deg"} <= rows[0].keys()
+    assert "success rate" in res.output and "penetration" in res.output
+
+
+@pytest.mark.skipif(not CLEAN.is_dir(), reason="red-cube clean data absent")
+# Brief: below 0.8, stop and report (no predicate / scene tuning). Diagnosis in
+# the task-10 report; strict so that a fix flips this to a failure to unmark.
+@pytest.mark.xfail(strict=True, reason="real replay 14/20 = 70% < 0.8 (task-10 report)")
+def test_replay_real_rate():
+    from grabette_simgen.replay import evenly_spaced, replay_episode
+    spec, emb = load_task(RED_CUBE), get_embodiment("floating")
+    gr = load_grounding(RED_CUBE, spec, pool=False)
+    ids = [gr.episodes[i]["episode"] for i in evenly_spaced(len(gr.episodes), 20)]
+    results = {i: replay_episode(spec, gr, CLEAN, i, emb) for i in ids}
+    ok = sum(r[0] for r in results.values())
+    table = {i: r[1]["reason"] for i, r in results.items() if not r[0]}
+    assert ok / len(ids) >= 0.8, f"replay rate {ok}/{len(ids)}; failures {table}"

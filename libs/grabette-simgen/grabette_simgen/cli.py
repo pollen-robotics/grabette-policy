@@ -198,6 +198,50 @@ def style_pool(task: Path, seeds: int, min_success: int | None, embodiment: str,
                f"(low distal {prov['kept_low_distal']}/{prov['total_low_distal']})")
 
 
+@main.command("replay-real")
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.argument("clean_root", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--episodes", default="20", show_default=True,
+              help="K evenly spaced kept grounding episodes, or 'all'.")
+@click.option("--min-rate", type=float, default=0.8, show_default=True,
+              help="Exit 1 below this replay success rate.")
+@click.option("--out-csv", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Per-episode diagnostics CSV.")
+@click.option("--embodiment", type=click.Choice(["floating"]), default="floating", show_default=True)
+@click.option("--workers", default=1, show_default=True, help="Parallel processes.")
+def replay_real(task: Path, clean_root: Path, episodes: str, min_rate: float, out_csv: Path | None,
+                embodiment: str, workers: int):
+    """Replay the real demos of CLEAN_ROOT (the task grounding's clean dataset) in
+    their own grounded scenes; print the success rate, the failures and the
+    gripper-table penetration diagnostics (see replay.py)."""
+    from . import replay
+    from .grounding import load_grounding
+    from .spec import load_task
+
+    spec = load_task(task)
+    g = load_grounding(task, spec, pool=False)
+    if g is None:
+        raise click.UsageError(f"{task}: the spec has no grounding file")
+    if episodes == "all":
+        pos = list(range(len(g.episodes)))
+    elif episodes.isdigit() and int(episodes) > 0:
+        pos = replay.evenly_spaced(len(g.episodes), int(episodes))
+    else:
+        raise click.UsageError("--episodes: a positive integer or 'all'")
+    ids = [g.episodes[i]["episode"] for i in pos]
+    rows = replay.replay_many(task, clean_root, ids, embodiment, workers)
+    if out_csv is not None:
+        replay.write_csv(rows, out_csv)
+    click.echo(f"{spec.name} [{embodiment}] replay of {len(rows)} real episodes")
+    click.echo(replay.summary(rows))
+    if out_csv is not None:
+        click.echo(f"-> {out_csv}")
+    rate = sum(r["success"] for r in rows) / len(rows)
+    if rate < min_rate:
+        click.echo(f"FAIL: replay rate {rate:.0%} < {min_rate:.0%}")
+        sys.exit(1)
+
+
 @main.command()
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.option("-n", "n", default=20, show_default=True, help="Number of episodes.")

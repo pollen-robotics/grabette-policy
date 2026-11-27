@@ -158,12 +158,19 @@ def _jsonable(o):
     return o
 
 
-def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int) -> dict:
-    """Everything one kept episode contributes, in L (lengths m, angles deg, times s)."""
+def oak_poses_L(a: np.ndarray, T_L_cam0: np.ndarray) -> np.ndarray:
+    """(N,4,4) oak_l pose in L per frame of a clean episode's `action` rows `a`:
+    T_L_cam0 . T0^-1 . T_t (the inverse of the clean re-anchoring). T_L_cam0 =
+    inv(level_frame_from(n, h0)), which is also the episode's `start_T_L`."""
     t_rel, R_rel = relative_poses(a)
     T_rel = np.tile(np.eye(4), (len(a), 1, 1))
     T_rel[:, :3, :3], T_rel[:, :3, 3] = R_rel, t_rel
-    T_L = np.linalg.inv(level_frame_from(n, h0)) @ T_rel            # oak_l in L, per frame
+    return np.asarray(T_L_cam0, dtype=float) @ T_rel
+
+
+def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int) -> dict:
+    """Everything one kept episode contributes, in L (lengths m, angles deg, times s)."""
+    T_L = oak_poses_L(a, np.linalg.inv(level_frame_from(n, h0)))    # oak_l in L, per frame
     g, r = ev.grasp, ev.release
     q_g = a[g, 6:8]
     F = fingertip_point_in_oak(-q_g[0], q_g[1])                     # real -> sim angles
