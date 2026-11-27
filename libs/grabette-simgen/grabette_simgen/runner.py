@@ -73,9 +73,12 @@ def plan_episode(spec: TaskSpec, scene: SceneSample, style: SkillStyle) -> Plan:
     return Plan(wps)
 
 
-def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
-                render: bool = True) -> tuple[EpisodeRecord, bool, dict[str, Any]]:
+def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = True,
+                style: SkillStyle | None = None) -> tuple[EpisodeRecord, bool, dict[str, Any]]:
     """One scripted episode, fully determined by (spec, embodiment, seed).
+
+    `style` (optional) replaces the sampled skill style (used by the style-pool
+    sweep to evaluate one real style; the scene is sampled as usual).
 
     Returns (record, success, info); info = {"predicates": {name: bool},
     "reason": None | "table_penetration" | "not_lifted:<obj>" | "failed:<pred>+<pred>",
@@ -89,7 +92,8 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
     rng = np.random.default_rng(seed)
     scene = sample_scene(spec, grounding, rng)
     rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
-    style = _style(grounding, rng)
+    sampled = _style(grounding, rng)                 # drawn anyway: same rng stream either way
+    style = sampled if style is None else style
 
     model, idx = build_scene(spec, emb, scene, rand)
     sim = emb.make_sim(model)
@@ -100,6 +104,7 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
     max_lift = {o: -np.inf for o in picked}
     table = model.geom(TABLETOP_GEOM).id
     verts = _gripper_mesh_verts(model, idx.gripper_bodies)   # cached once, moved per frame
+    assert verts or not idx.gripper_bodies, "gripper bodies without mesh geoms: no clearance check"
     max_pen = 0.0
 
     def track(k, s):

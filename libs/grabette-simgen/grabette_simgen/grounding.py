@@ -16,6 +16,7 @@ action[t] equals observation.state[t]). `retarget.relative_poses(action)` thus
 gives T0^-1 . T_t in the frame-0 oak_l frame, as convert_to_jointspace.py does.
 """
 import functools
+import hashlib
 import importlib.util
 import json
 import logging
@@ -362,23 +363,43 @@ def grounding_path(task: Path, spec) -> Path | None:
 
 # Optional whitelist next to the grounding file: {"provenance": {...}, "episodes":
 # [episode ids]}, the real styles that succeed in sim (some fail there, e.g.
-# flatter grasps the table clearance lifts above the cube). Precomputed by a
-# per-style solve sweep, see its provenance.
+# flatter grasps the table clearance lifts above the cube). Written by
+# `simgen style-pool` (style_pool.py), see its provenance.
 STYLE_POOL = "style_pool.json"
 
 
-def load_grounding(task: Path, spec) -> Grounding | None:
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def load_grounding(task: Path, spec, pool: bool = True) -> Grounding | None:
     """The spec's grounding (see `grounding_path`), or None if the spec has none.
-    A STYLE_POOL file in the same directory sets `style_pool`."""
+
+    With `pool`, a STYLE_POOL file in the same directory sets `style_pool`. It
+    must have been computed on this very grounding file (sha256 recorded in its
+    provenance; ValueError otherwise). A different spec hash only warns: the
+    sweep depends on the spec (scene, solver) but not every edit invalidates it.
+    Either way, rerun `simgen style-pool` after changing the grounding, the
+    scene, the skills or the embodiment.
+    """
     path = grounding_path(task, spec)
     if path is None:
         return None
     g = Grounding.from_json(path)
-    pool = path.parent / STYLE_POOL
-    if pool.exists():
-        ids = set(json.loads(pool.read_text())["episodes"])
+    pool_file = path.parent / STYLE_POOL
+    if pool and pool_file.exists():
+        d = json.loads(pool_file.read_text())
+        prov = d["provenance"]
+        if prov.get("grounding_sha256") != file_sha256(path):
+            raise ValueError(f"{pool_file} was computed on another {path.name} (sha256 mismatch); "
+                             f"rerun `simgen style-pool`")
+        if prov.get("spec_hash") != spec.spec_hash():
+            warnings.warn(f"{pool_file} was computed for spec hash {prov.get('spec_hash')}, "
+                          f"the spec is now {spec.spec_hash()}; consider rerunning "
+                          f"`simgen style-pool`", stacklevel=2)
+        ids = set(d["episodes"])
         g.style_pool = [i for i, e in enumerate(g.episodes) if e["episode"] in ids]
         if len(g.style_pool) != len(ids):
-            raise ValueError(f"{pool}: episode ids not in {path.name}: "
+            raise ValueError(f"{pool_file}: episode ids not in {path.name}: "
                              f"{sorted(ids - {e['episode'] for e in g.episodes})}")
     return g

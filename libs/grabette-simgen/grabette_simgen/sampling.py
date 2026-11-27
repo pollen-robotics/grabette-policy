@@ -37,7 +37,8 @@ STYLE_JITTER_DEG = 1.0
 STYLE_JITTER_Q = 0.02
 # Shortest lift after the grasp (m). The demo `lift_h` (rise before moving
 # 3 cm sideways) is <= 0 for some episodes (the hand drags diagonally); a
-# straight non-positive "lift" would push the held cube into the table.
+# straight non-positive "lift" would push the held cube into the table. The
+# clamp applies to 59/163 red-cube episodes (demo lift_h < 2 cm).
 MIN_LIFT_H = 0.02
 
 
@@ -152,9 +153,16 @@ def sample_style(grounding, rng: np.random.Generator) -> SkillStyle:
     pool = grounding.style_pool
     idx = pool if pool is not None else range(len(grounding.episodes))
     e = grounding.episodes[idx[int(rng.integers(len(idx)))]]
+    return episode_style(e, J=_small_rotation(rng, STYLE_JITTER_DEG),
+                         dq=rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2))
+
+
+def episode_style(e: dict, J: np.ndarray | None = None, dq=None) -> SkillStyle:
+    """The style of grounding episode `e`; J (3,3) rotation jitter applied in the
+    object yaw frame and dq (2,) finger jitter (None = no jitter)."""
+    J = np.eye(3) if J is None else J
     Ry = _rz(-float(e["object_pose_L"][2]))                     # L -> object yaw frame
-    J = _small_rotation(rng, STYLE_JITTER_DEG)                   # applied in the object frame
-    q = np.asarray(e["grasp_q_real"], dtype=float) + rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2)
+    q = np.asarray(e["grasp_q_real"], dtype=float) + (0.0 if dq is None else np.asarray(dq))
     s = default_style()                                          # place_release_h, speed, pauses
     return SkillStyle(
         grasp_R_obj=J @ Ry @ np.asarray(e["grasp_R_L"], dtype=float),

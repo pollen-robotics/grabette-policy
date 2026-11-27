@@ -1,8 +1,8 @@
 {
  "provenance": {
-  "what": "grounding episodes (`episode` ids) whose skill style is used by sampling.sample_style",
-  "criterion": "the episode's style (no jitter) succeeds on all 5 grounded scenes (seeds 0-4) with the floating embodiment",
-  "why": "some real styles fail in sim: flatter grasps (tilt > ~57 deg) are raised 10-40 mm by the all-geometry table clearance and pinch above the cube centre (not_lifted); a few (incl. 2 upward approaches) go below the table (table_penetration)",
+  "what": "grounding episodes (`episode` ids) whose skill style sampling.sample_style uses",
+  "command": "simgen style-pool red_cube_green_tray --seeds 5 --min-success 5 --embodiment floating",
+  "criterion": "the episode's style (no jitter) succeeds on >= 5 of the grounded scenes of seeds 0-4 (floating)",
   "date": "2026-11-27",
   "grounding_sha256": "82dfefb4eddb4c6e4ccd42560b9821c632389936a8deefc7d1ade252b1393de7",
   "spec_hash": "ca97c7f72ed6",

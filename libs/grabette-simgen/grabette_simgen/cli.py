@@ -177,6 +177,27 @@ def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_di
         sys.exit(1)
 
 
+@main.command("style-pool")
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.option("--seeds", default=5, show_default=True,
+              help="Grounded scenes (seeds 0..SEEDS-1) each real style is tried on.")
+@click.option("--min-success", default=None, type=int,
+              help="Keep a style with at least this many successes [default: all SEEDS].")
+@click.option("--embodiment", type=click.Choice(sorted(MIN_RATE)), default="floating",
+              show_default=True)
+@click.option("--workers", default=1, show_default=True, help="Parallel processes.")
+def style_pool(task: Path, seeds: int, min_success: int | None, embodiment: str, workers: int):
+    """Sweep every real style of the task's grounding in sim; write style_pool.json
+    (the styles sample_style may use) next to the grounding file."""
+    from .style_pool import sweep, write_pool
+
+    min_success = seeds if min_success is None else min_success
+    rows = sweep(task, seeds, embodiment, workers)
+    prov = write_pool(task, rows, min_success, embodiment)
+    click.echo(f"kept {prov['kept']}/{prov['total']} styles "
+               f"(low distal {prov['kept_low_distal']}/{prov['total_low_distal']})")
+
+
 @main.command()
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.option("-n", "n", default=20, show_default=True, help="Number of episodes.")
