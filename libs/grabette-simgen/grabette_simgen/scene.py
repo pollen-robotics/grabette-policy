@@ -55,6 +55,9 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
         if body is None:
             raise ValueError(f"strip_bodies: no body '{name}' in {emb.base_scene}")
         ms.delete(body)
+    edit_spec = getattr(emb, "edit_spec", None)   # optional embodiment hook
+    if edit_spec is not None:
+        edit_spec(ms)
 
     T_wL = np.asarray(emb.T_world_L(scene), dtype=float)
 

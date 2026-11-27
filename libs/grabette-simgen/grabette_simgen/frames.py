@@ -56,6 +56,26 @@ def level_frame_from(n, h0: float) -> np.ndarray:
 R_ANCHOR = rotvec_to_matrix([-1.209, 1.209, -1.209])[0]
 
 
+# Grasp point = the `gripper_center` site of the Gripette, a fixed frame of the
+# `grip_r` body, itself rigidly attached to `grabette_root` (== oak_l). Values
+# copied from scenes/grabette_grasp.xml (MuJoCo quats are w, x, y, z);
+# tests/test_floating.py checks the composition against mj_forward.
+_GRIP_R_IN_OAK = ((0.0373486, 0.0298246, 0.025667), (0.7071068, 0.7071068, 0, 0))
+_GRIPPER_CENTER_IN_GRIP_R = ((-0.0373485, 0.0335873, -0.0232), (0.707107, 0, 0, 0.707107))
+
+
+def _T_from_pos_quat_wxyz(pos, quat) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, :3] = Rotation.from_quat(quat_wxyz_to_xyzw(quat)).as_matrix()   # normalizes
+    T[:3, 3] = pos
+    return T
+
+
+def grasp_point_in_oak() -> np.ndarray:
+    """(4,4) pose of the gripper's grasp point (`gripper_center` site) in the oak_l frame."""
+    return _T_from_pos_quat_wxyz(*_GRIP_R_IN_OAK) @ _T_from_pos_quat_wxyz(*_GRIPPER_CENTER_IN_GRIP_R)
+
+
 def reanchor(Ts) -> np.ndarray:
     """(N,4,4) poses -> T_anchor . T0^-1 . T_t, T_anchor = [R_ANCHOR | 0]."""
     Ts = np.asarray(Ts, dtype=float)

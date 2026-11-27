@@ -7,7 +7,7 @@ __all__ = ["Embodiment", "get_embodiment"]
 
 # name -> (module, factory attribute)
 _EMBODIMENTS = {
-    "floating": ("grabette_simgen.embodiments.floating", "FloatingEmbodiment"),
+    "floating": ("grabette_simgen.embodiments.floating", "FloatingGripette"),
     "openarm": ("grabette_simgen.embodiments.openarm", "OpenArmEmbodiment"),
 }
 
