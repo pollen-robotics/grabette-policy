@@ -1,0 +1,135 @@
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from click.testing import CliRunner
+
+import grabette_simgen
+from grabette_simgen.cli import main
+from grabette_simgen.embodiments import get_embodiment
+from grabette_simgen.runner import run_episode
+from grabette_simgen.spec import load_task
+from grabette_simgen.writer import clean_features, sim_grip_to_real
+
+RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
+REAL_INFO = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean/meta/info.json")
+REPO = "local/simgen_test"
+
+
+@pytest.fixture(scope="module")
+def generated(tmp_path_factory):
+    """`simgen generate -n 1` on the floating embodiment (rendered): output dir."""
+    out = tmp_path_factory.mktemp("gen") / "ds"
+    res = CliRunner().invoke(main, ["generate", str(RED_CUBE), "-n", "1", "--embodiment",
+                                    "floating", "--out", str(out), "--repo-id", REPO])
+    assert res.exit_code == 0, res.output
+    return out
+
+
+def _data(out: Path):
+    import pyarrow.parquet as pq
+    files = sorted((out / "data").rglob("*.parquet"))
+    return pq.read_table(files[0]).to_pandas()
+
+
+def test_sim_grip_to_real_sign():
+    # closed sim pose = [-pi/2, +pi/2] -> real positive, both closing
+    np.testing.assert_allclose(sim_grip_to_real(np.array([[-1.5, 1.2], [0.0, 0.0]])),
+                               [[1.5, 1.2], [0.0, 0.0]])
+
+
+@pytest.mark.skipif(not REAL_INFO.exists(), reason="real clean dataset absent")
+def test_features_match_clean():
+    real = json.loads(REAL_INFO.read_text())["features"]
+    ours = clean_features(with_arm=False)
+    for key, feat in real.items():
+        if key == "observation.images.cam0":
+            assert tuple(ours[key]["shape"]) == (3, 720, 960)
+            assert ours[key]["dtype"] == "video"
+            assert ours[key]["names"] == feat["names"]
+            continue
+        assert key in ours or key in {"timestamp", "frame_index", "episode_index", "index",
+                                      "task_index"}, key
+        if key in ours:
+            assert ours[key]["dtype"] == feat["dtype"], key
+            assert tuple(ours[key]["shape"]) == tuple(feat["shape"]), key
+            assert ours[key]["names"] == feat["names"], key
+    assert "observation.arm_joints" not in ours
+    arm = clean_features(with_arm=True)["observation.arm_joints"]
+    assert arm["dtype"] == "float32" and tuple(arm["shape"]) == (7,)
+
+
+@pytest.mark.skipif(not REAL_INFO.exists(), reason="real clean dataset absent")
+def test_written_info_matches_clean(generated):
+    real = json.loads(REAL_INFO.read_text())
+    got = json.loads((generated / "meta" / "info.json").read_text())
+    assert got["codebase_version"] == real["codebase_version"] and got["fps"] == 30
+    for key, feat in real["features"].items():
+        assert got["features"][key]["dtype"] == feat["dtype"], key
+        assert got["features"][key]["shape"] == feat["shape"], key
+        assert got["features"][key]["names"] == feat["names"], key
+    vi, ri = got["features"]["observation.images.cam0"]["info"], \
+        real["features"]["observation.images.cam0"]["info"]
+    for k in ("video.codec", "video.pix_fmt", "video.fps", "video.height", "video.width"):
+        assert vi[k] == ri[k], k
+
+
+def test_frame0_action_matches_real(generated):
+    df = _data(generated)
+    a = np.stack(df["action"].to_numpy())
+    assert a.shape[1] == 8
+    # action[0] is pose[1] of the same (deterministic) seed-0 episode
+    from grabette_simgen.frames import T_to_pose, reanchor
+    rec, ok, _ = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
+    assert ok
+    pos, rv = T_to_pose(reanchor(rec.T_world_oak)[1])
+    np.testing.assert_allclose(a[0, :6], np.r_[pos, rv], atol=1e-4)
+    # last frame repeats the last pose
+    pos, rv = T_to_pose(reanchor(rec.T_world_oak)[-1])
+    np.testing.assert_allclose(a[-1, :6], np.r_[pos, rv], atol=1e-4)
+
+
+def test_pose_zero_at_frame0():
+    from grabette_simgen.frames import R_ANCHOR, T_to_pose, reanchor
+    rec, _, _ = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
+    pos, rv = T_to_pose(reanchor(rec.T_world_oak)[0])
+    np.testing.assert_allclose(np.r_[pos, rv], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-3)
+    assert R_ANCHOR.shape == (3, 3)
+
+
+def test_grip_sign_matches_real(generated):
+    df = _data(generated)
+    s = np.stack(df["observation.state"].to_numpy())
+    assert s[:, 0].max() > 0.3
+    assert s[:, 0].min() >= -0.01
+    # action's gripper is the next frame's state, last frame repeats
+    a = np.stack(df["action"].to_numpy())
+    np.testing.assert_allclose(a[:-1, 6:], s[1:], atol=1e-6)
+    np.testing.assert_allclose(a[-1, 6:], s[-1], atol=1e-6)
+    assert (np.stack(df["is_lost"].to_numpy()) == 0).all()
+
+
+def test_loads_with_lerobot(generated):
+    from lerobot.datasets import LeRobotDataset
+    ds = LeRobotDataset(REPO, root=generated)
+    assert ds.num_episodes == 1
+    assert len(ds) == len(_data(generated))
+    sim = json.loads((generated / "meta" / "simgen.json").read_text())
+    assert sim["embodiment"] == "floating" and sim["seeds"] == [0]
+    assert sim["spec_hash"] == load_task(RED_CUBE).spec_hash()
+    assert "failures" in sim and len(sim["randomization"]) == 1
+
+
+def test_grasp_projection_runs(generated, tmp_path):
+    from grabette_dataset_tools.grasp_projection_convert import main as convert
+    res = CliRunner().invoke(convert, ["--src_root", str(generated), "--dst_root",
+                                       str(tmp_path / "proj"), "--repo_id", REPO])
+    assert res.exit_code == 0, res.output + repr(res.exception)
+
+
+def test_generate_rejects_workers(tmp_path):
+    res = CliRunner().invoke(main, ["generate", str(RED_CUBE), "-n", "1", "--workers", "2",
+                                    "--out", str(tmp_path / "x")])
+    assert res.exit_code != 0
+    assert "workers" in res.output

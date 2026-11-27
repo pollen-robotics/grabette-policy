@@ -1,0 +1,115 @@
+"""Clean-schema LeRobot writer: EpisodeRecords -> a dataset entering the real pipeline at "clean"."""
+import json
+from pathlib import Path
+from typing import Iterable
+
+import numpy as np
+from lerobot.configs import RGBEncoderConfig
+from lerobot.datasets import LeRobotDataset
+
+from .episode import EpisodeRecord
+from .frames import T_to_pose, reanchor
+from .spec import TaskSpec
+
+IMG_HEIGHT, IMG_WIDTH = 720, 960
+FPS = 30
+
+
+def clean_features(with_arm: bool) -> dict:
+    """Feature spec identical to the real clean `meta/info.json` (LeRobot adds the index columns)."""
+    feats = {
+        "observation.images.cam0": {
+            "dtype": "video",
+            "shape": (3, IMG_HEIGHT, IMG_WIDTH),
+            "names": ["channels", "height", "width"],
+        },
+        "action": {
+            "dtype": "float32",
+            "shape": (8,),
+            "names": ["x", "y", "z", "ax", "ay", "az", "proximal", "distal"],
+        },
+        "is_lost": {"dtype": "float32", "shape": (1,), "names": ["right_is_lost"]},
+        "observation.state": {"dtype": "float32", "shape": (2,), "names": ["proximal", "distal"]},
+    }
+    if with_arm:
+        feats["observation.arm_joints"] = {
+            "dtype": "float32", "shape": (7,),
+            "names": [f"joint{i + 1}" for i in range(7)],
+        }
+    return feats
+
+
+def sim_grip_to_real(grip_q) -> np.ndarray:
+    """(N,2) sim [proximal, distal] qpos -> real clean-data convention.
+
+    Real (gripette `config.settings`, robot frame): 0 = open, POSITIVE = closing, for
+    both joints (clean data: proximal in [0.07, 1.56], distal in [-0.005, 1.30]).
+    Sim (grabette_grasp.xml): `proximal` range [-pi/2, 0] closes toward NEGATIVE, so
+    it is negated; `distal` range [0, pi/2] already closes toward POSITIVE, so it is
+    kept. Both are 0 when open, so no offset. The distal sign was confirmed from the
+    sim itself: during a successful grasp sim distal is >0 (see the task-7 report).
+    """
+    q = np.asarray(grip_q, dtype=float)
+    return np.stack([-q[:, 0], q[:, 1]], axis=1)
+
+
+def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str, task: str,
+                  spec: TaskSpec, embodiment: str, failures: dict | None = None) -> Path:
+    """Write `records` (consumed lazily, one episode at a time) as a clean-schema dataset.
+
+    `failures` (optional, may be mutated by a generator feeding `records`) is
+    recorded in meta/simgen.json after all records are consumed.
+    """
+    out_dir = Path(out_dir)
+    ds = None
+    seeds, per_episode = [], []
+    for rec in records:
+        if ds is None:
+            ds = LeRobotDataset.create(
+                repo_id=repo_id, fps=FPS, features=clean_features(rec.arm_q is not None),
+                root=out_dir, robot_type="grabette", use_videos=True,
+                rgb_encoder=RGBEncoderConfig(vcodec="h264"),
+            )
+        if not rec.images:
+            raise ValueError("record has no images; render the episode before writing")
+        n = len(rec.images)
+        pos_rv = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_oak)])
+        grip = sim_grip_to_real(rec.grip_q)
+        state = np.concatenate([pos_rv, grip], axis=1).astype(np.float32)   # pose + grip per frame
+        action = np.empty_like(state)                  # action[t] = state[t+1], last repeats
+        action[:-1], action[-1] = state[1:], state[-1]
+        for t in range(n):
+            frame = {
+                "task": task,
+                "observation.images.cam0": rec.images[t],
+                "action": action[t],
+                "is_lost": np.zeros(1, dtype=np.float32),
+                "observation.state": grip[t].astype(np.float32),
+            }
+            if rec.arm_q is not None:
+                frame["observation.arm_joints"] = np.asarray(rec.arm_q[t], dtype=np.float32)
+            ds.add_frame(frame)
+        ds.save_episode()
+        seeds.append(int(rec.seed))
+        per_episode.append(rec.meta)
+    if ds is None:
+        raise ValueError("no episodes to write")
+    ds.finalize()
+    (out_dir / "meta" / "simgen.json").write_text(json.dumps({
+        "spec_hash": spec.spec_hash(),
+        "task": spec.name,
+        "language": task,
+        "embodiment": embodiment,
+        "seeds": seeds,
+        "randomization": [m.get("randomization") for m in per_episode],
+        "failures": failures or {},
+    }, indent=2, default=_json_default) + "\n")
+    return out_dir
+
+
+def _json_default(o):
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, np.generic):
+        return o.item()
+    raise TypeError(f"not JSON serializable: {type(o)}")

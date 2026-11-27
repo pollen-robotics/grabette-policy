@@ -83,6 +83,68 @@ def check(task: Path, seeds: int, embodiment: str):
 
 @main.command()
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.option("-n", "n", default=20, show_default=True, help="Number of successful episodes.")
+@click.option("--embodiment", type=click.Choice(sorted(MIN_RATE)), default="floating",
+              show_default=True)
+@click.option("--out", "out", type=click.Path(path_type=Path), required=True,
+              help="Output dataset root (must not exist).")
+@click.option("--repo-id", default=None, help="LeRobot repo id [default: local/<task name>].")
+@click.option("--seed0", default=0, show_default=True, help="First seed.")
+@click.option("--workers", default=1, show_default=True,
+              help="Parallel workers (only 1 is supported for now).")
+def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None,
+             seed0: int, workers: int):
+    """Write N successful scripted episodes as a clean-schema LeRobot dataset.
+
+    Seeds seed0, seed0+1, ... are tried until N succeed or 3N attempts were made;
+    failed episodes are discarded (counted in meta/simgen.json).
+    """
+    from .embodiments import get_embodiment
+    from .randomize import sample_randomization
+    from .runner import run_episode
+    from .sampling import sample_scene
+    from .spec import load_task
+    from .writer import write_dataset
+
+    if workers != 1:
+        raise click.UsageError("--workers > 1 is not implemented yet (only --workers 1)")
+    spec = load_task(task)
+    emb = get_embodiment(embodiment)
+    max_attempts = 3 * n
+    failures: Counter = Counter()
+    state = {"attempts": 0, "ok": 0}
+
+    def successes():
+        for seed in range(seed0, seed0 + max_attempts):
+            if state["ok"] >= n:
+                return
+            state["attempts"] += 1
+            rec, success, info = run_episode(spec, emb, seed, render=True)
+            if not success:
+                failures[info["reason"]] += 1
+                click.echo(f"seed {seed}: failed ({info['reason']})")
+                continue
+            # Same rng stream as run_episode (scene, then randomization): recompute for the log.
+            rng = np.random.default_rng(seed)
+            scene = sample_scene(spec, None, rng)
+            rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
+            rec.meta["randomization"] = vars(rand)
+            state["ok"] += 1
+            click.echo(f"seed {seed}: ok ({state['ok']}/{n})")
+            yield rec
+
+    if n < 1:
+        raise click.UsageError("-n must be >= 1")
+    write_dataset(successes(), out, repo_id or f"local/{spec.name}", spec.language, spec,
+                  embodiment, failures=failures)
+    click.echo(f"wrote {state['ok']}/{n} episodes in {state['attempts']} attempts -> {out}")
+    if state["ok"] < n:
+        click.echo(f"warning: only {state['ok']} successes within max_attempts={max_attempts}")
+        sys.exit(1)
+
+
+@main.command()
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.option("-n", "n", default=20, show_default=True, help="Number of episodes.")
 @click.option("--embodiment", type=click.Choice(sorted(MIN_RATE)), default="floating",
               show_default=True)
