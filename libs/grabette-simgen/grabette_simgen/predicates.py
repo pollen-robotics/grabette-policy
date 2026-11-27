@@ -105,11 +105,20 @@ def evaluate_success(spec, model, data, idx) -> tuple[bool, dict[str, bool]]:
     is the first positional parameter (e.g. `released: cube`).
     """
     detail: dict[str, bool] = {}
+    results: list[bool] = []
     for call in spec.success.all:
         (name, params), = call.items()
+        if name not in PREDICATES:
+            raise KeyError(f"unknown predicate '{name}' (registered: {sorted(PREDICATES)})")
         fn = PREDICATES[name]
         if isinstance(params, dict):
-            detail[name] = bool(fn(model, data, idx, **params))
+            ok = bool(fn(model, data, idx, **params))
         else:
-            detail[name] = bool(fn(model, data, idx, params))
-    return all(detail.values()), detail
+            ok = bool(fn(model, data, idx, params))
+        results.append(ok)
+        # repeated names get a unique key (inside, inside#2, ...); all() uses every call
+        key, n = name, 2
+        while key in detail:
+            key, n = f"{name}#{n}", n + 1
+        detail[key] = ok
+    return all(results), detail

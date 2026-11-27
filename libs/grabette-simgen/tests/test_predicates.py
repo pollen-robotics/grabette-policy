@@ -143,3 +143,52 @@ def test_scene_index_gripper_fields(tmp_path):
     mujoco.mj_forward(model, data)
     assert PREDICATES["grasped"](model, data, idx, "cube")
     assert not PREDICATES["released"](model, data, idx, "cube")
+
+
+def test_repeated_predicate_not_masked(world):
+    spec, model, data, idx = world
+    put_cube(world, *TRAY_XY, 0.002)
+    spec2 = spec.model_copy(deep=True)
+    # first call fails (cube at spawn height is not lifted), later calls pass
+    spec2.success.all = [{"lifted": {"object": "cube"}},
+                         {"inside": {"object": "cube", "container": "tray"}},
+                         {"lifted": {"object": "cube", "height": -1.0}}]
+    ok, detail = evaluate_success(spec2, model, data, idx)
+    assert not ok
+    assert detail == {"lifted": False, "inside": True, "lifted#2": True}
+
+
+def test_unknown_predicate_error(world):
+    spec, model, data, idx = world
+    spec2 = spec.model_copy(deep=True)
+    spec2.success.all = [{"nope": {}}]
+    with pytest.raises(KeyError, match="registered"):
+        evaluate_success(spec2, model, data, idx)
+
+
+def test_inside_yawed_container(tmp_path):
+    spec = load_task(RED_CUBE)
+    yaw = np.pi / 2          # tray rotated 90 deg: its x half-extent (0.09) now lies along L y
+    scene = SceneSample(poses={"cube": (0.2, 0.0, 0.0), "tray": (*TRAY_XY, yaw)},
+                        start_T_L=np.eye(4), table_h0=0.2)
+    model, idx = build_scene(spec, DummyEmbodiment(tmp_path), scene, None)
+    w = (spec, model, mujoco.MjData(model), idx)
+    put_cube(w, TRAY_XY[0], TRAY_XY[1] + 0.07, 0.002)     # inside only because of the yaw
+    assert call(w, "inside", object="cube", container="tray")
+    put_cube(w, TRAY_XY[0] + 0.07, TRAY_XY[1], 0.002)     # outside (local y half is 0.06)
+    assert not call(w, "inside", object="cube", container="tray")
+
+
+def test_on_top_positive(tmp_path):
+    from grabette_simgen.spec import BoxSpec
+    spec = load_task(RED_CUBE).model_copy(deep=True)
+    spec.objects["pedestal"] = BoxSpec(shape="box", size=[0.1, 0.1, 0.05], fixed=True)
+    scene = SceneSample(poses={"cube": (0.2, 0.0, 0.0), "tray": (*TRAY_XY, 0.0),
+                               "pedestal": (-0.2, 0.0, 0.0)},
+                        start_T_L=np.eye(4), table_h0=0.2)
+    model, idx = build_scene(spec, DummyEmbodiment(tmp_path), scene, None)
+    w = (spec, model, mujoco.MjData(model), idx)
+    put_cube(w, -0.2, 0.0, 0.05 - 0.001)        # cube base slightly penetrating the top face
+    assert call(w, "on_top", object="cube", support="pedestal")
+    put_cube(w, -0.2, 0.0, 0.2)                  # floating above: no contact
+    assert not call(w, "on_top", object="cube", support="pedestal")
