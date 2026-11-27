@@ -1,0 +1,183 @@
+"""Typed task spec (`task.yaml`) and loader. Unknown keys are errors everywhere."""
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from . import predicates, skills  # noqa: F401  (register built-ins)
+from .registry import PREDICATES, SKILLS
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- objects ---------------------------------------------------------------
+
+class _ObjectBase(_Model):
+    mass: float = 0.05
+    rgba: list[float] = [0.5, 0.5, 0.5, 1.0]
+    friction: list[float] = [0.8, 0.01, 0.001]
+    fixed: bool = False
+
+
+class BoxSpec(_ObjectBase):
+    shape: Literal["box"]
+    size: list[float]  # half-extents convention is decided by the scene builder
+
+
+class CylinderSpec(_ObjectBase):
+    shape: Literal["cylinder"]
+    radius: float
+    height: float
+
+
+class SphereSpec(_ObjectBase):
+    shape: Literal["sphere"]
+    radius: float
+
+
+class CapsuleSpec(_ObjectBase):
+    shape: Literal["capsule"]
+    radius: float
+    length: float
+
+
+class TraySpec(_ObjectBase):
+    shape: Literal["tray"]
+    base: list[float]  # [x, y] inner floor size
+    top: list[float]   # [x, y] rim size (splayed walls)
+    height: float
+    wall: float
+
+
+class MeshSpec(_ObjectBase):
+    shape: Literal["mesh"]
+    source: Literal["file", "generate"]
+    path: Path | None = None      # source == file
+    prompt: str | None = None     # source == generate
+    image: Path | None = None     # source == generate (optional reference)
+    scale: float | dict[str, float] = 1.0  # uniform factor or {height: metres}
+
+
+ObjectSpec = Annotated[
+    BoxSpec | CylinderSpec | SphereSpec | CapsuleSpec | TraySpec | MeshSpec,
+    Field(discriminator="shape"),
+]
+
+
+# --- placement -------------------------------------------------------------
+
+class UniformPlacement(_Model):
+    x: tuple[float, float]
+    y: tuple[float, float]
+    yaw_deg: tuple[float, float]
+
+
+class FixedPlacement(_Model):
+    x: float
+    y: float
+    yaw_deg: float
+
+
+class PlacementSpec(_Model):
+    """Exactly one of from_grounding / uniform / fixed."""
+    from_grounding: Literal["object_pose", "target_pose"] | None = None
+    uniform: UniformPlacement | None = None
+    fixed: FixedPlacement | None = None
+    inflate: float = 1.0
+    min_distance: dict[str, float] = {}
+
+    @model_validator(mode="after")
+    def _exactly_one_mode(self):
+        n = sum(v is not None for v in (self.from_grounding, self.uniform, self.fixed))
+        if n != 1:
+            raise ValueError(
+                "placement needs exactly one of from_grounding / uniform / fixed")
+        return self
+
+
+# --- environment -----------------------------------------------------------
+
+class TableSpec(_Model):
+    size: list[float]
+    height_from_grounding: bool = False
+
+
+class EnvironmentSpec(_Model):
+    table: TableSpec
+    # Placeholder: Task 3 types this (lighting, textures, distractors, ...).
+    randomize: dict[str, Any] = {}
+
+
+# --- solver / success ------------------------------------------------------
+
+# One-key dicts: {name: params}. Params may be a mapping or a bare value
+# (e.g. `{released: cube}`).
+SkillCall = dict[str, Any]
+PredicateCall = dict[str, Any]
+
+
+class SuccessSpec(_Model):
+    all: list[PredicateCall]
+
+
+def _call_name(call: dict, kind: str) -> str:
+    if len(call) != 1:
+        raise ValueError(f"each {kind} call must be a one-key dict, got {list(call)}")
+    return next(iter(call))
+
+
+class TaskSpec(_Model):
+    name: str
+    language: str
+    grounding: Path | None = None
+    frame: Literal["level_start"]
+    objects: dict[str, ObjectSpec]
+    placement: dict[str, PlacementSpec]
+    environment: EnvironmentSpec
+    solver: list[SkillCall]
+    success: SuccessSpec
+    embodiments: list[Literal["floating", "openarm"]]
+    cameras: list[Literal["wrist", "head"]]
+
+    @model_validator(mode="after")
+    def _names_registered(self):
+        for call in self.solver:
+            n = _call_name(call, "skill")
+            if n not in SKILLS:
+                raise ValueError(f"unknown skill '{n}' (registered: {sorted(SKILLS)})")
+        for call in self.success.all:
+            n = _call_name(call, "predicate")
+            if n not in PREDICATES:
+                raise ValueError(
+                    f"unknown predicate '{n}' (registered: {sorted(PREDICATES)})")
+        return self
+
+    def spec_hash(self) -> str:
+        """sha256 of the canonical JSON dump, first 12 hex chars."""
+        canon = json.dumps(self.model_dump(mode="json"), sort_keys=True,
+                           separators=(",", ":"))
+        return hashlib.sha256(canon.encode()).hexdigest()[:12]
+
+
+def _import_plugins(plugins_py: Path) -> None:
+    """Import plugins.py so its @register_* decorators run before validation."""
+    mod_name = f"_simgen_plugins_{abs(hash(str(plugins_py.resolve())))}"
+    spec = importlib.util.spec_from_file_location(mod_name, plugins_py)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+
+def load_task(path: Path) -> TaskSpec:
+    """Load a task from a directory (containing task.yaml) or a task.yaml path."""
+    path = Path(path)
+    yaml_path = path / "task.yaml" if path.is_dir() else path
+    plugins_py = yaml_path.parent / "plugins.py"
+    if plugins_py.exists():
+        _import_plugins(plugins_py)
+    return TaskSpec.model_validate(yaml.safe_load(yaml_path.read_text()))

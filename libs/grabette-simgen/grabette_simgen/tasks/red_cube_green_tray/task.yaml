@@ -1,0 +1,40 @@
+name: red_cube_green_tray
+language: "Pick the red cube and place it in the green tray"
+grounding: grounding.json
+frame: level_start
+objects:
+  cube:
+    shape: box
+    size: [0.025, 0.025, 0.025]
+    mass: 0.015
+    rgba: [0.85, 0.15, 0.1, 1]
+    friction: [0.8, 0.01, 0.001]
+  tray:
+    shape: tray
+    base: [0.165, 0.100]
+    top: [0.180, 0.120]
+    height: 0.030
+    wall: 0.002
+    rgba: [0.1, 0.7, 0.2, 1]
+    fixed: true
+placement:
+  # Temporary fixed poses (replaced by grounding-based sampling in Task 9).
+  cube: {fixed: {x: 0.20, y: 0.00, yaw_deg: 0}}
+  tray: {fixed: {x: 0.20, y: 0.30, yaw_deg: 0}, min_distance: {cube: 0.15}}
+environment:
+  table: {size: [0.6, 0.6], height_from_grounding: true}
+  randomize:
+    lighting: {intensity: [0.6, 1.4], dir_jitter_deg: 20}
+    textures: {table: procedural, floor: procedural}
+    distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [cube, tray]}
+    camera_jitter_m: 0.01
+solver:
+  - pick: {object: cube, style: grounding}
+  - place: {object: cube, target: tray, style: grounding}
+success:
+  all:
+    - inside: {object: cube, container: tray}
+    - released: cube
+    - settled: {object: cube, vel_below: 0.02}
+embodiments: [floating, openarm]
+cameras: [wrist]
