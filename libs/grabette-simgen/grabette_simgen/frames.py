@@ -106,6 +106,29 @@ def fingertip_point_in_oak(proximal_sim: float, distal_sim: float) -> np.ndarray
     return T
 
 
+def collision_points_in_oak(proximal_sim: float, distal_sim: float) -> np.ndarray:
+    """(N,3) vertices of the gripper's collision geoms (the two soft finger tips) in
+    the oak_l frame, by FK of grabette_grasp.xml at the given SIM joint angles.
+    MuJoCo collides a mesh as its convex hull, so these bound the contact surface."""
+    m, d = _grasp_model()
+    d.qpos[:] = m.qpos0
+    d.qpos[m.joint("proximal").qposadr[0]] = proximal_sim
+    d.qpos[m.joint("distal").qposadr[0]] = distal_sim
+    mujoco.mj_kinematics(m, d)
+    root = m.body("grabette_root").id
+    pts = []
+    for g in range(m.ngeom):
+        b = int(m.geom_bodyid[g])
+        while b > 0 and b != root:                  # keep geoms under grabette_root
+            b = int(m.body_parentid[b])
+        if b != root or m.geom_contype[g] == 0 or m.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH:
+            continue
+        mid = m.geom_dataid[g]
+        v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        pts.append(d.geom_xpos[g] + v @ d.geom_xmat[g].reshape(3, 3).T)   # world
+    return (np.concatenate(pts) - d.xpos[root]) @ d.xmat[root].reshape(3, 3)
+
+
 def reanchor(Ts) -> np.ndarray:
     """(N,4,4) poses -> T_anchor . T0^-1 . T_t, T_anchor = [R_ANCHOR | 0]."""
     Ts = np.asarray(Ts, dtype=float)

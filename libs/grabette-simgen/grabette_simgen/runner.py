@@ -17,6 +17,10 @@ from .spec import TaskSpec
 
 SETTLE_S = 0.5          # final settle, gripper open, before evaluating success
 LIFT_CHECK_H = 0.05     # a picked object that never rose this high -> "not_lifted"
+# Gripper vs table: deepest contact (sampled at every recorded frame) above this
+# fails the episode with reason "table_penetration".
+MAX_TABLE_PENETRATION = 0.001
+TABLETOP_GEOM = "simgen_tabletop"   # added by scene.build_scene
 
 
 def _jsonable(obj) -> dict:
@@ -56,8 +60,9 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
     """One scripted episode, fully determined by (spec, embodiment, seed).
 
     Returns (record, success, info); info = {"predicates": {name: bool},
-    "reason": None | "not_lifted:<obj>" | "failed:<pred>+<pred>",
+    "reason": None | "table_penetration" | "not_lifted:<obj>" | "failed:<pred>+<pred>",
     "max_lift": {picked object: highest rise above its spawn z (m)},
+    "max_table_penetration": deepest gripper-tabletop contact over the episode (m, >= 0),
     "scene": JSON-able SceneSample, "randomization": JSON-able RandomizationSample}.
     """
     if "head" in spec.cameras:
@@ -74,10 +79,19 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
 
     picked = [p["object"] for call in spec.solver for n, p in call.items() if n == "pick"]
     max_lift = {o: -np.inf for o in picked}
+    table = model.geom(TABLETOP_GEOM).id
+    gripper = set(idx.gripper_bodies)
+    max_pen = 0.0
 
     def track(k, s):
+        nonlocal max_pen
         for o in picked:
             max_lift[o] = max(max_lift[o], float(s.data.xpos[idx.body[o]][2] - idx.spawn_z[o]))
+        for c in s.data.contact[:s.data.ncon]:     # gripper geom vs tabletop: dist < 0 = penetration
+            g1, g2 = int(c.geom1), int(c.geom2)
+            other = g2 if g1 == table else g1 if g2 == table else None
+            if other is not None and int(s.model.geom_bodyid[other]) in gripper:
+                max_pen = max(max_pen, -float(c.dist))
 
     rec = emb.execute(sim, plan, track, render=render)
     rec.seed = seed
@@ -85,9 +99,12 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
     ok, detail = evaluate_success(spec, sim.model, sim.data, idx)
 
     reason = None
-    if not ok:
+    if max_pen > MAX_TABLE_PENETRATION:
+        ok, reason = False, "table_penetration"
+    elif not ok:
         dropped = [o for o in picked if max_lift[o] < LIFT_CHECK_H]
         reason = (f"not_lifted:{dropped[0]}" if dropped
                   else "failed:" + "+".join(k for k, v in detail.items() if not v))
     return rec, ok, {"predicates": detail, "reason": reason, "max_lift": max_lift,
+                     "max_table_penetration": max_pen,
                      "scene": _jsonable(scene), "randomization": _jsonable(rand)}

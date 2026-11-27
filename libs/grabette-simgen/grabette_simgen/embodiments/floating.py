@@ -17,6 +17,7 @@ from gripette_sim.simulation import Simulation
 from ..episode import EpisodeRecord
 from ..sampling import SceneSample
 from ..skills import Plan
+from ..writer import sim_grip_to_real
 
 SCENE = (Path(openarm_gripette_simu.__file__).resolve().parent.parent
          / "scenes" / "grabette_grasp.xml")
@@ -33,15 +34,24 @@ IMG_SIZE = (960, 720)            # (width, height), the real Grabette stream
 #   analog of the servo torque limit. The fingers stop where the object blocks
 #   them and squeeze with at most this torque.
 # * CLOSE_RAMP_S: a "close" command is interpolated from the current command to
-#   the closed limit over this time (a servo's finite speed), so the fingers
+#   the close target over this time (a servo's finite speed), so the fingers
 #   meet the object slowly instead of slamming into it.
-# Chosen values sit mid-plateau of the default red-cube grasp (20/20 solves
-# with caps 0.5-1.3 N.m and ramps 0.2-0.8 s; 2 N.m drops to 0-7/11 in the
-# grasp probe: the finger closes fast and hooks past the cube). Per joint
-# because MuJoCo applies the distal actuator's reaction to the proximal link:
-# a dict keeps the two tunable separately (equal values worked best).
-GRIP_TORQUE_CAP = {"proximal": 0.8, "distal": 0.8}
+# The close target is the skill's demo finger angles (Waypoint.close_q_real),
+# not the joint limit. In sim the pad collision hulls are ~2 mm proud of the
+# fingertip sites on each side (hull gap 21 mm at the demo angles vs a 25 mm
+# cube), so the finger is stopped by the cube short of the target and squeezes
+# at the cap. Values retuned for this fingertip pinch (task-8b report, seeds
+# 0-19, solves / pinch-at-hold): cap 0.5 -> 3/20 (not_lifted), 0.8 -> 20/20 but
+# the pinch is lost at the hold on 19/20 (too weak a squeeze), 1.2 / 1.6 / 2.0 /
+# 3.0 -> 20/20 and pinch 20/20; ramp 0.2 / 0.4 / 0.8 s all 20/20 at 1.2-2.0.
+# Mid-plateau: 1.6 N.m, 0.4 s. Per joint because MuJoCo applies the distal
+# actuator's reaction to the proximal link: a dict keeps the two tunable
+# separately (equal values work).
+GRIP_TORQUE_CAP = {"proximal": 1.6, "distal": 1.6}
 CLOSE_RAMP_S = 0.4
+# "open" is ramped too: a step to 0 slams the proximal into its open limit and
+# overshoots it by ~20 mrad (real proximal < 0, outside the real data range).
+OPEN_RAMP_S = 0.4
 
 
 class FloatingGripette:
@@ -102,10 +112,12 @@ class FloatingGripette:
 
         Frame k is recorded after the command for t = k/30 was applied and
         simulated for one tick (frame 0 = the reset state, no stepping).
-        Gripper: "open" -> 0 at once; "close" -> ramp from the current command
-        to each joint's closed limit over CLOSE_RAMP_S (the torque cap limits
-        the squeeze, the object stops the fingers); "hold" -> keep the previous
-        grip (a close ramp in progress continues).
+        Gripper: "close" -> ramp from the current command to the waypoint's
+        `close_q_real` (mapped to sim; the joint limits if None) over
+        CLOSE_RAMP_S (the torque cap limits the squeeze, the object stops the
+        fingers); "open" -> ramp from the current command to 0 over
+        OPEN_RAMP_S; "hold" -> keep the previous grip (a ramp in progress
+        continues). A repeated "open" / "close" does not restart its ramp.
         """
         if self._T_wL is None:
             raise RuntimeError("FloatingGripette.execute: call reset() first")
@@ -113,24 +125,27 @@ class FloatingGripette:
         T_wL = self._T_wL
         mid = int(m.body("grabette_mocap").mocapid[0])
         root = m.body("grabette_root").id
-        closed = np.array([m.joint("proximal").range[0], m.joint("distal").range[1]])
+        limits = np.array([m.joint("proximal").range[0], m.joint("distal").range[1]])
         substeps = round((1.0 / FPS) / m.opt.timestep)
         n = int(round(plan.duration * FPS)) + 1
 
-        cmd = np.zeros(2)
-        closing_from, close_t0 = None, 0.0      # ramp start command / time, None = not closing
+        cmd, mode = np.zeros(2), "open"         # reset state: open, command 0
+        ramp_from, ramp_to, ramp_t0, ramp_s = cmd, cmd, 0.0, 1.0
         T_w, g_q, images = [], [], []
         for k in range(n):
             t = k / FPS
             T_L, grip = plan.sample(t)
             d.mocap_pos[mid], d.mocap_quat[mid] = _pos_quat(T_wL @ T_L)
-            if grip == "open":
-                cmd, closing_from = np.zeros(2), None
-            elif grip == "close" and closing_from is None:
-                closing_from, close_t0 = cmd.copy(), t
-            if closing_from is not None:
-                s = min(1.0, (t - close_t0) / CLOSE_RAMP_S)
-                cmd = closing_from + s * (closed - closing_from)
+            if grip in ("open", "close") and grip != mode:     # start a new ramp
+                mode, ramp_from, ramp_t0 = grip, cmd.copy(), t
+                if grip == "open":
+                    ramp_to, ramp_s = np.zeros(2), OPEN_RAMP_S
+                else:
+                    q = plan.close_q_real(t)      # the skill's target (real), else the limits
+                    ramp_to = limits if q is None else sim_grip_to_real(np.asarray(q)[None])[0]
+                    ramp_s = CLOSE_RAMP_S
+            s = min(1.0, (t - ramp_t0) / ramp_s)
+            cmd = ramp_from + s * (ramp_to - ramp_from)
             sim.set_joint_commands(cmd)
             if k > 0:
                 for _ in range(substeps):

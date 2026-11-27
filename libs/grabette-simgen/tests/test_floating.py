@@ -69,8 +69,7 @@ def test_grasp_point_matches_site():
 def test_floating_grasp_lifts_cube():
     """Default-style pick of the 25 mm cube (ramped, torque-capped close), then a 0.10 m lift.
 
-    The grasp geometry (tilted approach, jaw horizontal, pads resting on the
-    table) is the one tuned in Task 6; see skills.py and the task-6 report.
+    The grasp geometry is the demo medoid fingertip pinch (Task 8b); see skills.py.
     """
     from grabette_simgen.skills import SceneState, default_style, pick
     start = _T(R_DOWN, [0.10, 0.0, 0.20])
@@ -149,6 +148,18 @@ def test_close_is_ramped():
     np.testing.assert_allclose(ctrl[k0], [0, 0], atol=1e-9)
     np.testing.assert_allclose(ctrl[k_half], closed / 2, atol=0.1)   # mid-ramp, "hold" keeps ramping
     np.testing.assert_allclose(ctrl[-1], closed, atol=1e-9)
+
+
+def test_close_targets_waypoint_q():
+    """A "close" waypoint with close_q_real ramps to that target (real -> sim), not the limits."""
+    T0 = _T(R_DOWN, [0.10, 0.0, 0.25])
+    emb, sim, _ = _build(T0)
+    ctrl = []
+    q_real = np.array([0.9, 0.7])
+    plan = Plan([Waypoint(0.0, T0, "open"), Waypoint(0.1, T0, "close", close_q_real=q_real),
+                 Waypoint(1.0, T0, "hold")])
+    emb.execute(sim, plan, lambda k, s: ctrl.append(s.data.ctrl.copy()), render=False)
+    np.testing.assert_allclose(ctrl[-1], [-0.9, 0.7], atol=1e-9)
 
 
 @pytest.mark.parametrize("name", ["grabette_root"])
