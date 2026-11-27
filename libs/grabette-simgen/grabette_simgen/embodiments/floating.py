@@ -25,6 +25,24 @@ TABLE_TOP_Z = 0.35
 FPS = 30
 IMG_SIZE = (960, 720)            # (width, height), the real Grabette stream
 
+# Gripper actuation, mirroring the real Gripette servos (see the tuning sweep in
+# the task-6 report). The scene's finger actuators are stiff position servos
+# (kp=120, no force limit): a step command to the closed limit would apply
+# ~190 N.m and can fling a 15 g cube. Two fixes, both outside the scene XML:
+# * GRIP_TORQUE_CAP: actuator forcerange (N.m) set by `edit_spec`, the sim
+#   analog of the servo torque limit. The fingers stop where the object blocks
+#   them and squeeze with at most this torque.
+# * CLOSE_RAMP_S: a "close" command is interpolated from the current command to
+#   the closed limit over this time (a servo's finite speed), so the fingers
+#   meet the object slowly instead of slamming into it.
+# Chosen values sit mid-plateau of the default red-cube grasp (20/20 solves
+# with caps 0.5-1.3 N.m and ramps 0.2-0.8 s; 2 N.m drops to 0-7/11 in the
+# grasp probe: the finger closes fast and hooks past the cube). Per joint
+# because MuJoCo applies the distal actuator's reaction to the proximal link:
+# a dict keeps the two tunable separately (equal values worked best).
+GRIP_TORQUE_CAP = {"proximal": 0.8, "distal": 0.8}
+CLOSE_RAMP_S = 0.4
+
 
 class FloatingGripette:
     name = "floating"
@@ -39,13 +57,18 @@ class FloatingGripette:
 
     # --- scene ------------------------------------------------------------
     def edit_spec(self, ms: mujoco.MjSpec) -> None:
-        """Name the finger-tip collision geoms (meshes grip_soft_tip_r / distal_soft_tip)."""
+        """Name the finger-tip collision geoms (meshes grip_soft_tip_r / distal_soft_tip)
+        and cap the finger actuators' torque at GRIP_TORQUE_CAP."""
         for name in self.finger_tip_geoms:
             mesh = name.removesuffix("_collision")
             hits = [g for g in ms.geoms if g.meshname == mesh and g.contype != 0]
             if len(hits) != 1:
                 raise ValueError(f"expected one collision geom on mesh '{mesh}', got {len(hits)}")
             hits[0].name = name
+        for act, cap in GRIP_TORQUE_CAP.items():
+            a = ms.actuator(act)
+            a.forcelimited = mujoco.mjtLimited.mjLIMITED_TRUE
+            a.forcerange = [-cap, cap]
 
     def T_world_L(self, scene: SceneSample | None) -> np.ndarray:
         """L at the world origin, its z = 0 at the scene's table-top height."""
@@ -79,9 +102,10 @@ class FloatingGripette:
 
         Frame k is recorded after the command for t = k/30 was applied and
         simulated for one tick (frame 0 = the reset state, no stepping).
-        Gripper: "open" -> 0, "close" -> each joint's closed limit (the
-        compliant actuator caps the force, the object stops the fingers),
-        "hold" -> keep the previous command.
+        Gripper: "open" -> 0 at once; "close" -> ramp from the current command
+        to each joint's closed limit over CLOSE_RAMP_S (the torque cap limits
+        the squeeze, the object stops the fingers); "hold" -> keep the previous
+        grip (a close ramp in progress continues).
         """
         if self._T_wL is None:
             raise RuntimeError("FloatingGripette.execute: call reset() first")
@@ -94,14 +118,19 @@ class FloatingGripette:
         n = int(round(plan.duration * FPS)) + 1
 
         cmd = np.zeros(2)
+        closing_from, close_t0 = None, 0.0      # ramp start command / time, None = not closing
         T_w, g_q, images = [], [], []
         for k in range(n):
-            T_L, grip = plan.sample(k / FPS)
+            t = k / FPS
+            T_L, grip = plan.sample(t)
             d.mocap_pos[mid], d.mocap_quat[mid] = _pos_quat(T_wL @ T_L)
             if grip == "open":
-                cmd = np.zeros(2)
-            elif grip == "close":
-                cmd = closed.copy()
+                cmd, closing_from = np.zeros(2), None
+            elif grip == "close" and closing_from is None:
+                closing_from, close_t0 = cmd.copy(), t
+            if closing_from is not None:
+                s = min(1.0, (t - close_t0) / CLOSE_RAMP_S)
+                cmd = closing_from + s * (closed - closing_from)
             sim.set_joint_commands(cmd)
             if k > 0:
                 for _ in range(substeps):

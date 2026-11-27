@@ -33,7 +33,11 @@ from .spec import (
 
 log = logging.getLogger(__name__)
 
-CLEARANCE_MARGIN = 0.02          # metres, added to the distractor half-extent
+# Metres added to the distractor half-extent. 0.10 leaves room for the scripted
+# gripper around avoided objects (pre-grasp 10 cm back along the approach; the
+# thumb sits ~7 cm behind a grasped cube): at 0.02 distractors blocked ~18% of
+# red-cube solves (task-6 sweep: 0.02 33/40, 0.05 36/40, 0.08 38/40, 0.10 40/40).
+CLEARANCE_MARGIN = 0.10
 MAX_TRIES = 50                   # placement attempts per distractor
 CAMERA_NAME = "gripette_cam"
 TEXTURE_KINDS = ("flat", "checker", "noise")

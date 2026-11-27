@@ -1,7 +1,113 @@
-"""`simgen` command line. Subcommands are added by later tasks."""
+"""`simgen` command line."""
+import sys
+from collections import Counter
+from pathlib import Path
+
 import click
+import mujoco
+import numpy as np
+
+# Default `solve --min-rate` per embodiment (design doc 5.6).
+MIN_RATE = {"floating": 0.9, "openarm": 0.7}
+CHECK_SETTLE_S = 1.0          # check: free-object settle time
+CHECK_VEL = 0.02              # check: max object speed (m/s) after the settle
+CHECK_PENETRATION = 1e-3      # check: deepest allowed contact penetration at spawn (m)
 
 
 @click.group()
 def main():
     """Synthetic task/data generation from Grabette datasets."""
+
+
+def _spawn_problems(model, data, idx) -> list[str]:
+    """Contacts at spawn: any interpenetration, or a task object touching anything but the table."""
+    owner = {g: name for name, gs in idx.geoms.items() for g in gs}
+    table = model.geom("simgen_tabletop").id
+    out = []
+    for c in data.contact[:data.ncon]:
+        g1, g2 = int(c.geom1), int(c.geom2)
+        n1, n2 = model.geom(g1).name or str(g1), model.geom(g2).name or str(g2)
+        if c.dist < -CHECK_PENETRATION:
+            out.append(f"penetration {-c.dist * 1e3:.1f} mm: {n1} / {n2}")
+        elif (g1 in owner or g2 in owner) and table not in (g1, g2):
+            out.append(f"spawn contact: {n1} / {n2}")
+    return out
+
+
+def _object_speed(model, data, body: int) -> float:
+    vel = np.zeros(6)
+    mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, body, vel, 0)
+    return float(np.linalg.norm(vel[3:]))
+
+
+@main.command()
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.option("--seeds", default=50, show_default=True, help="Number of random scenes.")
+@click.option("--embodiment", default="floating", show_default=True)
+def check(task: Path, seeds: int, embodiment: str):
+    """Schema, compile, and a 1 s settle without spawn contacts over SEEDS scenes."""
+    from .embodiments import get_embodiment
+    from .randomize import sample_randomization
+    from .sampling import sample_scene
+    from .scene import build_scene
+    from .spec import load_task
+
+    spec = load_task(task)                      # schema errors raise here
+    emb = get_embodiment(embodiment)
+    failures = []
+    for seed in range(seeds):
+        rng = np.random.default_rng(seed)
+        scene = sample_scene(spec, None, rng)
+        rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
+        model, idx = build_scene(spec, emb, scene, rand)
+        sim = emb.make_sim(model)
+        emb.reset(sim, scene)                   # gripper at the start pose, mj_forward
+        problems = _spawn_problems(model, sim.data, idx)
+        for _ in range(round(CHECK_SETTLE_S / model.opt.timestep)):
+            sim.step()
+        mujoco.mj_forward(model, sim.data)
+        for name, joint in idx.joint.items():
+            if joint is None:
+                continue                        # fixed object
+            v = _object_speed(model, sim.data, idx.body[name])
+            if v > CHECK_VEL:
+                problems.append(f"'{name}' still moving after {CHECK_SETTLE_S} s: {v:.3f} m/s")
+        failures += [(seed, p) for p in problems]
+    for seed, p in failures:
+        click.echo(f"seed {seed}: {p}")
+    bad = len({s for s, _ in failures})
+    click.echo(f"check {spec.name}: {seeds - bad}/{seeds} scenes OK -> {'FAIL' if bad else 'PASS'}")
+    if bad:
+        sys.exit(1)
+
+
+@main.command()
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.option("-n", "n", default=20, show_default=True, help="Number of episodes.")
+@click.option("--embodiment", type=click.Choice(sorted(MIN_RATE)), default="floating",
+              show_default=True)
+@click.option("--seed0", default=0, show_default=True, help="First seed (seeds seed0..seed0+n-1).")
+@click.option("--min-rate", type=float, default=None,
+              help="Exit 1 below this success rate [default: 0.9 floating, 0.7 openarm].")
+def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | None):
+    """Run the scripted solver on N randomized scenes; print the success rate."""
+    from .embodiments import get_embodiment
+    from .runner import run_episode
+    from .spec import load_task
+
+    spec = load_task(task)
+    emb = get_embodiment(embodiment)
+    min_rate = MIN_RATE[embodiment] if min_rate is None else min_rate
+    ok, reasons = 0, Counter()
+    for seed in range(seed0, seed0 + n):
+        _, success, info = run_episode(spec, emb, seed, render=False)
+        ok += success
+        if not success:
+            reasons[info["reason"]] += 1
+            click.echo(f"seed {seed}: {info['reason']}")
+    rate = ok / n
+    click.echo(f"{spec.name} [{embodiment}] success rate: {ok}/{n} = {rate:.0%} (min {min_rate:.0%})")
+    for reason, count in reasons.most_common():
+        click.echo(f"  {count:4d}  {reason}")
+    if rate < min_rate:
+        sys.exit(1)

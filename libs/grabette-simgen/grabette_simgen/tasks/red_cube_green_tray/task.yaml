@@ -18,9 +18,10 @@ objects:
     rgba: [0.1, 0.7, 0.2, 1]
     fixed: true
 placement:
-  # Temporary fixed poses (replaced by grounding-based sampling in Task 9).
+  # Temporary fixed poses (replaced by grounding-based sampling in Task 9); the
+  # interim sampler jitters them +/-3 cm, +/-30 deg. Tray kept on the 0.6 m table.
   cube: {fixed: {x: 0.20, y: 0.00, yaw_deg: 0}}
-  tray: {fixed: {x: 0.20, y: 0.30, yaw_deg: 0}, min_distance: {cube: 0.15}}
+  tray: {fixed: {x: 0.25, y: 0.22, yaw_deg: 0}, min_distance: {cube: 0.15}}
 environment:
   table: {size: [0.6, 0.6], height_from_grounding: true}
   randomize:

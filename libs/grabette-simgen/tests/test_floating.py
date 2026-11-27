@@ -67,37 +67,22 @@ def test_grasp_point_matches_site():
 
 
 def test_floating_grasp_lifts_cube():
-    """Hand-written diagonal scoop grasp of the 25 mm cube.
+    """Default-style pick of the 25 mm cube (ramped, torque-capped close), then a 0.10 m lift.
 
-    Deviations from the literal brief (see task-5 report): a straight-down grasp
-    cannot work (the open finger tip reaches 6 cm below gripper_center, i.e.
-    into the table) and gripper_center sits ON the thumb's inner face, so the
-    cube centre is put 15 mm from it toward the finger (cube resting on the
-    thumb). The gripper is tilted 70 deg off vertical, finger side down, and
-    approaches along its finger axis, as collect_grasp_dataset.py does.
+    The grasp geometry (tilted approach, jaw horizontal, pads resting on the
+    table) is the one tuned in Task 6; see skills.py and the task-6 report.
     """
-    from scipy.spatial.transform import Rotation
-    R = R_DOWN @ Rotation.from_euler("y", -70, degrees=True).as_matrix()
-    grasp_in_oak = grasp_point_in_oak()[:3, 3] + [0.015, 0.0, 0.0]
-    cube_c = np.array([*CUBE_XY, CUBE_HALF])
-
-    at = _T(R, cube_c - R @ grasp_in_oak)
-    pre = at.copy()
-    pre[:3, 3] -= 0.06 * R[:, 2]            # 6 cm back along the finger axis
-    above = pre.copy()
-    above[2, 3] = at[2, 3] + 0.15           # start 0.15 m above the grasp pose
+    from grabette_simgen.skills import SceneState, default_style, pick
+    start = _T(R_DOWN, [0.10, 0.0, 0.20])
+    state = SceneState(poses={"cube": (*CUBE_XY, 0.0), "tray": (0.20, 0.30, 0.0)},
+                       objects=dict(load_task(RED_CUBE).objects), T_L=start)
+    wps = pick(state, "cube", default_style())
+    at = wps[-1].T_L
     up = at.copy()
     up[2, 3] += 0.10
-    plan = Plan([
-        Waypoint(0.0, above, "open"),
-        Waypoint(1.0, pre, "open"),         # descend to the pre-grasp
-        Waypoint(1.8, at, "open"),          # push in along the finger axis
-        Waypoint(2.0, at, "close"),         # settle, then close
-        Waypoint(2.5, at, "hold"),          # hold 0.5 s
-        Waypoint(3.5, up, "hold"),          # lift 0.10 m
-        Waypoint(3.8, up, "hold"),
-    ])
-    emb, sim, idx = _build(above)
+    plan = Plan([Waypoint(0.0, start, "open"), *wps,
+                 Waypoint(wps[-1].t + 1.0, up, "hold"), Waypoint(wps[-1].t + 1.3, up, "hold")])
+    emb, sim, idx = _build(start)
     rec = emb.execute(sim, plan, render=False)
     mujoco.mj_forward(sim.model, sim.data)
     assert grasped(sim.model, sim.data, idx, "cube")
@@ -134,6 +119,36 @@ def test_plan_sample_interpolates():
     assert g == "open"                                 # step function
     assert plan.sample(2.0)[1] == "close" and plan.sample(5.0)[1] == "close"
     np.testing.assert_allclose(plan.sample(-1.0)[0], np.eye(4))
+
+
+def test_grip_torque_capped():
+    """edit_spec caps both finger actuators at GRIP_TORQUE_CAP (scene XML untouched)."""
+    from grabette_simgen.embodiments.floating import GRIP_TORQUE_CAP
+    _, sim, _ = _build(_T(R_DOWN, [0.1, 0.0, 0.2]))
+    m = sim.model
+    for name in ("proximal", "distal"):
+        a = m.actuator(name).id
+        assert m.actuator_forcelimited[a]
+        cap = GRIP_TORQUE_CAP[name]
+        np.testing.assert_allclose(m.actuator_forcerange[a], [-cap, cap])
+
+
+def test_close_is_ramped():
+    """A "close" command reaches the closed limit only after CLOSE_RAMP_S (free air)."""
+    from grabette_simgen.embodiments.floating import CLOSE_RAMP_S
+    T0 = _T(R_DOWN, [0.10, 0.0, 0.25])
+    emb, sim, _ = _build(T0)
+    ctrl = []
+    plan = Plan([Waypoint(0.0, T0, "open"), Waypoint(0.1, T0, "close"),
+                 Waypoint(0.2, T0, "hold"), Waypoint(1.0, T0, "hold")])
+    emb.execute(sim, plan, lambda k, s: ctrl.append(s.data.ctrl.copy()), render=False)
+    ctrl = np.array(ctrl)
+    closed = np.array([-np.pi / 2, np.pi / 2])
+    k0 = 3                                            # first frame at t >= 0.1
+    k_half = k0 + round(CLOSE_RAMP_S / 2 * 30)
+    np.testing.assert_allclose(ctrl[k0], [0, 0], atol=1e-9)
+    np.testing.assert_allclose(ctrl[k_half], closed / 2, atol=0.1)   # mid-ramp, "hold" keeps ramping
+    np.testing.assert_allclose(ctrl[-1], closed, atol=1e-9)
 
 
 @pytest.mark.parametrize("name", ["grabette_root"])
