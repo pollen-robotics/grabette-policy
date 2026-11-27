@@ -4,8 +4,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import mujoco
 import numpy as np
-from gripette_sim.camera import FisheyeCamera
-from gripette_sim.simulation import GRIPETTE_CAM, GRIPPER_JOINT_NAMES, Simulation
+from gripette_sim.simulation import Simulation
 
 if TYPE_CHECKING:
     from ..episode import EpisodeRecord
@@ -30,37 +29,10 @@ class Embodiment(Protocol):
         """(4,4) start oak_l pose in the MuJoCo world."""
 
     def make_sim(self, model: mujoco.MjModel) -> Simulation:
-        """Simulation over the model returned by build_scene."""
+        """Simulation over the model returned by build_scene (`Simulation.from_model`)."""
 
     def reset(self, sim: Any, scene: "SceneSample") -> None: ...
 
     def execute(self, sim: Any, plan: Any, record_cb: Any = None, *,
                 render: bool = True) -> "EpisodeRecord":
         """Run `plan` at 30 fps, calling `record_cb(k, sim)` after each recorded frame k."""
-
-
-class ModelSimulation(Simulation):
-    """`gripette_sim.Simulation` over an already-compiled MjModel.
-
-    `Simulation.__init__` only takes a scene path, but build_scene's model also
-    carries post-compile randomization (lights, camera jitter) that a round trip
-    through XML would lose. This mirrors `Simulation.__init__` minus the loading;
-    tests/test_floating.py checks the attribute set still matches upstream.
-    """
-
-    def __init__(self, model: mujoco.MjModel, *, arm_joint_names: list[str],
-                 mimic_joints: dict[str, str] | None = None):
-        self.arm_joint_names = list(arm_joint_names)
-        self.actuator_names = [*self.arm_joint_names, *GRIPPER_JOINT_NAMES]
-        self._mimic_joints = dict(mimic_joints or {})
-        self.model = model
-        self.data = mujoco.MjData(model)
-        self._actuator_ids = {model.actuator(i).name: i for i in range(model.nu)}
-        self._actuator_gainprm0 = model.actuator_gainprm.copy()
-        self._actuator_biasprm0 = model.actuator_biasprm.copy()
-        self._fisheye = FisheyeCamera()
-        self._cam_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, GRIPETTE_CAM)
-        self._cam_opt = mujoco.MjvOption()
-        self._cam_opt.sitegroup[:] = 0          # hide reference-frame sites in images
-        self._renderer = mujoco.Renderer(model, height=self._fisheye.pinhole_height,
-                                         width=self._fisheye.pinhole_width)

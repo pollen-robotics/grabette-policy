@@ -11,13 +11,12 @@ from typing import Callable
 
 import mujoco
 import numpy as np
-
 import openarm_gripette_simu
+from gripette_sim.simulation import Simulation
 
 from ..episode import EpisodeRecord
 from ..sampling import SceneSample
 from ..skills import Plan
-from .base import ModelSimulation
 
 SCENE = (Path(openarm_gripette_simu.__file__).resolve().parent.parent
          / "scenes" / "grabette_grasp.xml")
@@ -57,11 +56,11 @@ class FloatingGripette:
     def start_T_world(self, scene: SceneSample) -> np.ndarray:
         return self.T_world_L(scene) @ scene.start_T_L
 
-    def make_sim(self, model: mujoco.MjModel) -> ModelSimulation:
-        return ModelSimulation(model, arm_joint_names=[])
+    def make_sim(self, model: mujoco.MjModel) -> Simulation:
+        return Simulation.from_model(model, arm_joint_names=[])
 
     # --- run --------------------------------------------------------------
-    def reset(self, sim: ModelSimulation, scene: SceneSample) -> None:
+    def reset(self, sim: Simulation, scene: SceneSample) -> None:
         """Fresh state; gripper (mocap AND freejoint, so the weld does not yank) at the start pose, open."""
         m, d = sim.model, sim.data
         mujoco.mj_resetData(m, d)
@@ -73,8 +72,8 @@ class FloatingGripette:
         d.qpos[adr:adr + 3], d.qpos[adr + 3:adr + 7] = pos, quat
         sim.reset_joints(np.zeros(2))            # fingers open, ctrl = 0, qvel = 0, mj_forward
 
-    def execute(self, sim: ModelSimulation, plan: Plan,
-                record_cb: Callable[[int, ModelSimulation], None] | None = None, *,
+    def execute(self, sim: Simulation, plan: Plan,
+                record_cb: Callable[[int, Simulation], None] | None = None, *,
                 render: bool = True) -> EpisodeRecord:
         """Drive the mocap along `plan` at 30 fps and record every frame.
 

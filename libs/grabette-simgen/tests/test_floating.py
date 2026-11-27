@@ -136,18 +136,6 @@ def test_plan_sample_interpolates():
     np.testing.assert_allclose(plan.sample(-1.0)[0], np.eye(4))
 
 
-def test_simulation_from_model_matches_path_sim():
-    """ModelSimulation mirrors Simulation.__init__ (guards against drift)."""
-    from gripette_sim.simulation import Simulation
-
-    from grabette_simgen.embodiments.base import ModelSimulation
-    emb = get_embodiment("floating")
-    ref = Simulation(emb.base_scene, arm_joint_names=[])
-    sim = ModelSimulation(ref.model, arm_joint_names=[])
-    assert set(vars(sim)) == set(vars(ref))
-    assert sim.actuator_names == ref.actuator_names
-
-
 @pytest.mark.parametrize("name", ["grabette_root"])
 def test_floating_index_has_gripper(name):
     _, sim, idx = _build(_T(R_DOWN, [0.1, 0.0, 0.2]))

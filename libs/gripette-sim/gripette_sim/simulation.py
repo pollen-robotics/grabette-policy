@@ -126,11 +126,28 @@ class Simulation:
             raise ValueError(
                 "Simulation needs a scene: pass scene_xml, or bind a "
                 "default_scene in the arm's subclass.")
+        scene_xml = Path(scene_xml).resolve() if scene_xml else Path(default_scene)
+        self._setup(_load_model(scene_xml), arm_joint_names, mimic_joints)
+
+    @classmethod
+    def from_model(cls, model: mujoco.MjModel, *, arm_joint_names: list[str],
+                   mimic_joints: dict[str, str] | None = None) -> "Simulation":
+        """Simulation over an already-compiled model (e.g. built with MjSpec).
+
+        Same setup as the path constructor, minus the XML loading — so model
+        fields changed after compile (lights, camera jitter, ...) are kept.
+        """
+        sim = cls.__new__(cls)
+        sim._setup(model, arm_joint_names, mimic_joints)
+        return sim
+
+    def _setup(self, model: mujoco.MjModel, arm_joint_names: list[str],
+               mimic_joints: dict[str, str] | None):
+        """Model-dependent setup shared by __init__ and from_model."""
         self.arm_joint_names = list(arm_joint_names)
         self.actuator_names = [*self.arm_joint_names, *GRIPPER_JOINT_NAMES]
         self._mimic_joints = dict(mimic_joints or {})
-        scene_xml = Path(scene_xml).resolve() if scene_xml else Path(default_scene)
-        self.model = _load_model(scene_xml)
+        self.model = model
         self.data = mujoco.MjData(self.model)
 
         # Actuator name -> index mapping
