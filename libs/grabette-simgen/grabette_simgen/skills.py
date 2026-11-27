@@ -1,18 +1,19 @@
 """Solver skills and the timed waypoint plan they produce.
 
 A skill maps the current `SceneState` (object poses in the level frame L and
-where the gripper is) to a list of timed gripper waypoints (oak_l pose in L +
-grip command). Skills know nothing about the embodiment: the runner chains
-them and the embodiment executes the resulting `Plan`.
+where the gripper is) to a list of timed gripper waypoints (root pose in L +
+grip command; root = the rig's pose frame, dcam_left / oak_l). Skills know
+nothing about the embodiment beyond its gripper scene (`SceneState.scene_xml`):
+the runner chains them and the embodiment executes the resulting `Plan`.
 
-Grasp geometry (Gripette = fixed thumb + one closing finger, both in the oak_l
+Grasp geometry (Gripette = fixed thumb + one closing finger, both in the root
 x-z plane, the finger closing along -x toward the thumb). The grasp copies one
 real demo grasp (see `default_style`), a FINGERTIP pinch:
-* Orientation: `grasp_R_obj` is the oak_l orientation in the object's yaw frame
+* Orientation: `grasp_R_obj` is the root orientation in the object's yaw frame
   (L rotated by the object yaw). The grasp yaw psi is the object yaw snapped,
   modulo the object's symmetry (90 deg for a square box), to the equivalent yaw
-  closest to 0 (L forward, the start heading); oak_l = Rz(psi) @ grasp_R_obj.
-* Position: the fingertip midpoint (`frames.fingertip_point_in_oak` at the
+  closest to 0 (L forward, the start heading); root = Rz(psi) @ grasp_R_obj.
+* Position: the fingertip midpoint (`frames.fingertip_point_in_root` at the
   close target `grasp_q_real`) goes on the object centre + `grasp_offset_obj`
   (object yaw frame psi). If that would put any gripper mesh vertex, visual
   meshes included (open or at the close target), less than TABLE_CLEARANCE
@@ -23,18 +24,19 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
 """
 import math
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
-from .frames import fingertip_point_in_oak, mesh_points_in_oak
+from .frames import fingertip_point_in_root, mesh_points_in_root
 from .registry import register_skill
 
 # Gripper points kept TABLE_CLEARANCE above the table at the grasp: every mesh
 # vertex, visual ones included (the runner's table-penetration check sees them
 # all). Module-level so tests can swap it.
-table_points_in_oak = mesh_points_in_oak
+table_points_in_root = mesh_points_in_root
 
 Grip = Literal["open", "close", "hold"]
 
@@ -46,7 +48,7 @@ MIN_SEGMENT_S = 0.2
 
 @dataclass
 class Waypoint:
-    """Timed gripper target. `T_L` is the (4,4) oak_l pose in the level frame L;
+    """Timed gripper target. `T_L` is the (4,4) root pose in the level frame L;
     `grip` is the gripper command from this waypoint on ("hold" = keep the previous one).
     `close_q_real` (only for "close"): finger target, REAL convention (0 = open,
     + = closing); None = close to the joint limits."""
@@ -105,17 +107,20 @@ class Plan:
 # Rotations / directions are re-expressed in the object yaw frame (L rotated by
 # the episode's object yaw, -43.9 deg, = the grasp heading by construction of
 # the grounding). tests/test_skills.py re-derives them from grounding.json.
+# Task 10a (poses = dcam_left, not oak_l): same medoid and grasp_R_obj; the
+# approach / pre-grasp of the (moved) fingertip point were re-derived.
 GRASP_R_OBJ = ((0.2276301919, -0.5323285581, 0.8153593085),
                (-0.9194640604, -0.3931740601, -0.0),
                (0.3205781298, -0.7496935805, -0.5789552642))
 GRASP_Q_REAL = (0.9311263561248779, 0.7279505729675293)       # (proximal, distal), real
-APPROACH_DIR_OBJ = (0.829508414, -0.2258799073, -0.5107778955)  # 30.7 deg below horizontal
-PREGRASP_DIST = 0.11358794027454595
+APPROACH_DIR_OBJ = (0.8733954700, -0.2412547008, -0.4230561691)  # 25.0 deg below horizontal
+PREGRASP_DIST = 0.10250949628300926
 # Same medoid episode: the fingertip midpoint (= object centre) is 60.2 mm above
 # the table at the release (demo p10/p50/p90 19/57/113 mm). For the red cube
 # (half-height 12.5 mm) in the tray (2 mm floor) that is a 45.7 mm gap: the cube
 # is let go above the 30 mm rim, as the demos do. A lower release (Task 6: 20 mm)
-# makes the opening finger hit the tray wall.
+# makes the opening finger hit the tray wall. (Regrounded in dcam_left, Task 10a,
+# the medoid's release point is 70.0 mm; the value is kept, see the 10a report.)
 PLACE_RELEASE_H = 0.0602 - 0.0125 - 0.002
 # Minimum height of the whole gripper (every mesh vertex) above the table at the
 # grasp (m). The runner fails an episode whose gripper geometry goes more than
@@ -128,7 +133,7 @@ TABLE_CLEARANCE = 0.002
 class SkillStyle:
     """How a skill moves. Lengths in metres, times in seconds; frames: L.
 
-    grasp_R_obj: (3,3) oak_l orientation at the grasp, in the object yaw frame.
+    grasp_R_obj: (3,3) root orientation at the grasp, in the object yaw frame.
     grasp_q_real: (2,) finger close target (proximal, distal), real convention.
     approach_dir_L: unit approach direction, in the object yaw frame (= in L
         for an object at yaw 0; re-yawed with the grasp, see module doc).
@@ -176,11 +181,14 @@ def default_style() -> SkillStyle:
 @dataclass
 class SceneState:
     """What a skill sees. poses: name -> (x, y, yaw) in L (objects rest on the
-    table); objects: name -> ObjectSpec; T_L: current oak_l pose in L at time t."""
+    table); objects: name -> ObjectSpec; T_L: current root pose in L at time t;
+    scene_xml: the executing embodiment's floating scene (its rig's), whose gripper
+    geometry the grasp is planned with (None = rig.default_rig()'s)."""
     poses: dict[str, tuple[float, float, float]]
     objects: dict
     T_L: np.ndarray
     t: float = 0.0
+    scene_xml: Path | None = None
 
 
 # --- geometry helpers --------------------------------------------------------
@@ -225,7 +233,7 @@ def _rz(a: float) -> np.ndarray:
 
 
 def gripper_R(heading: float, tilt: float) -> np.ndarray:
-    """oak_l orientation in L: finger axis (z) `tilt` off straight down toward
+    """Root (pose-frame) orientation in L: finger axis (z) `tilt` off straight down toward
     `heading`, jaw axis (x) horizontal, camera up (y has a downward component)."""
     c, s = math.cos(tilt), math.sin(tilt)
     R0 = np.array([[0.0, -c, s],                # columns: x, y, z for heading 0
@@ -235,7 +243,7 @@ def gripper_R(heading: float, tilt: float) -> np.ndarray:
 
 
 def _grasp(state: SceneState, obj: str, style: SkillStyle):
-    """(T_L of oak_l at the grasp, object centre in L, unit approach direction in L)."""
+    """(T_L of the root at the grasp, object centre in L, unit approach direction in L)."""
     from .writer import real_grip_to_sim         # lazy: writer -> spec -> skills
     x, y, yaw = state.poses[obj]
     ospec = state.objects[obj]
@@ -250,10 +258,10 @@ def _grasp(state: SceneState, obj: str, style: SkillStyle):
     tip = centre + Rpsi @ np.asarray(style.grasp_offset_obj, dtype=float)
     T = np.eye(4)
     T[:3, :3] = R
-    T[:3, 3] = tip - R @ fingertip_point_in_oak(*q_sim)[:3, 3]
+    T[:3, 3] = tip - R @ fingertip_point_in_root(*q_sim, state.scene_xml)[:3, 3]
     # raise if any gripper geometry, visual meshes included (open, or at the close
     # target) would come within TABLE_CLEARANCE of the table
-    low = min(float((T[:3, 3] + table_points_in_oak(*q) @ R.T)[:, 2].min())
+    low = min(float((T[:3, 3] + table_points_in_root(*q, state.scene_xml) @ R.T)[:, 2].min())
               for q in ((0.0, 0.0), q_sim))
     T[2, 3] += max(0.0, TABLE_CLEARANCE - low)
     return T, centre, a / np.linalg.norm(a)

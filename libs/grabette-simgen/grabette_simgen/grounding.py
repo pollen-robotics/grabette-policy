@@ -1,26 +1,32 @@
 """Grounding extractor: real Grabette demos -> `grounding.json` (design doc 5.3).
 
+The poses of a dataset are in its rig's pose frame (`rig.rig_for_dataset`, from
+the raw recordings' metadata: dcam_left for the Orbbec Gemini 305, oak_l for the
+OAK-D), recorded in `meta["rig"]` with the RPi intrinsics; "root" below is that
+frame (= the floating scene's `grabette_root`).
+
 Per clean episode, in the level start frame L (`frames.level_frame_from`: z = table
-normal, origin = table point below the frame-0 oak_l, table top at z = 0):
-* the frame-0 table plane (depth fit, cached `*_planes.json`) -> L and `table_h0`;
+normal, origin = table point below the frame-0 root, table top at z = 0):
+* the frame-0 table plane (depth fit in the depth camera's frame = the root,
+  cached `*_planes.json`) -> L and `table_h0`;
 * grasp / release events on the real proximal channel (0 = open, + = closing);
-* the grasp point = fingertip midpoint (`frames.fingertip_point_in_oak`) at the
-  grasp-frame finger angles, rigidly attached to oak_l. Object pose = that point
-  at the grasp, target pose = the same (hand-fixed) point at the release;
-  yaw = heading of the oak_l optical axis projected on the table;
+* the grasp point = fingertip midpoint (`frames.fingertip_point_in_root`) at the
+  grasp-frame finger angles, rigidly attached to the root. Object pose = that
+  point at the grasp, target pose = the same (hand-fixed) point at the release;
+  yaw = heading of the root's optical axis projected on the table;
 * with a task spec whose grounded object (placement `from_grounding:
   object_pose`) has a `detect:` block, the object pose is measured in the wrist
   images of [grasp - VISION_FROM_S, grasp - VISION_TO_S] instead (localize.py;
   yaw mod 90 deg), falling back to the fingertip estimate when fewer than
   localize.MIN_DETECTIONS frames give a detection. `object_pose_source`, the
-  fingertip estimate, the detection spread and `grasp_T_obj` (oak_l at the
+  fingertip estimate, the detection spread and `grasp_T_obj` (root at the
   grasp in the object frame: box centre, object yaw) are recorded;
 * grasp-style and motion-style samples (see `_episode`).
 
 Clean-data poses: `action` rows are `T_anchor . T0^-1 . T_t` with action[0] ==
 T_anchor exactly, and action[t] is the pose AT frame t (the gripper part of
 action[t] equals observation.state[t]). `retarget.relative_poses(action)` thus
-gives T0^-1 . T_t in the frame-0 oak_l frame, as convert_to_jointspace.py does.
+gives T0^-1 . T_t in the frame-0 root frame, as convert_to_jointspace.py does.
 """
 import functools
 import hashlib
@@ -38,7 +44,8 @@ import openarm_gripette_simu
 from openarm_gripette_simu.retarget import relative_poses
 from scipy.spatial.transform import Rotation
 
-from .frames import fingertip_point_in_oak, level_frame_from
+from .frames import fingertip_point_in_root, level_frame_from
+from .rig import Rig, default_rig, rig_for_dataset, rig_from_meta
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +56,7 @@ HOLD_MARGIN_S = 0.2      # hold window = [grasp + margin, release - margin]
 APPROACH_S = 0.3         # approach direction: grasp-point motion over this time before the grasp
 PREGRASP_S = 0.5         # pre-grasp distance: grasp point at grasp - this, to the object
 LIFT_XY = 0.03           # lift height: z gain when the grasp point first moves this far sideways
-CROSSCHECK_TOL = 0.005   # fingertip midpoint: grabette_grasp.xml vs openarm_gripette_model
+CROSSCHECK_TOL = 0.005   # fingertip midpoint: floating scene vs openarm_gripette_model
 MIN_KEPT = 0.8           # `simgen ground` fails below this kept fraction
 VISION_FROM_S = 2.0      # object localization window: [grasp - 2.0 s, grasp - 0.3 s]
 VISION_TO_S = 0.3        # (fingers still open, object not yet moved by them)
@@ -126,7 +133,8 @@ def _read_clean(root: Path) -> tuple[list[np.ndarray], list[np.ndarray], int]:
 
 
 def frame0_planes(raw_repo: str | None, episode_ids, cache_dir: Path) -> dict[int, tuple[np.ndarray, float]]:
-    """Frame-0 table plane (n, h0) per ORIGINAL (raw) episode index, in the frame-0 oak_l frame.
+    """Frame-0 table plane (n, h0) per ORIGINAL (raw) episode index, in the frame-0 depth
+    camera (= pose, root) frame.
 
     Reuses every `*planes*.json` in `cache_dir` written by convert_to_jointspace's
     `table_planes` ({orig index: {dir, n, h0, inliers}}); the missing ones are fitted
@@ -168,8 +176,8 @@ def _jsonable(o):
     return o
 
 
-def oak_poses_L(a: np.ndarray, T_L_cam0: np.ndarray) -> np.ndarray:
-    """(N,4,4) oak_l pose in L per frame of a clean episode's `action` rows `a`:
+def root_poses_L(a: np.ndarray, T_L_cam0: np.ndarray) -> np.ndarray:
+    """(N,4,4) root (pose-frame) pose in L per frame of a clean episode's `action` rows `a`:
     T_L_cam0 . T0^-1 . T_t (the inverse of the clean re-anchoring). T_L_cam0 =
     inv(level_frame_from(n, h0)), which is also the episode's `start_T_L`."""
     t_rel, R_rel = relative_poses(a)
@@ -178,12 +186,13 @@ def oak_poses_L(a: np.ndarray, T_L_cam0: np.ndarray) -> np.ndarray:
     return np.asarray(T_L_cam0, dtype=float) @ T_rel
 
 
-def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int) -> dict:
-    """Everything one kept episode contributes, in L (lengths m, angles deg, times s)."""
-    T_L = oak_poses_L(a, np.linalg.inv(level_frame_from(n, h0)))    # oak_l in L, per frame
+def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None) -> dict:
+    """Everything one kept episode contributes, in L (lengths m, angles deg, times s).
+    scene_xml: the rig's floating scene (gripper geometry; None = default rig)."""
+    from .writer import real_grip_to_sim
+    T_L = root_poses_L(a, np.linalg.inv(level_frame_from(n, h0)))   # root in L, per frame
     g, r = ev.grasp, ev.release
-    q_g = a[g, 6:8]
-    F = fingertip_point_in_oak(-q_g[0], q_g[1])                     # real -> sim angles
+    F = fingertip_point_in_root(*real_grip_to_sim(a[g:g + 1, 6:8])[0], scene_xml)
     P = (T_L @ F)[:, :3, 3]                                         # hand-fixed grasp point in L
 
     def pose_xy_yaw(k):
@@ -246,19 +255,21 @@ def vision_window(g: int, fps: int) -> tuple[int, int]:
 
 
 def _detect_job(args) -> tuple[int, list]:
-    """(clean root, episode, k_lo, k_hi, {k: T_L_oak}, rgba, size) -> (episode, detections)."""
+    """(clean root, episode, k_lo, k_hi, {k: T_L_root}, rgba, size, rig) -> (episode, detections)."""
     from types import SimpleNamespace
 
     from .localize import decode_frames, detect_frames
-    root, ep, k_lo, k_hi, T, rgba, size = args
+    root, ep, k_lo, k_hi, T, rgba, size, rig = args
     frames = decode_frames(Path(root), ep, k_lo, k_hi)
-    return ep, detect_frames(frames, T, SimpleNamespace(rgba=rgba, size=size), k_lo, k_hi)
+    return ep, detect_frames(frames, T, SimpleNamespace(rgba=rgba, size=size), k_lo, k_hi, rig)
 
 
-def vision_detections(clean_root: Path, jobs, rgba, size, workers: int = 1) -> dict[int, list]:
+def vision_detections(clean_root: Path, jobs, rgba, size, workers: int = 1,
+                      rig: Rig | None = None) -> dict[int, list]:
     """{episode: per-frame (x, y, yaw) detections}; jobs = [(episode, k_lo, k_hi,
-    {k: T_L_oak})]. Decodes only each window; `workers` > 1 = process pool."""
-    args = [(str(clean_root), ep, lo, hi, T, list(rgba), list(size)) for ep, lo, hi, T in jobs]
+    {k: T_L_root})]. Decodes only each window; `workers` > 1 = process pool.
+    rig: camera intrinsics / extrinsics (None = default rig)."""
+    args = [(str(clean_root), ep, lo, hi, T, list(rgba), list(size), rig) for ep, lo, hi, T in jobs]
     if workers <= 1:
         return dict(map(_detect_job, args))
     from multiprocessing import get_context
@@ -268,7 +279,7 @@ def vision_detections(clean_root: Path, jobs, rgba, size, workers: int = 1) -> d
 
 def _set_object_pose(e: dict, T_grasp: np.ndarray, det: dict | None, half_h: float) -> None:
     """Vision (det, see localize.combine) or fingertip object pose, its provenance,
-    and grasp_T_obj (oak_l at the grasp in the object frame: centre, yaw)."""
+    and grasp_T_obj (root at the grasp in the object frame: centre, yaw)."""
     e["object_pose_fingertip_L"] = list(e["object_pose_L"])
     if det is not None:
         e["object_pose_L"] = [det["x"], det["y"], det["yaw"]]
@@ -283,25 +294,38 @@ def _set_object_pose(e: dict, T_grasp: np.ndarray, det: dict | None, half_h: flo
     e["grasp_T_obj"] = _jsonable(np.linalg.inv(T_L_obj) @ T_grasp)
 
 
-def fingertip_crosscheck(q_real_pairs) -> float:
-    """Max distance (m) between the fingertip midpoint in oak_l from grabette_grasp.xml
-    (`fingertip_point_in_oak`) and from the Gripette of openarm_gripette_model, at the
-    given REAL (proximal, distal) angles (that model's joints use the real convention)."""
+def _mid_in_thumb(m, d, q_real_or_sim) -> np.ndarray:
+    """Fingertip midpoint in the `thumb_tip` site frame (rigid on grip_r in every model)."""
+    import mujoco
+    d.qpos[:] = m.qpos0
+    d.qpos[m.joint("proximal").qposadr[0]], d.qpos[m.joint("distal").qposadr[0]] = q_real_or_sim
+    mujoco.mj_kinematics(m, d)
+    th = d.site("thumb_tip")
+    mid = 0.5 * (th.xpos + d.site("finger_tip").xpos)
+    return th.xmat.reshape(3, 3).T @ (mid - th.xpos)
+
+
+def fingertip_crosscheck(q_real_pairs, scene_xml=None) -> float:
+    """Max distance (m) between the fingertip midpoint from the floating scene
+    (`scene_xml`, None = default rig's; SIM angles) and from the Gripette of
+    openarm_gripette_model (REAL angles: that model's joints use the real
+    convention), at the given REAL (proximal, distal) angles. Compared in the
+    `thumb_tip` frame, common to both models whatever their root / pose frame:
+    this checks the finger kinematics, not the pose frame."""
     import mujoco
     from openarm_gripette_model import OPENARM_RIGHT_XML
 
+    from .frames import _grasp_model
+    from .writer import real_grip_to_sim
     m = mujoco.MjModel.from_xml_path(str(OPENARM_RIGHT_XML))
     d = mujoco.MjData(m)
+    ms, _ = _grasp_model(None if scene_xml is None else Path(scene_xml))
+    ds = mujoco.MjData(ms)
     worst = 0.0
-    for qp, qd in q_real_pairs:
-        d.qpos[:] = m.qpos0
-        d.qpos[m.joint("proximal").qposadr[0]] = qp
-        d.qpos[m.joint("distal").qposadr[0]] = qd
-        mujoco.mj_kinematics(m, d)
-        oak = d.site("oak_l")
-        mid = 0.5 * (d.site("thumb_tip").xpos + d.site("finger_tip").xpos)
-        ref = oak.xmat.reshape(3, 3).T @ (mid - oak.xpos)
-        worst = max(worst, float(np.linalg.norm(ref - fingertip_point_in_oak(-qp, qd)[:3, 3])))
+    for q in q_real_pairs:
+        ref = _mid_in_thumb(m, d, q)
+        sim = _mid_in_thumb(ms, ds, real_grip_to_sim(np.asarray([q], dtype=float))[0])
+        worst = max(worst, float(np.linalg.norm(ref - sim)))
     return worst
 
 
@@ -319,6 +343,11 @@ class Grounding:
     excluded: list[dict]
     meta: dict = field(default_factory=dict)
     style_pool: list[int] | None = None
+
+    @property
+    def rig(self) -> Rig:
+        """The recording rig (meta["rig"]; a grounding without one predates rigs: oak_l)."""
+        return rig_from_meta(self.meta.get("rig"))
 
     def to_json(self, path: Path) -> None:
         Path(path).write_text(json.dumps(
@@ -394,10 +423,12 @@ class Grounding:
 def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
                       planes: dict | None = None, orig_root: Path | None = None,
                       thr_frac: float = THR_FRAC, debounce_s: float = DEBOUNCE_S,
-                      spec=None, workers: int = 1) -> Grounding:
+                      spec=None, workers: int = 1, rig: Rig | None = None) -> Grounding:
     """Grounding of a clean-stage dataset.
 
-    planes: {clean episode index: (n, h0)} in the frame-0 oak_l frame; required when
+    rig: the recording rig (pose frame, intrinsics); None = resolved from `raw_repo`
+        (`rig.rig_for_dataset`), else `rig.default_rig()`. Stored in meta["rig"].
+    planes: {clean episode index: (n, h0)} in the frame-0 root frame; required when
         `raw_repo` is None. Otherwise they come from `frame0_planes` (cached files in
         `cache_dir`, else the hub depth), which needs `orig_root` (the pre-cleaning
         dataset, original episode order == raw repo dirs) for the clean -> raw mapping.
@@ -409,6 +440,9 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         raise ValueError("extract_grounding: give `planes` when raw_repo is None")
     if planes is None and orig_root is None:
         raise ValueError("extract_grounding: `orig_root` is needed to map clean -> raw episodes")
+    if rig is None:
+        rig = default_rig() if raw_repo is None else rig_for_dataset(raw_repo)
+    scene_xml = rig.scene_xml
     actions, lost, fps = _read_clean(clean_root)
     orig_map = None
     if planes is None:
@@ -423,12 +457,12 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
             excluded.append({**ids, "reason": ev.reason})
             continue
         n, h0 = planes[i]
-        episodes.append({**ids, **_episode(a, ev, n, h0, fps)})
+        episodes.append({**ids, **_episode(a, ev, n, h0, fps, scene_xml)})
 
     obj_name, ospec = grounded_object(spec)
     if ospec is not None:
         from .skills import _half_height
-        T_eps = {e["episode"]: oak_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"]))
+        T_eps = {e["episode"]: root_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"]))
                  for e in episodes}
         dets = {}
         if ospec.detect is not None:
@@ -436,7 +470,7 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
             for e in episodes:
                 lo, hi = vision_window(e["grasp_frame"], fps)
                 jobs.append((e["episode"], lo, hi, {k: T_eps[e["episode"]][k] for k in range(lo, hi + 1)}))
-            dets = vision_detections(clean_root, jobs, ospec.rgba, ospec.size, workers)
+            dets = vision_detections(clean_root, jobs, ospec.rgba, ospec.size, workers, rig)
         from .localize import combine
         for e in episodes:
             _set_object_pose(e, T_eps[e["episode"]][e["grasp_frame"]],
@@ -444,9 +478,9 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
 
     qs = [(0.0, 0.0)] + ([tuple(np.median([e["grasp_q_real"] for e in episodes], axis=0))]
                          if episodes else [])
-    xc = fingertip_crosscheck(qs)
+    xc = fingertip_crosscheck(qs, scene_xml)
     if xc > CROSSCHECK_TOL:
-        warnings.warn(f"fingertip midpoint: grabette_grasp.xml and openarm_gripette_model differ "
+        warnings.warn(f"fingertip midpoint: floating scene and openarm_gripette_model differ "
                       f"by {xc * 1000:.1f} mm (> {CROSSCHECK_TOL * 1000:.0f} mm); the operator decides",
                       stacklevel=2)
     meta = _jsonable({
@@ -454,7 +488,8 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         "orig_root": None if orig_root is None else str(orig_root), "fps": fps,
         "thr_frac": thr_frac, "debounce_s": debounce_s,
         "grasp_point": "fingertip midpoint (thumb_tip, finger_tip) at the grasp-frame angles",
-        "frame": "L: z = table normal, origin = table point below the frame-0 oak_l",
+        "frame": f"L: z = table normal, origin = table point below the frame-0 {rig.pose_frame}",
+        "rig": rig.to_meta(),
         "fingertip_crosscheck_m": xc,
         "object": obj_name,
         "object_pose": (None if ospec is None else

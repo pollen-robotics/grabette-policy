@@ -2,8 +2,9 @@
 
 Each kept grounding episode is replayed in a scene built from that episode's
 own grounding (object / target pose, start pose, no randomization). The
-gripper follows the REAL oak_l path, re-anchored back into L
-(`grounding.oak_poses_L`, the same reconstruction as the grounding). Only the
+gripper follows the REAL pose path (the grounding rig's pose frame, the floating
+scene's root), re-anchored back into L (`grounding.root_poses_L`, the same
+reconstruction as the grounding). Only the
 pose path comes from the data: the fingers get the floating embodiment's
 ramped, torque-capped "close" toward the episode's `grasp_q_real` from the
 detected grasp frame, and "open" from the detected release frame.
@@ -39,8 +40,8 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from .frames import fingertip_point_in_oak, mesh_points_in_oak
-from .grounding import _read_clean, oak_poses_L
+from .frames import fingertip_point_in_root, mesh_points_in_root
+from .grounding import _read_clean, root_poses_L
 from .predicates import evaluate_success
 from .runner import LIFT_CHECK_H, SETTLE_S, TABLETOP_GEOM, _gripper_mesh_verts
 from .sampling import _POSE_KEY, SceneSample
@@ -87,7 +88,7 @@ def scene_from_episode(spec, e: dict) -> SceneSample:
 
 
 def replay_plan(T_L: np.ndarray, e: dict, fps: int) -> Plan:
-    """One waypoint per real frame (pose = the real oak_l pose in L); "close"
+    """One waypoint per real frame (pose = the real root pose in L); "close"
     toward `grasp_q_real` on [grasp, release), "open" otherwise; then SETTLE_S
     open at the last pose, as runner.plan_episode."""
     g, r = int(e["grasp_frame"]), int(e["release_frame"])
@@ -98,11 +99,11 @@ def replay_plan(T_L: np.ndarray, e: dict, fps: int) -> Plan:
     return Plan(wps)
 
 
-def _kinematic_penetration(T_L: np.ndarray, q_real: np.ndarray) -> np.ndarray:
+def _kinematic_penetration(T_L: np.ndarray, q_real: np.ndarray, scene_xml=None) -> np.ndarray:
     """Per frame: depth (m, >0 = below) of the lowest sim gripper mesh vertex under
     the table (L z = 0), with the real pose and real finger angles, no physics."""
     q_sim = real_grip_to_sim(q_real)
-    return np.array([-float((T[:3, 3] + mesh_points_in_oak(*q) @ T[:3, :3].T)[:, 2].min())
+    return np.array([-float((T[:3, 3] + mesh_points_in_root(*q, scene_xml) @ T[:3, :3].T)[:, 2].min())
                      for T, q in zip(T_L, q_sim)])
 
 
@@ -122,7 +123,9 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
         raise KeyError(f"episode {episode_id} is not a kept grounding episode")
     actions, fps = _clean(clean_root)
     a = actions[episode_id]
-    T_L = oak_poses_L(a, np.asarray(e["start_T_L"], dtype=float))
+    T_L = root_poses_L(a, np.asarray(e["start_T_L"], dtype=float))
+    rig = getattr(emb, "rig", None)
+    scene_xml = None if rig is None else rig.scene_xml
     g, r = int(e["grasp_frame"]), int(e["release_frame"])
 
     scene = scene_from_episode(spec, e)
@@ -165,11 +168,12 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     rel = tip_xyz[g] - obj_xyz[g]
     w = round(GRASP_WINDOW_S * fps)
     win = slice(max(0, g - w), min(len(tip_xyz), g + w + 1))
-    kin = _kinematic_penetration(T_L, a[:, 6:8])
+    kin = _kinematic_penetration(T_L, a[:, 6:8], scene_xml)
     # grounding's grasp point (fingertip midpoint at the grasp-FRAME angles) vs the
     # same at the hold angles (grasp_q_real), both at the grasp-frame pose, in L
     q_g, q_h = real_grip_to_sim(np.stack([a[g, 6:8], np.asarray(e["grasp_q_real"])]))
-    bias = T_L[g, :3, :3] @ (fingertip_point_in_oak(*q_g)[:3, 3] - fingertip_point_in_oak(*q_h)[:3, 3])
+    bias = T_L[g, :3, :3] @ (fingertip_point_in_root(*q_g, scene_xml)[:3, 3]
+                             - fingertip_point_in_root(*q_h, scene_xml)[:3, 3])
     if pen["geom"] is None:
         pen_mesh = ""
     else:
@@ -207,8 +211,8 @@ def _replay_one(args) -> dict:
     from .spec import load_task
     task, clean_root, episode_id, embodiment = args
     spec = load_task(task)
-    ok, info = replay_episode(spec, load_grounding(task, spec, pool=False), clean_root,
-                              episode_id, get_embodiment(embodiment))
+    g = load_grounding(task, spec, pool=False)
+    ok, info = replay_episode(spec, g, clean_root, episode_id, get_embodiment(embodiment, rig=g.rig))
     return {"episode": episode_id, "success": bool(ok), "reason": info["reason"] or "",
             "max_table_penetration_mm": round(info["max_table_penetration"] * 1e3, 3),
             **{k: v for k, v in info["diag"].items() if k not in ("episode", "max_table_penetration_mm")}}

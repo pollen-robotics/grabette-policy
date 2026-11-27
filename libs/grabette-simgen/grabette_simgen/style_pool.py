@@ -27,7 +27,7 @@ def _sweep_one(args) -> dict:
     spec = load_task(task)
     g = load_grounding(task, spec, pool=False)
     e = g.episodes[i]
-    emb = get_embodiment(embodiment)
+    emb = get_embodiment(embodiment, rig=g.rig)        # the grounding's recording rig
     style = episode_style(e)
     runs = []
     for seed in seeds:

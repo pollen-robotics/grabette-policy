@@ -44,10 +44,14 @@ def sim_grip_to_real(grip_q) -> np.ndarray:
 
     Real (gripette `config.settings`, robot frame): 0 = open, POSITIVE = closing, for
     both joints (clean data: proximal in [0.07, 1.56], distal in [-0.005, 1.30]).
-    Sim (grabette_grasp.xml): `proximal` range [-pi/2, 0] closes toward NEGATIVE, so
-    it is negated; `distal` range [0, pi/2] already closes toward POSITIVE, so it is
-    kept. Both are 0 when open, so no offset. The distal sign was confirmed from the
-    sim itself: during a successful grasp sim distal is >0 (see the task-7 report).
+    Sim (every simgen floating scene, rig.SCENES): `proximal` range [-pi/2, 0] closes
+    toward NEGATIVE, so it is negated; `distal` range [0, pi/2] already closes toward
+    POSITIVE, so it is kept. Both are 0 when open, so no offset. The distal sign was
+    confirmed from the sim itself: during a successful grasp sim distal is >0 (see the
+    task-7 report). The aruco-cube-frame URDF (the dcam_left scene's source) closes
+    its proximal toward POSITIVE like the real data; gen_floating_scene.py flips that
+    hinge to keep this sim convention, and tests/test_rig.py pins scene vs URDF:
+    the URDF chain at sim_grip_to_real(q) == the scene at q.
     """
     q = np.asarray(grip_q, dtype=float)
     return np.stack([-q[:, 0], q[:, 1]], axis=1)
@@ -67,7 +71,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
     """
     out_dir = Path(out_dir)
     ds = None
-    seeds, per_episode = [], []
+    seeds, per_episode, pose_frames = [], [], set()
     for rec in records:
         if ds is None:
             ds = LeRobotDataset.create(
@@ -78,7 +82,9 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         if not rec.images:
             raise ValueError("record has no images; render the episode before writing")
         n = len(rec.images)
-        pos_rv = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_oak)])
+        # poses of the root body = the rig's pose frame (rec.meta["pose_frame"]), the
+        # frame the real data's poses are in
+        pos_rv = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_root)])
         grip = sim_grip_to_real(rec.grip_q)
         state = np.concatenate([pos_rv, grip], axis=1).astype(np.float32)   # pose + grip per frame
         action = state            # clean stage: action[t] = [pose[t], grip[t]] (no shift)
@@ -96,6 +102,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         ds.save_episode()
         seeds.append(int(rec.seed))
         per_episode.append(rec.meta)
+        pose_frames.add(rec.meta.get("pose_frame"))
     if ds is None:
         raise ValueError("no episodes to write")
     ds.finalize()
@@ -104,6 +111,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         "task": spec.name,
         "language": task,
         "embodiment": embodiment,
+        "pose_frame": pose_frames.pop() if len(pose_frames) == 1 else sorted(map(str, pose_frames)),
         "seeds": seeds,
         "randomization": [m.get("randomization") for m in per_episode],
         "failures": failures or {},

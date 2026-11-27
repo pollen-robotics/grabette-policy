@@ -43,15 +43,28 @@ def _kb8_inverse_theta(r_d: np.ndarray, k1, k2, k3, k4, n_iter=20):
     return theta
 
 
-def _build_fisheye_remap(pinhole_width, pinhole_height):
+def _build_fisheye_remap(pinhole_width, pinhole_height, calib=None):
     """Precompute remap tables from fisheye pixels to pinhole pixels.
 
     For each pixel (u, v) in the output fisheye image:
       1. Unproject via KannalaBrandt8 inverse to get a 3D ray
       2. Project that ray into the pinhole image
 
+    `calib` (optional): KB8 calibration {width, height, fx, fy, cx, cy, k1..k4}
+    used instead of this module's CAMERA_* constants; output pixels whose ray is
+    90 deg or more off the optical axis (no pinhole can see them) map outside.
+
     Returns (map_x, map_y) for use with cv2.remap().
     """
+    if calib is None:
+        w, h = CAMERA_WIDTH, CAMERA_HEIGHT
+        fx, fy, cx, cy = CAMERA_FX, CAMERA_FY, CAMERA_CX, CAMERA_CY
+        ks = (CAMERA_K1, CAMERA_K2, CAMERA_K3, CAMERA_K4)
+    else:
+        w, h = int(calib["width"]), int(calib["height"])
+        fx, fy, cx, cy = calib["fx"], calib["fy"], calib["cx"], calib["cy"]
+        ks = (calib["k1"], calib["k2"], calib["k3"], calib["k4"])
+
     # Pinhole intrinsics (derived from MuJoCo fovy)
     half_fovy = np.radians(PINHOLE_FOVY / 2)
     fy_pin = (pinhole_height / 2) / np.tan(half_fovy)
@@ -61,19 +74,19 @@ def _build_fisheye_remap(pinhole_width, pinhole_height):
 
     # Grid of output fisheye pixel coordinates
     u_fish, v_fish = np.meshgrid(
-        np.arange(CAMERA_WIDTH, dtype=np.float32),
-        np.arange(CAMERA_HEIGHT, dtype=np.float32),
+        np.arange(w, dtype=np.float32),
+        np.arange(h, dtype=np.float32),
     )
 
     # Normalized fisheye coordinates
-    mx = (u_fish - CAMERA_CX) / CAMERA_FX
-    my = (v_fish - CAMERA_CY) / CAMERA_FY
+    mx = (u_fish - cx) / fx
+    my = (v_fish - cy) / fy
     r_d = np.sqrt(mx ** 2 + my ** 2)
 
     # Solve for theta (angle from optical axis)
     theta = np.zeros_like(r_d)
     mask = r_d > 1e-8
-    theta[mask] = _kb8_inverse_theta(r_d[mask], CAMERA_K1, CAMERA_K2, CAMERA_K3, CAMERA_K4)
+    theta[mask] = _kb8_inverse_theta(r_d[mask], *ks)
 
     # Convert to pinhole normalized coordinates: (tan(theta)/r_d) * [mx, my]
     scale = np.ones_like(r_d)
@@ -82,6 +95,10 @@ def _build_fisheye_remap(pinhole_width, pinhole_height):
     # Project to pinhole pixel coordinates
     map_x = (fx_pin * scale * mx + cx_pin).astype(np.float32)
     map_y = (fy_pin * scale * my + cy_pin).astype(np.float32)
+    if calib is not None:
+        behind = theta >= np.pi / 2
+        map_x[behind] = -1.0
+        map_y[behind] = -1.0
 
     return map_x, map_y
 
@@ -89,13 +106,18 @@ def _build_fisheye_remap(pinhole_width, pinhole_height):
 class FisheyeCamera:
     """Applies fisheye distortion to MuJoCo pinhole renders."""
 
-    def __init__(self, render_scale: int = PINHOLE_RENDER_SCALE):
-        self.out_width = CAMERA_WIDTH
-        self.out_height = CAMERA_HEIGHT
-        self.pinhole_width = CAMERA_WIDTH * render_scale
-        self.pinhole_height = CAMERA_HEIGHT * render_scale
+    def __init__(self, render_scale: int = PINHOLE_RENDER_SCALE, calib: dict | None = None):
+        """calib (optional): KB8 calibration {width, height, fx, fy, cx, cy, k1..k4}
+        replacing the module's CAMERA_* constants (e.g. a per-dataset RPi
+        calibration). The pinhole render keeps PINHOLE_FOVY.
+        """
+        self.out_width = CAMERA_WIDTH if calib is None else int(calib["width"])
+        self.out_height = CAMERA_HEIGHT if calib is None else int(calib["height"])
+        self.pinhole_width = self.out_width * render_scale
+        self.pinhole_height = self.out_height * render_scale
         self.pinhole_fovy = PINHOLE_FOVY
-        self._map_x, self._map_y = _build_fisheye_remap(self.pinhole_width, self.pinhole_height)
+        self._map_x, self._map_y = _build_fisheye_remap(self.pinhole_width, self.pinhole_height,
+                                                        calib)
 
     def distort(self, pinhole_img: np.ndarray) -> np.ndarray:
         """Apply fisheye distortion to a pinhole-rendered image."""

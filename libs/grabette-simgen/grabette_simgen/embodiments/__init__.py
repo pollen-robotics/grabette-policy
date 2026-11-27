@@ -12,7 +12,8 @@ _EMBODIMENTS = {
 }
 
 
-def get_embodiment(name: str) -> Embodiment:
+def get_embodiment(name: str, **kwargs) -> Embodiment:
+    """Instance of embodiment `name`; kwargs go to its constructor (floating: `rig`)."""
     if name not in _EMBODIMENTS:
         raise KeyError(f"unknown embodiment '{name}' (known: {sorted(_EMBODIMENTS)})")
     module, cls = _EMBODIMENTS[name]
@@ -22,4 +23,4 @@ def get_embodiment(name: str) -> Embodiment:
         if e.name != module:
             raise
         raise NotImplementedError(f"embodiment '{name}' is not implemented yet") from e
-    return getattr(mod, cls)()
+    return getattr(mod, cls)(**kwargs)

@@ -17,7 +17,7 @@ from grabette_simgen.localize import (  # noqa: E402
     localize_episode,
     project,
     segment,
-    wrist_camera_in_oak,
+    wrist_camera_in_root,
 )
 
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
@@ -38,7 +38,7 @@ def _sim_views(seed: int):
     """Grounded scene of `seed` (no randomization: no distractors, plain textures),
     rendered from the start pose and 5 pre-grasp poses of the grounded pick skill,
     sampled over [grasp - 2.0 s, grasp - 0.3 s] (the real localization window).
-    Returns (cube spec, cube (x, y, yaw) in L, frames {k: img}, T_L_oak (6,4,4))."""
+    Returns (cube spec, cube (x, y, yaw) in L, frames {k: img}, T_L_root (6,4,4))."""
     from grabette_simgen.embodiments import get_embodiment
     from grabette_simgen.grounding import load_grounding
     from grabette_simgen.randomize import sample_randomization
@@ -87,7 +87,7 @@ def test_camera_extrinsics_roundtrip():
     rendered-mask centroid within 3 px, and the projected cube centre on the mask."""
     cube, pose, frames, T = _sim_views(0)
     k = len(frames) - 1                                      # closest pre-grasp view
-    T_L_cam = T[k] @ wrist_camera_in_oak()
+    T_L_cam = T[k] @ wrist_camera_in_root()
     mask = segment(frames[k], cube.rgba, reject_occluded=False)
     assert mask.sum() > 200
 
@@ -127,7 +127,7 @@ def test_localize_rejects_wrong_size():
     """A cube blob scaled x2 (about its centroid) is not the spec cube: None."""
     cube, pose, frames, T = _sim_views(0)
     k = len(frames) - 1
-    T_L_cam = T[k] @ wrist_camera_in_oak()
+    T_L_cam = T[k] @ wrist_camera_in_root()
     mask = segment(frames[k], cube.rgba)
     assert localize_box(mask, T_L_cam, cube.size) is not None
     cy, cx = np.argwhere(mask).mean(axis=0)

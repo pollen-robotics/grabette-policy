@@ -58,10 +58,12 @@ def _style(grounding, rng: np.random.Generator) -> SkillStyle:
     return default_style() if grounding is None else sample_style(grounding, rng)
 
 
-def plan_episode(spec: TaskSpec, scene: SceneSample, style: SkillStyle) -> Plan:
-    """Chain the spec's solver skills from the start pose, then a SETTLE_S open pause."""
+def plan_episode(spec: TaskSpec, scene: SceneSample, style: SkillStyle,
+                 scene_xml=None) -> Plan:
+    """Chain the spec's solver skills from the start pose, then a SETTLE_S open pause.
+    scene_xml: the embodiment's floating scene (gripper geometry; None = default rig)."""
     state = SceneState(poses=dict(scene.poses), objects=dict(spec.objects),
-                       T_L=np.asarray(scene.start_T_L, dtype=float), t=0.0)
+                       T_L=np.asarray(scene.start_T_L, dtype=float), t=0.0, scene_xml=scene_xml)
     wps = [Waypoint(0.0, state.T_L.copy(), "open")]
     for call in spec.solver:
         (name, params), = call.items()
@@ -98,7 +100,8 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     model, idx = build_scene(spec, emb, scene, rand)
     sim = emb.make_sim(model)
     emb.reset(sim, scene)
-    plan = plan_episode(spec, scene, style)
+    rig = getattr(emb, "rig", None)
+    plan = plan_episode(spec, scene, style, None if rig is None else rig.scene_xml)
 
     picked = [p["object"] for call in spec.solver for n, p in call.items() if n == "pick"]
     max_lift = {o: -np.inf for o in picked}

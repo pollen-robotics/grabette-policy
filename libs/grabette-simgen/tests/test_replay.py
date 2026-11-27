@@ -35,8 +35,8 @@ def roundtrip(tmp_path_factory):
     rec, ok, info = run_episode(spec, emb, 0, grounding=load_grounding(RED_CUBE, spec), render=True)
     assert ok
     ds = write_dataset([rec], tmp / "ds", "local/replay_test", spec.language, spec, "floating")
-    # the sim table plane in the frame-0 oak_l frame: L's z axis, camera at h0 above it
-    T0 = rec.T_L_oak[0]
+    # the sim table plane in the frame-0 root frame: L's z axis, camera at h0 above it
+    T0 = rec.T_L_root[0]
     planes = {0: (T0[:3, :3].T @ np.array([0.0, 0.0, 1.0]), float(T0[2, 3]))}
     gr = extract_grounding(ds, None, tmp, planes=planes)
     assert len(gr.episodes) == 1, gr.excluded
@@ -46,21 +46,21 @@ def roundtrip(tmp_path_factory):
 def test_replay_roundtrip_reanchoring(roundtrip):
     """The re-anchored clean path comes back as the sim path, in the same L (both
     L have the origin below the start camera and x along its heading)."""
-    from grabette_simgen.frames import fingertip_point_in_oak
-    from grabette_simgen.grounding import _read_clean, oak_poses_L
+    from grabette_simgen.frames import fingertip_point_in_root
+    from grabette_simgen.grounding import _read_clean, root_poses_L
     spec, emb, rec, info, gr, ds = roundtrip
     e = gr.episodes[0]
     actions, _, _ = _read_clean(ds)
-    T_L = oak_poses_L(actions[0], np.asarray(e["start_T_L"]))
-    np.testing.assert_allclose(T_L[:, :3, 3], rec.T_L_oak[:, :3, 3], atol=1e-4)
-    np.testing.assert_allclose(T_L[:, :3, :3], rec.T_L_oak[:, :3, :3], atol=1e-4)
+    T_L = root_poses_L(actions[0], np.asarray(e["start_T_L"]))
+    np.testing.assert_allclose(T_L[:, :3, 3], rec.T_L_root[:, :3, 3], atol=1e-4)
+    np.testing.assert_allclose(T_L[:, :3, :3], rec.T_L_root[:, :3, :3], atol=1e-4)
     # the fingertip midpoint at the HOLD angles (grasp_q_real), at the grasp-frame
     # pose, is on the sampled cube. (The grounded `object_pose_L` uses the
     # grasp-FRAME angles, fingers still opening wide at the threshold crossing:
     # here ~32 mm off; see the task-10 report.)
     cube = info["scene"]["poses"]["cube"]
     q = np.asarray(e["grasp_q_real"])
-    tip = (T_L[e["grasp_frame"]] @ fingertip_point_in_oak(-q[0], q[1]))[:3, 3]
+    tip = (T_L[e["grasp_frame"]] @ fingertip_point_in_root(-q[0], q[1]))[:3, 3]
     assert np.hypot(tip[0] - cube[0], tip[1] - cube[1]) < 0.01
 
 

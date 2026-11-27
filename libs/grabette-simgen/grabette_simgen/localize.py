@@ -6,14 +6,16 @@ sits ~2 cm off, see the task-10 report).
 
 Camera model
 ------------
-* Intrinsics: the real RPi camera's KannalaBrandt8 calibration
-  (`gripette_sim.camera`, 1296x972), scaled to the 960x720 dataset frames. The
-  sim renders at 1296x972 and downsizes with cv2.resize (pixel-centre aligned),
-  so u' = (u + 0.5) * s - 0.5: fx, fy scale by s, cx, cy as (c + 0.5) * s - 0.5.
-* Extrinsics: `gripette_cam` of grabette_grasp.xml relative to `grabette_root`
-  (== oak_l). MuJoCo cameras look along -z with +y up; the optical frame
-  (OpenCV: x right, y down, z forward) is that frame rotated 180 deg about x,
-  undoing the correction gen_grabette_grasp.py applied to the model's site.
+* Intrinsics: the rig's RPi KannalaBrandt8 calibration (`rig.Rig.intrinsics`,
+  1296x972; the sim renders through the same one), scaled to the 960x720
+  dataset frames. The sim renders at 1296x972 and downsizes with cv2.resize
+  (pixel-centre aligned), so u' = (u + 0.5) * s - 0.5 (`Rig.camera`).
+* Extrinsics: `gripette_cam` of the rig's floating scene relative to
+  `grabette_root` (== the rig's pose frame, dcam_left / oak_l). MuJoCo cameras
+  look along -z with +y up; the optical frame (OpenCV: x right, y down, z
+  forward) is that frame rotated 180 deg about x, undoing the correction the
+  scene generator applied to the model's `camera` site.
+`rig` arguments default to `rig.default_rig()`.
 
 Pose from a mask (`localize_box`)
 ---------------------------------
@@ -36,16 +38,10 @@ from pathlib import Path
 import cv2
 import mujoco
 import numpy as np
-from gripette_sim.camera import (
-    CAMERA_CX, CAMERA_CY, CAMERA_FX, CAMERA_FY, CAMERA_HEIGHT, CAMERA_K1, CAMERA_K2, CAMERA_K3,
-    CAMERA_K4, CAMERA_WIDTH, _kb8_inverse_theta,
-)
+
+from .rig import Rig, default_rig
 
 IMG_W, IMG_H = 960, 720                     # dataset frames (and sim renders)
-_S = IMG_W / CAMERA_WIDTH                   # 0.7407 (4:3 kept: IMG_H / CAMERA_HEIGHT too)
-FX, FY = CAMERA_FX * _S, CAMERA_FY * _S
-CX, CY = (CAMERA_CX + 0.5) * _S - 0.5, (CAMERA_CY + 0.5) * _S - 0.5
-_K = (CAMERA_K1, CAMERA_K2, CAMERA_K3, CAMERA_K4)
 
 # HSV colour threshold (OpenCV: H in [0, 180), S, V in [0, 255]) around the hue
 # of the spec object's rgba. Red cube: spec hue 2, real cube hue ~175-180 (and
@@ -69,12 +65,17 @@ OCCLUSION_DISTAL = (0.0, 0.2)
 
 # --- camera --------------------------------------------------------------------
 
-@functools.lru_cache(maxsize=1)
-def wrist_camera_in_oak() -> np.ndarray:
+def _rig(rig: Rig | None) -> Rig:
+    return default_rig() if rig is None else rig
+
+
+@functools.lru_cache(maxsize=4)
+def wrist_camera_in_root(scene_xml: Path | None = None) -> np.ndarray:
     """(4,4) optical frame (x right, y down, z forward) of the wrist camera in the
-    oak_l (`grabette_root`) frame, from grabette_grasp.xml's `gripette_cam`."""
+    root (pose) frame (`grabette_root`), from the floating scene's `gripette_cam`
+    (None = the default rig's scene)."""
     from .frames import _grasp_model
-    m, _ = _grasp_model()
+    m, _ = _grasp_model(None if scene_xml is None else Path(scene_xml))
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)                  # the camera is rigid on grip_r: joints irrelevant
     root = m.body("grabette_root").id
@@ -86,41 +87,33 @@ def wrist_camera_in_oak() -> np.ndarray:
     return T
 
 
-def project(P_cam) -> np.ndarray:
+def project(P_cam, rig: Rig | None = None) -> np.ndarray:
     """(N,3) points in the optical frame -> (N,2) pixels (u, v) of a 960x720 frame (KB8)."""
-    P = np.asarray(P_cam, dtype=float).reshape(-1, 3)
-    r = np.hypot(P[:, 0], P[:, 1])
-    th = np.arctan2(r, P[:, 2])
-    t2 = th * th
-    thd = th * (1 + _K[0] * t2 + _K[1] * t2**2 + _K[2] * t2**3 + _K[3] * t2**4)
-    s = np.where(r > 1e-12, thd / np.maximum(r, 1e-12), 0.0)
-    return np.c_[FX * s * P[:, 0] + CX, FY * s * P[:, 1] + CY]
+    return _rig(rig).camera(IMG_W, IMG_H).project(P_cam)
 
 
-def pixel_rays(uv) -> np.ndarray:
+def pixel_rays(uv, rig: Rig | None = None) -> np.ndarray:
     """(N,2) pixels of a 960x720 frame -> (N,3) unit rays in the optical frame (KB8)."""
-    uv = np.asarray(uv, dtype=float).reshape(-1, 2)
-    mx, my = (uv[:, 0] - CX) / FX, (uv[:, 1] - CY) / FY
-    rd = np.hypot(mx, my)
-    th = np.zeros_like(rd)
-    nz = rd > 1e-12
-    th[nz] = _kb8_inverse_theta(rd[nz], *_K)
-    s = np.where(nz, np.sin(th) / np.where(nz, rd, 1.0), 0.0)
-    return np.c_[s * mx, s * my, np.cos(th)]
+    return _rig(rig).camera(IMG_W, IMG_H).rays(uv)
 
 
 # --- segmentation --------------------------------------------------------------
 
-@functools.lru_cache(maxsize=1)
-def gripper_occlusion_mask() -> np.ndarray:
+def gripper_occlusion_mask(rig: Rig | None = None) -> np.ndarray:
     """(720, 960) bool: where the Gripette itself appears in the wrist image.
 
-    Segmentation renders of grabette_grasp.xml from `gripette_cam`, gripper
-    geoms only (nothing else in the scene counts), remapped through the KB8
-    model, united over OCCLUSION_PROXIMAL x OCCLUSION_DISTAL and dilated by
-    OCCLUSION_MARGIN_PX. Needs an OpenGL context (MUJOCO_GL=egl headless)."""
+    Segmentation renders of the rig's floating scene from `gripette_cam`,
+    gripper geoms only (nothing else in the scene counts), remapped through the
+    rig's KB8 model, united over OCCLUSION_PROXIMAL x OCCLUSION_DISTAL and
+    dilated by OCCLUSION_MARGIN_PX. Needs an OpenGL context (MUJOCO_GL=egl
+    headless)."""
+    return _occlusion_mask(_rig(rig))
+
+
+@functools.lru_cache(maxsize=2)
+def _occlusion_mask(rig: Rig) -> np.ndarray:
     from .frames import _grasp_model
-    m, _ = _grasp_model()
+    m, _ = _grasp_model(Path(rig.scene_xml))
     d = mujoco.MjData(m)
     root = m.body("grabette_root").id
     in_gripper = np.zeros(m.ngeom, bool)
@@ -129,11 +122,11 @@ def gripper_occlusion_mask() -> np.ndarray:
         while b > 0 and b != root:
             b = int(m.body_parentid[b])
         in_gripper[g] = b == root
-    W, H = CAMERA_WIDTH, CAMERA_HEIGHT
+    W, H = rig.intrinsics["width"], rig.intrinsics["height"]
     cam = m.camera("gripette_cam").id
     f = (H / 2) / math.tan(math.radians(m.cam_fovy[cam]) / 2)     # MuJoCo pinhole render
     v, u = np.mgrid[0:IMG_H, 0:IMG_W]
-    ray = pixel_rays(np.c_[u.ravel(), v.ravel()])
+    ray = pixel_rays(np.c_[u.ravel(), v.ravel()], rig)
     ok = ray[:, 2] > 1e-6
     z = np.where(ok, ray[:, 2], 1.0)
     map_x = np.where(ok, f * ray[:, 0] / z + W / 2, -1).reshape(IMG_H, IMG_W).astype(np.float32)
@@ -159,7 +152,7 @@ def gripper_occlusion_mask() -> np.ndarray:
     return cv2.dilate(out.astype(np.uint8), np.ones((k, k), np.uint8)) > 0
 
 
-def segment(img_rgb, rgba, reject_occluded: bool = True) -> np.ndarray:
+def segment(img_rgb, rgba, reject_occluded: bool = True, rig: Rig | None = None) -> np.ndarray:
     """(H, W) bool mask of the object of colour `rgba` in an RGB uint8 frame.
 
     HSV threshold (HUE_TOL, S_MIN, V_MIN) -> small morphological open / close
@@ -185,7 +178,7 @@ def segment(img_rgb, rgba, reject_occluded: bool = True) -> np.ndarray:
     x, y, w, h = cv2.boundingRect(out)
     if x == 0 or y == 0 or x + w >= out.shape[1] or y + h >= out.shape[0]:
         return np.zeros_like(blob)
-    if reject_occluded and (blob & gripper_occlusion_mask()).any():
+    if reject_occluded and (blob & gripper_occlusion_mask(rig)).any():
         return np.zeros_like(blob)
     return blob
 
@@ -206,7 +199,7 @@ def _on_plane(o, rays_L, z: float) -> np.ndarray | None:
     return o[:2] + t[:, None] * rays_L[:, :2]
 
 
-def localize_box(mask, T_L_cam, size) -> tuple[float, float, float] | None:
+def localize_box(mask, T_L_cam, size, rig: Rig | None = None) -> tuple[float, float, float] | None:
     """(x, y, yaw) in L of a box of full edge lengths `size` resting on the table
     (z = 0) from its silhouette `mask`, seen by a camera at T_L_cam (optical frame
     in L). yaw is modulo 90 deg, in [-45, 45). None if the blob is too small, the
@@ -218,7 +211,7 @@ def localize_box(mask, T_L_cam, size) -> tuple[float, float, float] | None:
     cs, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     uv = max(cs, key=cv2.contourArea).reshape(-1, 2).astype(float)
     T = np.asarray(T_L_cam, dtype=float)
-    rays = pixel_rays(uv) @ T[:3, :3].T
+    rays = pixel_rays(uv, rig) @ T[:3, :3].T
     o = T[:3, 3]
     polys = []
     for z in (float(size[2]), 0.0):
@@ -236,17 +229,20 @@ def localize_box(mask, T_L_cam, size) -> tuple[float, float, float] | None:
     return cx * 1e-3, cy * 1e-3, float(_wrap90(math.radians(ang)))
 
 
-def detect_frames(frames, T_L_oak_seq, spec_obj, k_lo: int, k_hi: int) -> list[tuple[float, float, float]]:
+def detect_frames(frames, T_L_root_seq, spec_obj, k_lo: int, k_hi: int,
+                  rig: Rig | None = None) -> list[tuple[float, float, float]]:
     """Valid `localize_box` results over frames k_lo..k_hi (inclusive).
-    frames[k] / T_L_oak_seq[k]: image and oak_l pose in L of frame k (a list over
-    the episode or a dict over the window; missing frames are skipped)."""
-    T_oc = wrist_camera_in_oak()
+    frames[k] / T_L_root_seq[k]: image and root (pose-frame) pose in L of frame k
+    (a list over the episode or a dict over the window; missing frames are skipped)."""
+    rig = _rig(rig)
+    T_oc = wrist_camera_in_root(Path(rig.scene_xml))
     out = []
     for k in range(int(k_lo), int(k_hi) + 1):
         img = frames.get(k) if isinstance(frames, dict) else (frames[k] if k < len(frames) else None)
         if img is None:
             continue
-        r = localize_box(segment(img, spec_obj.rgba), np.asarray(T_L_oak_seq[k]) @ T_oc, spec_obj.size)
+        r = localize_box(segment(img, spec_obj.rgba, rig=rig), np.asarray(T_L_root_seq[k]) @ T_oc,
+                         spec_obj.size, rig)
         if r is not None:
             out.append(r)
     return out
@@ -268,10 +264,10 @@ def combine(dets) -> dict | None:
             "spread_yaw_deg": float(math.degrees(da.std() / 4))}
 
 
-def localize_episode(frames, T_L_oak_seq, spec_obj, k_lo: int, k_hi: int):
+def localize_episode(frames, T_L_root_seq, spec_obj, k_lo: int, k_hi: int, rig: Rig | None = None):
     """(x, y, yaw, n_used) of the object over frames k_lo..k_hi (see detect_frames,
     combine), or None with fewer than MIN_DETECTIONS valid frames."""
-    c = combine(detect_frames(frames, T_L_oak_seq, spec_obj, k_lo, k_hi))
+    c = combine(detect_frames(frames, T_L_root_seq, spec_obj, k_lo, k_hi, rig))
     return None if c is None else (c["x"], c["y"], c["yaw"], c["n"])
 
 

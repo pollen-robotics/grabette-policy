@@ -7,6 +7,7 @@ Conventions
 * Quaternions: MuJoCo is (w, x, y, z); scipy/ROS is (x, y, z, w).
 """
 import functools
+from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -39,10 +40,11 @@ def quat_xyzw_to_wxyz(q) -> np.ndarray:
 
 
 def level_frame_from(n, h0: float) -> np.ndarray:
-    """T_cam0_L: the level frame L as seen from the frame-0 `oak_l`.
+    """T_cam0_L: the level frame L as seen from the frame-0 pose frame (rig root:
+    the depth camera's optical frame, dcam_left / oak_l).
 
     `n` (unit table normal pointing table -> camera) and `h0` (camera height
-    above the table) are in the frame-0 oak_l frame (OpenCV optical: x right,
+    above the table) are in that frame-0 frame (OpenCV optical: x right,
     y down, z forward). L's axes are (forward = optical axis projected on the
     table, left, up = n); its origin is the point of the table below the
     camera, so the camera sits at (0, 0, h0) in L and the table top is z = 0.
@@ -59,74 +61,77 @@ def level_frame_from(n, h0: float) -> np.ndarray:
 R_ANCHOR = rotvec_to_matrix([-1.209, 1.209, -1.209])[0]
 
 
-# Grasp point = the `gripper_center` site of the Gripette, a fixed frame of the
-# `grip_r` body, itself rigidly attached to `grabette_root` (== oak_l). Values
-# copied from scenes/grabette_grasp.xml (MuJoCo quats are w, x, y, z);
-# tests/test_floating.py checks the composition against mj_forward.
-_GRIP_R_IN_OAK = ((0.0373486, 0.0298246, 0.025667), (0.7071068, 0.7071068, 0, 0))
-_GRIPPER_CENTER_IN_GRIP_R = ((-0.0373485, 0.0335873, -0.0232), (0.707107, 0, 0, 0.707107))
+# Gripper geometry relative to the floating scene's root body `grabette_root`,
+# which IS the rig's pose frame (rig.Rig.scene_xml: dcam_left for the Orbbec
+# rig, oak_l for the OAK one). `scene_xml` None = rig.default_rig()'s scene.
+# Finger angles are SIM ones (proximal closes toward NEGATIVE in every simgen
+# floating scene; see writer.sim_grip_to_real).
 
-
-def _T_from_pos_quat_wxyz(pos, quat) -> np.ndarray:
-    T = np.eye(4)
-    T[:3, :3] = Rotation.from_quat(quat_wxyz_to_xyzw(quat)).as_matrix()   # normalizes
-    T[:3, 3] = pos
-    return T
-
-
-def grasp_point_in_oak() -> np.ndarray:
-    """(4,4) pose of the gripper's grasp point (`gripper_center` site) in the oak_l frame."""
-    return _T_from_pos_quat_wxyz(*_GRIP_R_IN_OAK) @ _T_from_pos_quat_wxyz(*_GRIPPER_CENTER_IN_GRIP_R)
-
-
-@functools.lru_cache(maxsize=1)
-def _grasp_model():
-    """grabette_grasp.xml (loaded once) and a scratch MjData for FK."""
-    from .embodiments.floating import SCENE       # lazy: floating imports this module
-    m = mujoco.MjModel.from_xml_path(str(SCENE))
+@functools.lru_cache(maxsize=4)
+def _grasp_model(scene_xml: Path | None = None):
+    """The floating scene (loaded once per path) and a scratch MjData for FK."""
+    if scene_xml is None:
+        from .rig import default_rig               # lazy: rig is light, but keep imports local
+        scene_xml = default_rig().scene_xml
+    m = mujoco.MjModel.from_xml_path(str(scene_xml))
     return m, mujoco.MjData(m)
 
 
-def fingertip_point_in_oak(proximal_sim: float, distal_sim: float) -> np.ndarray:
-    """(4,4) fingertip-midpoint frame in the oak_l (`grabette_root`) frame.
-
-    Position: midpoint of the `thumb_tip` and `finger_tip` sites, by FK of
-    grabette_grasp.xml at the given SIM joint angles (proximal closes toward
-    NEGATIVE; see writer.sim_grip_to_real). Orientation: that of grabette_root.
-    """
-    m, d = _grasp_model()
+def _fk(scene_xml, proximal_sim: float, distal_sim: float):
+    m, d = _grasp_model(None if scene_xml is None else Path(scene_xml))
     d.qpos[:] = m.qpos0
     d.qpos[m.joint("proximal").qposadr[0]] = proximal_sim
     d.qpos[m.joint("distal").qposadr[0]] = distal_sim
     mujoco.mj_kinematics(m, d)
-    root = m.body("grabette_root").id
+    return m, d, m.body("grabette_root").id
+
+
+def grasp_point_in_root(scene_xml: Path | None = None) -> np.ndarray:
+    """(4,4) pose of the gripper's grasp point (`gripper_center` site, rigid on grip_r)
+    in the root (pose) frame."""
+    m, d, root = _fk(scene_xml, 0.0, 0.0)
+    R = d.xmat[root].reshape(3, 3)
+    s = m.site("gripper_center").id
+    T = np.eye(4)
+    T[:3, :3] = R.T @ d.site_xmat[s].reshape(3, 3)
+    T[:3, 3] = R.T @ (d.site_xpos[s] - d.xpos[root])
+    return T
+
+
+def fingertip_point_in_root(proximal_sim: float, distal_sim: float,
+                            scene_xml: Path | None = None) -> np.ndarray:
+    """(4,4) fingertip-midpoint frame in the root (pose) frame.
+
+    Position: midpoint of the `thumb_tip` and `finger_tip` sites, by FK of the
+    floating scene at the given SIM joint angles (proximal closes toward
+    NEGATIVE; see writer.sim_grip_to_real). Orientation: that of grabette_root.
+    """
+    m, d, root = _fk(scene_xml, proximal_sim, distal_sim)
     mid = 0.5 * (d.site("thumb_tip").xpos + d.site("finger_tip").xpos)
     T = np.eye(4)
     T[:3, 3] = d.xmat[root].reshape(3, 3).T @ (mid - d.xpos[root])
     return T
 
 
-def collision_points_in_oak(proximal_sim: float, distal_sim: float) -> np.ndarray:
+def collision_points_in_root(proximal_sim: float, distal_sim: float,
+                             scene_xml: Path | None = None) -> np.ndarray:
     """(N,3) vertices of the gripper's collision geoms (the two soft finger tips) in
-    the oak_l frame, by FK of grabette_grasp.xml at the given SIM joint angles.
-    MuJoCo collides a mesh as its convex hull, so these bound the contact surface."""
-    return _gripper_points_in_oak(proximal_sim, distal_sim, collision_only=True)
+    the root frame, by FK at the given SIM joint angles. MuJoCo collides a mesh as
+    its convex hull, so these bound the contact surface."""
+    return _gripper_points_in_root(proximal_sim, distal_sim, True, scene_xml)
 
 
-def mesh_points_in_oak(proximal_sim: float, distal_sim: float) -> np.ndarray:
+def mesh_points_in_root(proximal_sim: float, distal_sim: float,
+                        scene_xml: Path | None = None) -> np.ndarray:
     """(N,3) vertices of ALL the gripper's mesh geoms, visual (non-colliding) ones
-    included, in the oak_l frame at the given SIM joint angles: the whole visible
+    included, in the root frame at the given SIM joint angles: the whole visible
     Gripette, e.g. for keeping it above the table."""
-    return _gripper_points_in_oak(proximal_sim, distal_sim, collision_only=False)
+    return _gripper_points_in_root(proximal_sim, distal_sim, False, scene_xml)
 
 
-def _gripper_points_in_oak(proximal_sim: float, distal_sim: float, collision_only: bool) -> np.ndarray:
-    m, d = _grasp_model()
-    d.qpos[:] = m.qpos0
-    d.qpos[m.joint("proximal").qposadr[0]] = proximal_sim
-    d.qpos[m.joint("distal").qposadr[0]] = distal_sim
-    mujoco.mj_kinematics(m, d)
-    root = m.body("grabette_root").id
+def _gripper_points_in_root(proximal_sim: float, distal_sim: float, collision_only: bool,
+                            scene_xml: Path | None) -> np.ndarray:
+    m, d, root = _fk(scene_xml, proximal_sim, distal_sim)
     pts = []
     for g in range(m.ngeom):
         b = int(m.geom_bodyid[g])

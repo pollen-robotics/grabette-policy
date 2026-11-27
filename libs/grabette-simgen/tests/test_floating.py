@@ -6,7 +6,7 @@ import pytest
 
 import grabette_simgen
 from grabette_simgen.embodiments import get_embodiment
-from grabette_simgen.frames import grasp_point_in_oak
+from grabette_simgen.frames import grasp_point_in_root
 from grabette_simgen.predicates import grasped, lifted
 from grabette_simgen.sampling import SceneSample
 from grabette_simgen.scene import build_scene
@@ -45,24 +45,24 @@ def test_floating_follows_plan():
     emb, sim, _ = _build(T0)
     rec = emb.execute(sim, Plan([Waypoint(0.0, T0, "open"), Waypoint(2.0, T1, "open")]),
                       render=False)
-    assert len(rec.T_L_oak) == 61                     # 2 s at 30 fps, both ends included
-    np.testing.assert_allclose(rec.T_L_oak[0], T0, atol=1e-6)
-    assert np.linalg.norm(rec.T_L_oak[-1][:3, 3] - T1[:3, 3]) < 0.005
+    assert len(rec.T_L_root) == 61                     # 2 s at 30 fps, both ends included
+    np.testing.assert_allclose(rec.T_L_root[0], T0, atol=1e-6)
+    assert np.linalg.norm(rec.T_L_root[-1][:3, 3] - T1[:3, 3]) < 0.005
     # world and L records agree through T_world_L
     T_wL = emb.T_world_L(None)
-    np.testing.assert_allclose(rec.T_world_oak, T_wL @ rec.T_L_oak, atol=1e-9)
+    np.testing.assert_allclose(rec.T_world_root, T_wL @ rec.T_L_root, atol=1e-9)
     assert rec.arm_q is None and rec.images == []
 
 
 def test_grasp_point_matches_site():
-    """frames.grasp_point_in_oak == gripper_center site pose relative to grabette_root."""
+    """frames.grasp_point_in_root == gripper_center site pose relative to grabette_root."""
     emb, sim, _ = _build(_T(R_DOWN, [0.1, 0.05, 0.25]))
     m, d = sim.model, sim.data
     mujoco.mj_forward(m, d)
     b, s = m.body("grabette_root").id, m.site("gripper_center").id
     T_w_root = _T(d.xmat[b].reshape(3, 3), d.xpos[b])
     T_w_site = _T(d.site_xmat[s].reshape(3, 3), d.site_xpos[s])
-    np.testing.assert_allclose(np.linalg.inv(T_w_root) @ T_w_site, grasp_point_in_oak(),
+    np.testing.assert_allclose(np.linalg.inv(T_w_root) @ T_w_site, grasp_point_in_root(),
                                atol=1e-6)
 
 
@@ -87,7 +87,7 @@ def test_floating_grasp_lifts_cube():
     assert grasped(sim.model, sim.data, idx, "cube")
     assert lifted(sim.model, sim.data, idx, "cube")
     # gripper qpos recorded raw: proximal closes negative, distal positive
-    assert rec.grip_q.shape == (len(rec.T_L_oak), 2)
+    assert rec.grip_q.shape == (len(rec.T_L_root), 2)
     assert rec.grip_q[-1, 0] < -0.05 and rec.grip_q[-1, 1] > 0.05
 
 
@@ -97,9 +97,9 @@ def test_record_shapes():
     emb, sim, _ = _build(T0)
     rec = emb.execute(sim, Plan([Waypoint(0.0, T0, "open"), Waypoint(0.1, T1, "close")]),
                       render=True)
-    n = len(rec.T_world_oak)
+    n = len(rec.T_world_root)
     assert n == 4
-    assert rec.T_L_oak.shape == (n, 4, 4) and rec.grip_q.shape == (n, 2)
+    assert rec.T_L_root.shape == (n, 4, 4) and rec.grip_q.shape == (n, 2)
     assert len(rec.images) == n
     for img in rec.images:
         assert img.shape == (720, 960, 3) and img.dtype == np.uint8

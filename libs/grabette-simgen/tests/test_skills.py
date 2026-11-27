@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 import grabette_simgen
-from grabette_simgen.embodiments.floating import SCENE
-from grabette_simgen.frames import fingertip_point_in_oak
+from grabette_simgen.rig import default_rig
+from grabette_simgen.frames import fingertip_point_in_root
 from grabette_simgen.grounding import Grounding
 from grabette_simgen.registry import SKILLS
 from grabette_simgen.skills import TABLE_CLEARANCE, SceneState, default_style, pick, place
@@ -31,7 +31,7 @@ def _rz(a):
 
 
 def _heading(T):
-    """Yaw of the gripper's approach axis (oak z) projected on the table."""
+    """Yaw of the gripper's approach axis (root z) projected on the table."""
     z = T[:3, 2]
     return np.arctan2(z[1], z[0])
 
@@ -41,9 +41,9 @@ def test_skills_registered():
 
 
 def _tip_mid(T, style):
-    """Fingertip midpoint in L for oak_l pose T, fingers at the style's close target."""
+    """Fingertip midpoint in L for root pose T, fingers at the style's close target."""
     q_sim = sim_grip_to_real(np.asarray(style.grasp_q_real)[None])[0]
-    return (T @ fingertip_point_in_oak(*q_sim))[:3, 3]
+    return (T @ fingertip_point_in_root(*q_sim))[:3, 3]
 
 
 def _under_root(m, b, root):
@@ -53,8 +53,8 @@ def _under_root(m, b, root):
 
 
 def _lowest_pad_z(T, q_sim):
-    """Lowest z in L of ALL the gripper's mesh geoms (visual included), oak_l at T."""
-    m = mujoco.MjModel.from_xml_path(str(SCENE))
+    """Lowest z in L of ALL the gripper's mesh geoms (visual included), root at T."""
+    m = mujoco.MjModel.from_xml_path(str(default_rig().scene_xml))
     d = mujoco.MjData(m)
     d.qpos[m.joint("proximal").qposadr[0]], d.qpos[m.joint("distal").qposadr[0]] = q_sim
     mujoco.mj_kinematics(m, d)

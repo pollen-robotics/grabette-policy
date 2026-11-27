@@ -2,7 +2,7 @@
 
 Scenes (`sample_scene`): each attempt bootstraps ONE real episode of the
 grounding. `from_grounding` placements take that episode's object / target
-pose plus a small Gaussian jitter; the start oak_l pose and `table_h0` are the
+pose plus a small Gaussian jitter; the start root (pose-frame) pose and `table_h0` are the
 same episode's, so object and start poses stay correlated as in the data.
 `fixed` placements are used as is, `uniform` ones drawn from their ranges.
 Without a grounding the start pose is a constant default.
@@ -23,7 +23,7 @@ from scipy.spatial.transform import Rotation
 
 from .skills import SkillStyle, _rz, default_style, gripper_R
 
-# Default start (no grounding): oak_l above the L origin (L's origin is the
+# Default start (no grounding): root (pose frame) above the L origin (L's origin is the
 # table point below the start camera), looking along +x, pitched 45 deg down.
 DEFAULT_TABLE_H0 = 0.25
 DEFAULT_START_TILT = math.radians(45.0)
@@ -58,8 +58,8 @@ class SceneSample:
 
     poses: object name -> (x, y, yaw) in L (yaw in radians); objects rest on
         the table (z = 0 in L).
-    start_T_L: (4,4) start oak_l pose in L.
-    table_h0: start oak_l height above the table, metres.
+    start_T_L: (4,4) start root (pose-frame) pose in L.
+    table_h0: start root height above the table, metres.
     """
     poses: dict[str, tuple[float, float, float]] = field(default_factory=dict)
     start_T_L: np.ndarray = field(default_factory=lambda: np.eye(4))

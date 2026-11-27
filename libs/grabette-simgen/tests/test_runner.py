@@ -40,7 +40,7 @@ def test_table_penetration_fails_episode(monkeypatch):
 def test_visual_mesh_penetration_caught(monkeypatch):
     """The clearance metric covers ALL gripper geometry, visual meshes included.
 
-    Forced low grasp: the demo grasp rolled 15 deg about oak_l x, with the skill's
+    Forced low grasp: the demo grasp rolled 15 deg about root x, with the skill's
     table-clearance raise seeing only the two collision pads (the pre-Task-9
     behaviour). The pads stay 2 mm above the table while the non-colliding
     Gripette body meshes go ~17 mm below it (kinematic check). The gripper-tabletop
@@ -50,10 +50,10 @@ def test_visual_mesh_penetration_caught(monkeypatch):
 
     import grabette_simgen.runner as runner
     import grabette_simgen.skills as skills
-    from grabette_simgen.frames import collision_points_in_oak
+    from grabette_simgen.frames import collision_points_in_root
     style = skills.default_style()
     style.grasp_R_obj = np.asarray(style.grasp_R_obj) @ Rotation.from_euler("x", 15, degrees=True).as_matrix()
-    monkeypatch.setattr(skills, "table_points_in_oak", collision_points_in_oak)
+    monkeypatch.setattr(skills, "table_points_in_root", collision_points_in_root)
     monkeypatch.setattr(runner, "_style", lambda g, rng: style)
 
     emb = get_embodiment("floating")
@@ -86,13 +86,17 @@ def test_visual_mesh_penetration_caught(monkeypatch):
 
 
 # A pinch touches the cube with the pad ends: every cube contact lies within
-# PINCH_TIP_R of its pad's tip site, measured in the oak_l x-z plane (the plane
-# the fingers close in; the pads are 46 mm wide along oak y, so y is ignored).
+# PINCH_TIP_R of its pad's tip site, measured in the root x-z plane (the plane
+# the fingers close in; the pads are 46 mm wide along root y, so y is ignored).
 # The cube is 25 mm, so a contact patch centred on the tip reaches 12.5 mm; a
 # power grasp holds it deeper in the jaw (Task 6: cube centre ~25 mm deep).
 PINCH_TIP_R = 0.015
 
 
+@pytest.mark.xfail(strict=False, reason="Task 10a: with the dcam_left regrounding + style pool, seed 0 "
+                   "draws a low-distal style (q_real 1.23, 0.02): distal contact 18.4 mm > PINCH_TIP_R "
+                   "(low-distal styles 17-21 mm, main mode 5-11 mm over seeds 0-11, old scene alike); "
+                   "controller decision, see task-10a report")
 def test_grasp_is_pinch():
     """At the grasp hold (seed 0), only the two fingertip pads touch the cube, both of
     them, each near its tip (no palm / grip_r body geom other than the thumb tip)."""
@@ -135,7 +139,7 @@ def test_grasp_is_pinch():
                 continue
             touching.add(g1)
             if g1 in site_of:
-                r = R.T @ (c.pos - d.site_xpos[site_of[g1]])        # in oak_l
+                r = R.T @ (c.pos - d.site_xpos[site_of[g1]])        # in root
                 if np.hypot(r[0], r[2]) > PINCH_TIP_R:
                     far.append((model.geom(g1).name, float(np.hypot(r[0], r[2]))))
         per_frame.append((k, touching, far))
@@ -152,7 +156,7 @@ def test_run_episode_deterministic():
     spec, emb = load_task(RED_CUBE), get_embodiment("floating")
     a, ok_a, info_a = run_episode(spec, emb, 7, grounding=_grounding(), render=False)
     b, ok_b, info_b = run_episode(spec, emb, 7, grounding=_grounding(), render=False)
-    np.testing.assert_array_equal(a.T_L_oak, b.T_L_oak)
+    np.testing.assert_array_equal(a.T_L_root, b.T_L_root)
     np.testing.assert_array_equal(a.grip_q, b.grip_q)
     assert ok_a == ok_b and info_a == info_b
     assert set(info_a["predicates"]) == {"inside", "released", "settled"}

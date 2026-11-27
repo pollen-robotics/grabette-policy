@@ -14,6 +14,12 @@ CHECK_VEL = 0.02              # check: max object speed (m/s) after the settle
 CHECK_PENETRATION = 1e-3      # check: deepest allowed contact penetration at spawn (m)
 
 
+def _rig_kw(grounding) -> dict:
+    """Embodiment kwargs for the grounding's recording rig (none without a grounding:
+    the embodiment's default rig)."""
+    return {} if grounding is None else {"rig": grounding.rig}
+
+
 @click.group()
 def main():
     """Synthetic task/data generation from Grabette datasets."""
@@ -55,7 +61,7 @@ def check(task: Path, seeds: int, embodiment: str):
 
     spec = load_task(task)                      # schema errors raise here
     grounding = load_grounding(task, spec)
-    emb = get_embodiment(embodiment)
+    emb = get_embodiment(embodiment, **_rig_kw(grounding))
     failures = []
     for seed in range(seeds):
         rng = np.random.default_rng(seed)
@@ -111,7 +117,7 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
         raise click.UsageError("--workers > 1 is not implemented yet (only --workers 1)")
     spec = load_task(task)
     grounding = load_grounding(task, spec)
-    emb = get_embodiment(embodiment)
+    emb = get_embodiment(embodiment, **_rig_kw(grounding))
     max_attempts = 3 * n
     failures: Counter = Counter()
     state = {"attempts": 0, "ok": 0}
@@ -266,7 +272,7 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
 
     spec = load_task(task)
     grounding = load_grounding(task, spec)
-    emb = get_embodiment(embodiment)
+    emb = get_embodiment(embodiment, **_rig_kw(grounding))
     min_rate = MIN_RATE[embodiment] if min_rate is None else min_rate
     ok, reasons = 0, Counter()
     for seed in range(seed0, seed0 + n):

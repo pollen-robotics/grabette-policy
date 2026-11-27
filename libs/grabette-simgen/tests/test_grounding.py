@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from grabette_simgen.frames import fingertip_point_in_oak
+from grabette_simgen.frames import fingertip_point_in_root
 from grabette_simgen.grounding import (
     Events,
     Grounding,
@@ -77,12 +77,17 @@ def test_events_lost_tracking():
 
 # --- grasp point ---------------------------------------------------------------
 
-def test_fingertip_point_in_oak():
-    T_open = fingertip_point_in_oak(0.0, 0.0)
+def test_fingertip_point_in_root():
+    from grabette_simgen.rig import SCENES
+    T_open = fingertip_point_in_root(0.0, 0.0)     # default rig: root = dcam_left
     np.testing.assert_allclose(T_open[:3, :3], np.eye(3), atol=1e-12)
-    # values from FK of grabette_grasp.xml (midpoint of thumb_tip and finger_tip)
-    np.testing.assert_allclose(T_open[:3, 3], [0.0200, 0.0530, 0.1007], atol=1e-3)
-    T_closed = fingertip_point_in_oak(-0.9, 0.6)   # SIM angles (proximal closes negative)
+    # values from FK of the floating scenes (midpoint of thumb_tip and finger_tip)
+    np.testing.assert_allclose(T_open[:3, 3], [0.0505, 0.0555, 0.0989], atol=1e-3)
+    T_oak = fingertip_point_in_root(0.0, 0.0, SCENES["oak_l"])
+    np.testing.assert_allclose(T_oak[:3, 3], [0.0200, 0.0530, 0.1007], atol=1e-3)
+    # same physical point; oak_l -> dcam_left = (-30.5, -2.45, +1.79) mm, no rotation
+    np.testing.assert_allclose((T_oak - T_open)[:3, 3], [-0.0305, -0.00245, 0.00179], atol=1e-4)
+    T_closed = fingertip_point_in_root(-0.9, 0.6)   # SIM angles (proximal closes negative)
     assert T_closed[0, 3] < T_open[0, 3] - 0.03    # the finger closes toward the thumb (-x)
 
 
@@ -162,7 +167,7 @@ def _synthetic(tmp_path, monkeypatch, spec, detections=None):
 
 
 def _check_grasp_T_obj(e, size_z):
-    """grasp_T_obj = oak_l at the grasp in the object frame (box centre, object yaw)."""
+    """grasp_T_obj = root at the grasp in the object frame (box centre, object yaw)."""
     x, y, yaw = e["object_pose_L"]
     T_L_obj = np.eye(4)
     T_L_obj[:2, :2] = [[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]]

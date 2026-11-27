@@ -19,6 +19,7 @@ class Embodiment(Protocol):
     # two finger-tip collision geom names, used by the grasped/released predicates.
     gripper_root_body: str | None
     finger_tip_geoms: tuple[str, str] | None
+    # Optional: the recording rig (rig.Rig) whose pose frame / scene / intrinsics it uses.
     # Optional hook `edit_spec(ms: mujoco.MjSpec) -> None`, called by build_scene
     # right after stripping (e.g. to name geoms the base scene leaves unnamed).
 
@@ -26,7 +27,7 @@ class Embodiment(Protocol):
         """(4,4) pose of the level frame L in the MuJoCo world."""
 
     def start_T_world(self, scene: "SceneSample") -> np.ndarray:
-        """(4,4) start oak_l pose in the MuJoCo world."""
+        """(4,4) start root (pose-frame) pose in the MuJoCo world."""
 
     def make_sim(self, model: mujoco.MjModel) -> Simulation:
         """Simulation over the model returned by build_scene (`Simulation.from_model`)."""

@@ -1,26 +1,27 @@
 """Floating Gripette: the gripper alone, driven through a mocap weld (as collect_grasp_dataset.py).
 
-Scene: openarm_gripette_simu/scenes/grabette_grasp.xml. Its `grabette_root` body
-frame IS oak_l; it has a freejoint and is welded (identity relpose) to the mocap
-body `grabette_mocap`. Moving the mocap drags the gripper under physics, so
-contacts push back on it. The two finger joints are driven by the scene's own
-compliant position actuators.
+Scene: the rig's floating scene (`rig.Rig.scene_xml`; default rig = Orbbec
+dcam_left, simgen's generated assets/grabette_right_dcam_left; OAK rig =
+openarm_gripette_simu/scenes/grabette_grasp.xml). Its `grabette_root` body
+frame IS the rig's pose frame; it has a freejoint and is welded (identity
+relpose) to the mocap body `grabette_mocap`. Moving the mocap drags the gripper
+under physics, so contacts push back on it. The two finger joints are driven by
+the scene's own compliant position actuators. The wrist camera renders through
+the rig's RPi calibration (gripette_sim FisheyeCamera(calib=...)).
 """
-from pathlib import Path
 from typing import Callable
 
 import mujoco
 import numpy as np
-import openarm_gripette_simu
+from gripette_sim.camera import FisheyeCamera
 from gripette_sim.simulation import Simulation
 
 from ..episode import EpisodeRecord
+from ..rig import Rig, default_rig
 from ..sampling import SceneSample
 from ..skills import Plan
 from ..writer import real_grip_to_sim
 
-SCENE = (Path(openarm_gripette_simu.__file__).resolve().parent.parent
-         / "scenes" / "grabette_grasp.xml")
 # Top face of the scene's tabletop geom (body z 0 + geom z 0.34 + half-height 0.01).
 TABLE_TOP_Z = 0.35
 FPS = 30
@@ -51,18 +52,22 @@ GRIP_TORQUE_CAP = {"proximal": 1.6, "distal": 1.6}
 CLOSE_RAMP_S = 0.4
 # "open" is ramped too: a step to 0 slams the proximal into its open limit and
 # overshoots it by ~20 mrad (real proximal < 0, outside the real data range).
-OPEN_RAMP_S = 0.4
+# Task 10a: with the regrounded (dcam_left) styles 0.4 s still overshot by up to
+# 17.5 mrad (seeds 0-5; same with the old oak_l scene, so plan-driven); 0.6 s
+# -> <= 4.7 mrad, 0.8 s -> 0 (task-10a report).
+OPEN_RAMP_S = 0.6
 
 
 class FloatingGripette:
     name = "floating"
-    base_scene = SCENE
     strip_bodies = ("table", "red_cube")
     gripper_root_body = "grabette_root"
     # Collision geoms of the two soft tips; unnamed in the XML, named by edit_spec.
     finger_tip_geoms = ("grip_soft_tip_r_collision", "distal_soft_tip_collision")
 
-    def __init__(self):
+    def __init__(self, rig: Rig | None = None):
+        self.rig = default_rig() if rig is None else rig
+        self.base_scene = self.rig.scene_xml
         self._T_wL: np.ndarray | None = None     # set by reset()
 
     # --- scene ------------------------------------------------------------
@@ -90,7 +95,17 @@ class FloatingGripette:
         return self.T_world_L(scene) @ scene.start_T_L
 
     def make_sim(self, model: mujoco.MjModel) -> Simulation:
-        return Simulation.from_model(model, arm_joint_names=[])
+        """Simulation over `model`, its wrist camera remapped with the rig's intrinsics.
+        Simulation builds the default FisheyeCamera; it is swapped here (same
+        1296x972 pinhole size, so its renderer stays valid) instead of changing
+        Simulation's signature."""
+        sim = Simulation.from_model(model, arm_joint_names=[])
+        fish = FisheyeCamera(calib=self.rig.intrinsics)
+        if (fish.pinhole_width, fish.pinhole_height) != (sim._fisheye.pinhole_width,
+                                                         sim._fisheye.pinhole_height):
+            raise ValueError("rig intrinsics size differs from the sim renderer's")
+        sim._fisheye = fish
+        return sim
 
     # --- run --------------------------------------------------------------
     def reset(self, sim: Simulation, scene: SceneSample) -> None:
@@ -163,13 +178,13 @@ class FloatingGripette:
 
         T_w = np.stack(T_w)
         return EpisodeRecord(
-            T_world_oak=T_w,
-            T_L_oak=np.linalg.inv(T_wL) @ T_w,
+            T_world_root=T_w,
+            T_L_root=np.linalg.inv(T_wL) @ T_w,
             grip_q=np.stack(g_q),
             images=images,
             arm_q=None,
             fps=FPS,
-            meta={"embodiment": self.name, "substeps": substeps},
+            meta={"embodiment": self.name, "substeps": substeps, "pose_frame": self.rig.pose_frame},
         )
 
 

@@ -101,7 +101,7 @@ def test_frame0_action_matches_real(generated):
     from grabette_simgen.frames import T_to_pose, reanchor
     rec, ok, _ = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
     assert ok
-    poses = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_oak)])
+    poses = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_root)])
     np.testing.assert_allclose(a[:, :6], poses, atol=1e-5)
 
 
@@ -121,7 +121,7 @@ def test_real_clean_action_is_pose_at_t():
 def test_pose_zero_at_frame0():
     from grabette_simgen.frames import R_ANCHOR, T_to_pose, reanchor
     rec, _, _ = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
-    pos, rv = T_to_pose(reanchor(rec.T_world_oak)[0])
+    pos, rv = T_to_pose(reanchor(rec.T_world_root)[0])
     np.testing.assert_allclose(np.r_[pos, rv], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-3)
     assert R_ANCHOR.shape == (3, 3)
 
