@@ -46,8 +46,14 @@ def _tip_mid(T, style):
     return (T @ fingertip_point_in_oak(*q_sim))[:3, 3]
 
 
+def _under_root(m, b, root):
+    while b > 0 and b != root:
+        b = int(m.body_parentid[b])
+    return b == root
+
+
 def _lowest_pad_z(T, q_sim):
-    """Lowest z in L of the gripper's collision geoms (the two soft tips), oak_l at T."""
+    """Lowest z in L of ALL the gripper's mesh geoms (visual included), oak_l at T."""
     m = mujoco.MjModel.from_xml_path(str(SCENE))
     d = mujoco.MjData(m)
     d.qpos[m.joint("proximal").qposadr[0]], d.qpos[m.joint("distal").qposadr[0]] = q_sim
@@ -57,8 +63,7 @@ def _lowest_pad_z(T, q_sim):
     T_w_root[:3, :3], T_w_root[:3, 3] = d.xmat[root].reshape(3, 3), d.xpos[root]
     zs = []
     for g in range(m.ngeom):
-        if m.geom_contype[g] == 0 or m.body(m.geom_bodyid[g]).name in ("table", "red_cube") \
-                or m.geom_bodyid[g] == 0:
+        if m.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH or not _under_root(m, m.geom_bodyid[g], root):
             continue
         mid = m.geom_dataid[g]
         v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
@@ -109,6 +114,22 @@ def test_pick_approaches_along_approach_dir():
     a = _rz(psi) @ np.asarray(style.approach_dir_L)
     d = wps[1].T_L[:3, 3] - wps[0].T_L[:3, 3]
     np.testing.assert_allclose(d, style.pregrasp_dist * a / np.linalg.norm(a), atol=1e-9)
+
+
+def test_phase_timing_slows_moves_only():
+    """approach_s stretches the pick approach to the demo duration; never speeds it up."""
+    state = _state()
+    nominal = pick(state, "cube", default_style())
+    t_arrive = nominal[1].t
+    slow = default_style()
+    slow.approach_s = t_arrive + 2.0
+    wps = pick(state, "cube", slow)
+    assert wps[1].t == pytest.approx(t_arrive + 2.0)
+    assert wps[0].t / wps[1].t == pytest.approx(nominal[0].t / t_arrive)   # uniform
+    np.testing.assert_allclose(wps[-1].t - wps[1].t, nominal[-1].t - t_arrive)  # pauses kept
+    fast = default_style()
+    fast.approach_s = 0.1
+    assert [w.t for w in pick(state, "cube", fast)] == [w.t for w in nominal]
 
 
 def test_default_style_is_grounding_medoid():

@@ -53,6 +53,11 @@ def sim_grip_to_real(grip_q) -> np.ndarray:
     return np.stack([-q[:, 0], q[:, 1]], axis=1)
 
 
+# (N,2) real [proximal, distal] -> sim qpos. The map above (negate proximal, keep
+# distal) is an involution, so it is its own inverse; named for the call sites.
+real_grip_to_sim = sim_grip_to_real
+
+
 def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str, task: str,
                   spec: TaskSpec, embodiment: str, failures: dict | None = None) -> Path:
     """Write `records` (consumed lazily, one episode at a time) as a clean-schema dataset.

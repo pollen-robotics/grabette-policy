@@ -8,6 +8,7 @@ from click.testing import CliRunner
 import grabette_simgen
 from grabette_simgen.cli import main
 from grabette_simgen.embodiments import get_embodiment
+from grabette_simgen.grounding import load_grounding
 from grabette_simgen.runner import run_episode
 from grabette_simgen.spec import load_task
 from grabette_simgen.writer import clean_features, sim_grip_to_real
@@ -15,6 +16,14 @@ from grabette_simgen.writer import clean_features, sim_grip_to_real
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 REAL_INFO = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean/meta/info.json")
 REPO = "local/simgen_test"
+
+
+def _spec():
+    return load_task(RED_CUBE)
+
+
+def _grounding():
+    return load_grounding(RED_CUBE, _spec())
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +46,13 @@ def test_sim_grip_to_real_sign():
     # closed sim pose = [-pi/2, +pi/2] -> real positive, both closing
     np.testing.assert_allclose(sim_grip_to_real(np.array([[-1.5, 1.2], [0.0, 0.0]])),
                                [[1.5, 1.2], [0.0, 0.0]])
+
+
+def test_real_grip_to_sim_inverts_sim_grip_to_real():
+    from grabette_simgen.writer import real_grip_to_sim
+    q = np.array([[-1.5, 1.2], [0.0, 0.0], [-0.3, 0.7]])
+    np.testing.assert_allclose(real_grip_to_sim(sim_grip_to_real(q)), q)
+    np.testing.assert_allclose(real_grip_to_sim(np.array([[0.93, 0.73]])), [[-0.93, 0.73]])
 
 
 @pytest.mark.skipif(not REAL_INFO.exists(), reason="real clean dataset absent")
@@ -83,7 +99,7 @@ def test_frame0_action_matches_real(generated):
     np.testing.assert_allclose(a[0, :6], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-6)
     # action[t] is the pose AT t (no shift) of the same deterministic seed-0 episode
     from grabette_simgen.frames import T_to_pose, reanchor
-    rec, ok, _ = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
+    rec, ok, _ = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
     assert ok
     poses = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_oak)])
     np.testing.assert_allclose(a[:, :6], poses, atol=1e-5)
@@ -104,7 +120,7 @@ def test_real_clean_action_is_pose_at_t():
 
 def test_pose_zero_at_frame0():
     from grabette_simgen.frames import R_ANCHOR, T_to_pose, reanchor
-    rec, _, _ = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
+    rec, _, _ = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
     pos, rv = T_to_pose(reanchor(rec.T_world_oak)[0])
     np.testing.assert_allclose(np.r_[pos, rv], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-3)
     assert R_ANCHOR.shape == (3, 3)
@@ -160,5 +176,5 @@ def test_generate_zero_successes_exits_cleanly(tmp_path, monkeypatch):
 
 def test_simgen_json_randomization_from_run_episode(generated):
     sim = json.loads((generated / "meta" / "simgen.json").read_text())
-    _, _, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
+    _, _, info = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
     assert sim["randomization"] == [info["randomization"]]

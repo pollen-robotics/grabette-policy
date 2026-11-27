@@ -50,14 +50,16 @@ def check(task: Path, seeds: int, embodiment: str):
     from .randomize import sample_randomization
     from .sampling import sample_scene
     from .scene import build_scene
+    from .grounding import load_grounding
     from .spec import load_task
 
     spec = load_task(task)                      # schema errors raise here
+    grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment)
     failures = []
     for seed in range(seeds):
         rng = np.random.default_rng(seed)
-        scene = sample_scene(spec, None, rng)
+        scene = sample_scene(spec, grounding, rng)
         rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
         model, idx = build_scene(spec, emb, scene, rand)
         sim = emb.make_sim(model)
@@ -101,12 +103,14 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
     """
     from .embodiments import get_embodiment
     from .runner import run_episode
+    from .grounding import load_grounding
     from .spec import load_task
     from .writer import write_dataset
 
     if workers != 1:
         raise click.UsageError("--workers > 1 is not implemented yet (only --workers 1)")
     spec = load_task(task)
+    grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment)
     max_attempts = 3 * n
     failures: Counter = Counter()
@@ -117,7 +121,7 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
             if state["ok"] >= n:
                 return
             state["attempts"] += 1
-            rec, success, info = run_episode(spec, emb, seed, render=True)
+            rec, success, info = run_episode(spec, emb, seed, grounding=grounding, render=True)
             if not success:
                 failures[info["reason"]] += 1
                 click.echo(f"seed {seed}: failed ({info['reason']})")
@@ -185,14 +189,16 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
     """Run the scripted solver on N randomized scenes; print the success rate."""
     from .embodiments import get_embodiment
     from .runner import run_episode
+    from .grounding import load_grounding
     from .spec import load_task
 
     spec = load_task(task)
+    grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment)
     min_rate = MIN_RATE[embodiment] if min_rate is None else min_rate
     ok, reasons = 0, Counter()
     for seed in range(seed0, seed0 + n):
-        _, success, info = run_episode(spec, emb, seed, render=False)
+        _, success, info = run_episode(spec, emb, seed, grounding=grounding, render=False)
         ok += success
         if not success:
             reasons[info["reason"]] += 1

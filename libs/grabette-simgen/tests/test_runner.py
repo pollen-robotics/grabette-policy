@@ -8,39 +8,18 @@ from click.testing import CliRunner
 import grabette_simgen
 from grabette_simgen.cli import main
 from grabette_simgen.embodiments import get_embodiment
+from grabette_simgen.grounding import load_grounding
 from grabette_simgen.runner import run_episode
 from grabette_simgen.spec import load_task
 
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
+# The grounded solve rate and the table clearance over solve runs are tested in
+# test_sampling.py (test_solve_grounded, test_grounded_no_table_penetration).
 
 
-@functools.lru_cache(maxsize=None)
-def _solve(seed0: int, n: int = 20) -> tuple[int, list, list]:
-    """(successes, [(seed, reason)] failures, [info] of every episode); cached per seed0."""
-    spec, emb = load_task(RED_CUBE), get_embodiment("floating")
-    ok, fails, infos = 0, [], []
-    for seed in range(seed0, seed0 + n):
-        rec, success, info = run_episode(spec, emb, seed, render=False)
-        assert rec.seed == seed
-        ok += success
-        infos.append((success, info))
-        if not success:
-            fails.append((seed, info["reason"]))
-    return ok, fails, infos
-
-
-@pytest.mark.parametrize("seed0", [0, 1000])
-def test_solve_red_cube_floating(seed0):
-    ok, fails, _ = _solve(seed0)
-    assert ok >= 18, f"{ok}/20 succeeded, failures: {fails}"
-
-
-@pytest.mark.parametrize("seed0", [0, 1000])
-def test_no_table_penetration(seed0):
-    """Gripper vs tabletop: deepest contact <= 1 mm on every successful episode."""
-    _, _, infos = _solve(seed0)
-    pens = [info["max_table_penetration"] for ok, info in infos if ok]
-    assert pens and max(pens) <= 1e-3, f"max table penetration {max(pens) * 1000:.2f} mm"
+@functools.lru_cache(maxsize=1)
+def _grounding():
+    return load_grounding(RED_CUBE, load_task(RED_CUBE))
 
 
 def test_table_penetration_fails_episode(monkeypatch):
@@ -52,7 +31,56 @@ def test_table_penetration_fails_episode(monkeypatch):
     style.grasp_offset_obj = np.asarray(style.grasp_offset_obj) - [0, 0, 0.03]
     monkeypatch.setattr(skills, "TABLE_CLEARANCE", -1.0)
     monkeypatch.setattr(runner, "_style", lambda g, rng: style)
-    _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
+    _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0,
+                              grounding=_grounding(), render=False)
+    assert info["max_table_penetration"] > 1e-3
+    assert not ok and info["reason"] == "table_penetration"
+
+
+def test_visual_mesh_penetration_caught(monkeypatch):
+    """The clearance metric covers ALL gripper geometry, visual meshes included.
+
+    Forced low grasp: the demo grasp rolled 15 deg about oak_l x, with the skill's
+    table-clearance raise seeing only the two collision pads (the pre-Task-9
+    behaviour). The pads stay 2 mm above the table while the non-colliding
+    Gripette body meshes go ~17 mm below it (kinematic check). The gripper-tabletop
+    contact depth (what the metric used to be) stays under 1 mm, the
+    all-geometry metric does not, and the episode fails."""
+    from scipy.spatial.transform import Rotation
+
+    import grabette_simgen.runner as runner
+    import grabette_simgen.skills as skills
+    from grabette_simgen.frames import collision_points_in_oak
+    style = skills.default_style()
+    style.grasp_R_obj = np.asarray(style.grasp_R_obj) @ Rotation.from_euler("x", 15, degrees=True).as_matrix()
+    monkeypatch.setattr(skills, "table_points_in_oak", collision_points_in_oak)
+    monkeypatch.setattr(runner, "_style", lambda g, rng: style)
+
+    emb = get_embodiment("floating")
+    contact_pen = [0.0]
+    execute = emb.execute
+
+    def execute_with_contacts(sim, plan, cb, *, render):
+        m = sim.model
+        table, root = m.geom("simgen_tabletop").id, m.body("grabette_root").id
+
+        def gripper(g):
+            b = int(m.geom_bodyid[g])
+            while b > 0 and b != root:
+                b = int(m.body_parentid[b])
+            return b == root
+
+        def cb2(k, s):
+            cb(k, s)
+            for c in s.data.contact[:s.data.ncon]:      # the old, contact-based metric
+                g1, g2 = int(c.geom1), int(c.geom2)
+                if table in (g1, g2) and gripper(g2 if g1 == table else g1):
+                    contact_pen[0] = max(contact_pen[0], -float(c.dist))
+        return execute(sim, plan, cb2, render=render)
+
+    monkeypatch.setattr(emb, "execute", execute_with_contacts)
+    _, ok, info = run_episode(load_task(RED_CUBE), emb, 0, grounding=_grounding(), render=False)
+    assert contact_pen[0] <= 1e-3, f"contact penetration {contact_pen[0] * 1000:.2f} mm"
     assert info["max_table_penetration"] > 1e-3
     assert not ok and info["reason"] == "table_penetration"
 
@@ -76,12 +104,12 @@ def test_grasp_is_pinch():
 
     spec, emb = load_task(RED_CUBE), get_embodiment("floating")
     rng = np.random.default_rng(0)
-    scene = sample_scene(spec, None, rng)
+    scene = sample_scene(spec, _grounding(), rng)
     rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
     model, idx = build_scene(spec, emb, scene, rand)
     sim = emb.make_sim(model)
     emb.reset(sim, scene)
-    plan = plan_episode(spec, scene, _style(None, rng))
+    plan = plan_episode(spec, scene, _style(_grounding(), rng))
     k_close = next(i for i, w in enumerate(plan.waypoints) if w.grip == "close")
     t_close, t_lift = plan.waypoints[k_close].t, plan.waypoints[k_close + 1].t
     assert t_lift - t_close > CLOSE_RAMP_S + 0.2
@@ -122,8 +150,8 @@ def test_grasp_is_pinch():
 
 def test_run_episode_deterministic():
     spec, emb = load_task(RED_CUBE), get_embodiment("floating")
-    a, ok_a, info_a = run_episode(spec, emb, 7, render=False)
-    b, ok_b, info_b = run_episode(spec, emb, 7, render=False)
+    a, ok_a, info_a = run_episode(spec, emb, 7, grounding=_grounding(), render=False)
+    b, ok_b, info_b = run_episode(spec, emb, 7, grounding=_grounding(), render=False)
     np.testing.assert_array_equal(a.T_L_oak, b.T_L_oak)
     np.testing.assert_array_equal(a.grip_q, b.grip_q)
     assert ok_a == ok_b and info_a == info_b
@@ -160,7 +188,8 @@ def test_solve_cli_exit_code():
 
 def test_run_episode_info_has_sampled_scene_and_randomization():
     import json
-    _, _, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 3, render=False)
+    _, _, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 3,
+                             grounding=_grounding(), render=False)
     assert set(info["scene"]) >= {"poses", "start_T_L", "table_h0"}
     assert "light_intensity" in info["randomization"]
     json.dumps(info["scene"]), json.dumps(info["randomization"])   # JSON-able

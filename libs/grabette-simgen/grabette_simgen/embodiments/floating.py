@@ -17,7 +17,7 @@ from gripette_sim.simulation import Simulation
 from ..episode import EpisodeRecord
 from ..sampling import SceneSample
 from ..skills import Plan
-from ..writer import sim_grip_to_real
+from ..writer import real_grip_to_sim
 
 SCENE = (Path(openarm_gripette_simu.__file__).resolve().parent.parent
          / "scenes" / "grabette_grasp.xml")
@@ -142,7 +142,7 @@ class FloatingGripette:
                     ramp_to, ramp_s = np.zeros(2), OPEN_RAMP_S
                 else:
                     q = plan.close_q_real(t)      # the skill's target (real), else the limits
-                    ramp_to = limits if q is None else sim_grip_to_real(np.asarray(q)[None])[0]
+                    ramp_to = limits if q is None else real_grip_to_sim(np.asarray(q)[None])[0]
                     ramp_s = CLOSE_RAMP_S
             s = min(1.0, (t - ramp_t0) / ramp_s)
             cmd = ramp_from + s * (ramp_to - ramp_from)

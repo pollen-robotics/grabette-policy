@@ -233,10 +233,15 @@ def fingertip_crosscheck(q_real_pairs) -> float:
 @dataclass
 class Grounding:
     """Kept episodes (JSON-ready dicts, see `_episode`, plus `episode` / `orig_episode`
-    indices), excluded episodes with their reasons, and provenance."""
+    indices), excluded episodes with their reasons, and provenance.
+
+    style_pool: positions in `episodes` that `sampling.sample_style` may draw
+    from (None = all); set by `load_grounding` from a STYLE_POOL file, not saved
+    by `to_json`."""
     episodes: list[dict]
     excluded: list[dict]
     meta: dict = field(default_factory=dict)
+    style_pool: list[int] | None = None
 
     def to_json(self, path: Path) -> None:
         Path(path).write_text(json.dumps(
@@ -353,3 +358,27 @@ def grounding_path(task: Path, spec) -> Path | None:
     task = Path(task)
     task_dir = task if task.is_dir() else task.parent
     return spec.grounding if spec.grounding.is_absolute() else task_dir / spec.grounding
+
+
+# Optional whitelist next to the grounding file: {"provenance": {...}, "episodes":
+# [episode ids]}, the real styles that succeed in sim (some fail there, e.g.
+# flatter grasps the table clearance lifts above the cube). Precomputed by a
+# per-style solve sweep, see its provenance.
+STYLE_POOL = "style_pool.json"
+
+
+def load_grounding(task: Path, spec) -> Grounding | None:
+    """The spec's grounding (see `grounding_path`), or None if the spec has none.
+    A STYLE_POOL file in the same directory sets `style_pool`."""
+    path = grounding_path(task, spec)
+    if path is None:
+        return None
+    g = Grounding.from_json(path)
+    pool = path.parent / STYLE_POOL
+    if pool.exists():
+        ids = set(json.loads(pool.read_text())["episodes"])
+        g.style_pool = [i for i, e in enumerate(g.episodes) if e["episode"] in ids]
+        if len(g.style_pool) != len(ids):
+            raise ValueError(f"{pool}: episode ids not in {path.name}: "
+                             f"{sorted(ids - {e['episode'] for e in g.episodes})}")
+    return g

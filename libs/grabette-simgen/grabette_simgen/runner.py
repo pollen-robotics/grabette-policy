@@ -10,17 +10,37 @@ from .episode import EpisodeRecord
 from .predicates import evaluate_success
 from .randomize import sample_randomization
 from .registry import SKILLS
-from .sampling import SceneSample, sample_scene
+from .sampling import SceneSample, sample_scene, sample_style
 from .scene import build_scene
 from .skills import Plan, SceneState, SkillStyle, Waypoint, default_style
 from .spec import TaskSpec
 
 SETTLE_S = 0.5          # final settle, gripper open, before evaluating success
 LIFT_CHECK_H = 0.05     # a picked object that never rose this high -> "not_lifted"
-# Gripper vs table: deepest contact (sampled at every recorded frame) above this
-# fails the episode with reason "table_penetration".
+# Gripper vs table: the lowest vertex of ALL the gripper's mesh geoms (visual,
+# non-colliding ones included: they are what the camera shows) more than this
+# below the table top fails the episode with reason "table_penetration".
+# Sampled at every recorded frame (30 fps), so a dip between frames is missed.
 MAX_TABLE_PENETRATION = 0.001
 TABLETOP_GEOM = "simgen_tabletop"   # added by scene.build_scene
+
+
+def _gripper_mesh_verts(model: mujoco.MjModel, bodies) -> list[tuple[int, np.ndarray]]:
+    """(geom id, (n,3) vertices in the geom frame) of every mesh geom of `bodies`."""
+    bodies = set(bodies)
+    out = []
+    for g in range(model.ngeom):
+        if model.geom_bodyid[g] in bodies and model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            m = model.geom_dataid[g]
+            a = model.mesh_vertadr[m]
+            out.append((g, np.array(model.mesh_vert[a:a + model.mesh_vertnum[m]], dtype=float)))
+    return out
+
+
+def _lowest_z(data: mujoco.MjData, verts: list[tuple[int, np.ndarray]]) -> float:
+    """Lowest world z over the given geoms' vertices (needs current geom_xpos / geom_xmat)."""
+    return min(float(data.geom_xpos[g][2] + (V @ data.geom_xmat[g].reshape(3, 3)[2]).min())
+               for g, V in verts)
 
 
 def _jsonable(obj) -> dict:
@@ -35,9 +55,7 @@ def _jsonable(obj) -> dict:
 
 
 def _style(grounding, rng: np.random.Generator) -> SkillStyle:
-    if grounding is not None:
-        raise NotImplementedError("grounded skill styles (sample_style) come in Task 9")
-    return default_style()
+    return default_style() if grounding is None else sample_style(grounding, rng)
 
 
 def plan_episode(spec: TaskSpec, scene: SceneSample, style: SkillStyle) -> Plan:
@@ -62,7 +80,8 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
     Returns (record, success, info); info = {"predicates": {name: bool},
     "reason": None | "table_penetration" | "not_lifted:<obj>" | "failed:<pred>+<pred>",
     "max_lift": {picked object: highest rise above its spawn z (m)},
-    "max_table_penetration": deepest gripper-tabletop contact over the episode (m, >= 0),
+    "max_table_penetration": max(0, table top z - lowest gripper mesh vertex z) over
+        the recorded frames (30 fps), all mesh geoms incl. visual ones (m),
     "scene": JSON-able SceneSample, "randomization": JSON-able RandomizationSample}.
     """
     if "head" in spec.cameras:
@@ -80,18 +99,17 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None,
     picked = [p["object"] for call in spec.solver for n, p in call.items() if n == "pick"]
     max_lift = {o: -np.inf for o in picked}
     table = model.geom(TABLETOP_GEOM).id
-    gripper = set(idx.gripper_bodies)
+    verts = _gripper_mesh_verts(model, idx.gripper_bodies)   # cached once, moved per frame
     max_pen = 0.0
 
     def track(k, s):
         nonlocal max_pen
         for o in picked:
             max_lift[o] = max(max_lift[o], float(s.data.xpos[idx.body[o]][2] - idx.spawn_z[o]))
-        for c in s.data.contact[:s.data.ncon]:     # gripper geom vs tabletop: dist < 0 = penetration
-            g1, g2 = int(c.geom1), int(c.geom2)
-            other = g2 if g1 == table else g1 if g2 == table else None
-            if other is not None and int(s.model.geom_bodyid[other]) in gripper:
-                max_pen = max(max_pen, -float(c.dist))
+        if verts:
+            # table top z: the tabletop box is level in the world (L is level)
+            top = float(s.data.geom_xpos[table][2] + s.model.geom_size[table][2])
+            max_pen = max(max_pen, top - _lowest_z(s.data, verts))
 
     rec = emb.execute(sim, plan, track, render=render)
     rec.seed = seed

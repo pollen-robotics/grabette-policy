@@ -1,24 +1,54 @@
-"""Scene sampling.
+"""Scene and skill-style sampling, grounded in real demos (design doc 5.3).
 
-Task 9 replaces `sample_scene` with grounding-driven sampling. Until then it is
-an INTERIM sampler: `fixed` placements are jittered (so `solve` sees varied
-scenes), `uniform` ones are drawn from their ranges, and the start pose is a
-constant default.
+Scenes (`sample_scene`): each attempt bootstraps ONE real episode of the
+grounding. `from_grounding` placements take that episode's object / target
+pose plus a small Gaussian jitter; the start oak_l pose and `table_h0` are the
+same episode's, so object and start poses stay correlated as in the data.
+`fixed` placements are used as is, `uniform` ones drawn from their ranges.
+Without a grounding the start pose is a constant default.
+
+Styles (`sample_style`): ONE real episode gives the whole style (grasp
+orientation, finger angles, approach, pre-grasp distance, lift / transit
+heights, phase timing). The pieces are never mixed across episodes: the grasp
+only works in a narrow window and the distal angle is bimodal (34/163 red-cube
+demos grasp with the distal near 0), so independently drawn pieces would
+create grasps no human made.
 """
 import math
 from dataclasses import dataclass, field
+from typing import Callable
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
-from .skills import gripper_R
+from .skills import SkillStyle, _rz, default_style, gripper_R
 
-# Interim jitter around `fixed` placements.
-FIXED_JITTER_XY = 0.03                  # +/- metres
-FIXED_JITTER_YAW = math.radians(30.0)   # +/- radians
-# Default start: oak_l above the L origin (L's origin is the table point below
-# the start camera), looking along +x, pitched 45 deg down.
+# Default start (no grounding): oak_l above the L origin (L's origin is the
+# table point below the start camera), looking along +x, pitched 45 deg down.
 DEFAULT_TABLE_H0 = 0.25
 DEFAULT_START_TILT = math.radians(45.0)
+
+# Style jitter on top of the bootstrapped episode, kept far below the demo
+# spread (grasp tilt p10-p90 46-60 deg; distal modes ~0 and ~0.74 rad) so a
+# sampled style stays one human's grasp: a rotation of at most STYLE_JITTER_DEG
+# (uniform angle, random axis) on the grasp orientation and approach direction,
+# and at most +-STYLE_JITTER_Q (uniform) on each finger angle.
+STYLE_JITTER_DEG = 1.0
+STYLE_JITTER_Q = 0.02
+# Shortest lift after the grasp (m). The demo `lift_h` (rise before moving
+# 3 cm sideways) is <= 0 for some episodes (the hand drags diagonally); a
+# straight non-positive "lift" would push the held cube into the table.
+MIN_LIFT_H = 0.02
+
+
+class PlacementError(RuntimeError):
+    """No scene met the placement constraints within `max_attempts`.
+    `constraint` = the last constraint that failed ("min_distance" or "feasible")."""
+
+    def __init__(self, constraint: str, detail: str = ""):
+        self.constraint = constraint
+        super().__init__(f"scene sampling: constraint '{constraint}' still unmet after the last "
+                         f"attempt{f' ({detail})' if detail else ''}")
 
 
 @dataclass
@@ -42,24 +72,102 @@ def default_start_T_L(table_h0: float = DEFAULT_TABLE_H0) -> np.ndarray:
     return T
 
 
-def sample_scene(spec, grounding, rng: np.random.Generator) -> SceneSample:
-    """INTERIM (until Task 9): jittered fixed / uniform placements, default start pose."""
-    if grounding is not None:
-        raise NotImplementedError("grounded scene sampling comes in Task 9")
-    poses = {}
-    for name in spec.objects:
-        p = spec.placement[name]
-        if p.fixed is not None:
-            f = p.fixed
-            poses[name] = (f.x + float(rng.uniform(-FIXED_JITTER_XY, FIXED_JITTER_XY)),
-                           f.y + float(rng.uniform(-FIXED_JITTER_XY, FIXED_JITTER_XY)),
-                           math.radians(f.yaw_deg)
-                           + float(rng.uniform(-FIXED_JITTER_YAW, FIXED_JITTER_YAW)))
-        elif p.uniform is not None:
-            u = p.uniform
-            poses[name] = (float(rng.uniform(*u.x)), float(rng.uniform(*u.y)),
-                           math.radians(float(rng.uniform(*u.yaw_deg))))
+# grounding placement source -> episode key
+_POSE_KEY = {"object_pose": "object_pose_L", "target_pose": "target_pose_L"}
+
+
+def _violated(spec, poses) -> tuple[str, str] | None:
+    """(constraint name, detail) of the first unmet placement constraint, else None."""
+    for name, p in spec.placement.items():
+        for other, dmin in p.min_distance.items():
+            d = math.dist(poses[name][:2], poses[other][:2])
+            if d < dmin:
+                return "min_distance", f"{name}-{other} {d:.3f} < {dmin} m"
+    return None
+
+
+def sample_scene(spec, grounding, rng: np.random.Generator,
+                 feasible: Callable[[SceneSample], bool] = lambda s: True,
+                 max_attempts: int = 200) -> SceneSample:
+    """Draw a scene meeting the spec's placement constraints and `feasible`.
+
+    Each attempt bootstraps one real episode (if a grounding is given): its
+    start pose and table_h0, and for `from_grounding` placements its pose plus
+    Gaussian jitter of std (inflate - 1) x the per-axis (x, y, yaw) std of that
+    pose over all episodes. Raises PlacementError after `max_attempts`.
+    """
+    if grounding is None and any(p.from_grounding for p in spec.placement.values()):
+        raise ValueError("from_grounding placements need a grounding (spec `grounding:` file)")
+    E = grounding.episodes if grounding is not None else None
+    std = {k: np.std([e[k] for e in E], axis=0) for k in _POSE_KEY.values()} if E else {}
+    failed = None
+    for _ in range(max_attempts):
+        ep = E[int(rng.integers(len(E)))] if E else None
+        poses = {}
+        for name in spec.objects:
+            p = spec.placement[name]
+            if p.from_grounding is not None:
+                key = _POSE_KEY[p.from_grounding]
+                pose = np.asarray(ep[key], dtype=float) + rng.normal(0.0, (p.inflate - 1.0) * std[key])
+                poses[name] = tuple(float(v) for v in pose)
+            elif p.fixed is not None:
+                f = p.fixed
+                poses[name] = (f.x, f.y, math.radians(f.yaw_deg))
+            else:
+                u = p.uniform
+                poses[name] = (float(rng.uniform(*u.x)), float(rng.uniform(*u.y)),
+                               math.radians(float(rng.uniform(*u.yaw_deg))))
+        if ep is not None:
+            scene = SceneSample(poses=poses, start_T_L=np.array(ep["start_T_L"], dtype=float),
+                                table_h0=float(ep["table_h0"]))
         else:
-            raise NotImplementedError(
-                f"placement of '{name}': from_grounding needs grounded sampling (Task 9)")
-    return SceneSample(poses=poses, start_T_L=default_start_T_L(), table_h0=DEFAULT_TABLE_H0)
+            scene = SceneSample(poses=poses, start_T_L=default_start_T_L(),
+                                table_h0=DEFAULT_TABLE_H0)
+        failed = _violated(spec, poses)
+        if failed is None and not feasible(scene):
+            failed = ("feasible", "")
+        if failed is None:
+            return scene
+    raise PlacementError(*failed)
+
+
+def _small_rotation(rng: np.random.Generator, max_deg: float) -> np.ndarray:
+    """Rotation of a uniform angle in [0, max_deg] about a random axis."""
+    axis = rng.normal(size=3)
+    axis /= np.linalg.norm(axis)
+    return Rotation.from_rotvec(axis * math.radians(rng.uniform(0.0, max_deg))).as_matrix()
+
+
+def sample_style(grounding, rng: np.random.Generator) -> SkillStyle:
+    """The style of ONE bootstrapped real episode (+ tiny jitter, see STYLE_JITTER_*).
+
+    Draws from `grounding.style_pool` (episode indices whose style succeeds in
+    sim, see grounding.load_grounding) when set, else from all episodes.
+    Orientation and approach are re-expressed in the episode's object yaw frame
+    (as skills.default_style). Phase timing: the move-time budgets of the pick
+    approach, the carry and the retreat are the episode's grasp / carry /
+    retreat durations minus the sim's fixed pauses (settle, grip), see
+    SkillStyle.
+    """
+    pool = grounding.style_pool
+    idx = pool if pool is not None else range(len(grounding.episodes))
+    e = grounding.episodes[idx[int(rng.integers(len(idx)))]]
+    Ry = _rz(-float(e["object_pose_L"][2]))                     # L -> object yaw frame
+    J = _small_rotation(rng, STYLE_JITTER_DEG)                   # applied in the object frame
+    q = np.asarray(e["grasp_q_real"], dtype=float) + rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2)
+    s = default_style()                                          # place_release_h, speed, pauses
+    return SkillStyle(
+        grasp_R_obj=J @ Ry @ np.asarray(e["grasp_R_L"], dtype=float),
+        grasp_q_real=q,
+        approach_dir_L=J @ Ry @ np.asarray(e["approach_dir_L"], dtype=float),
+        pregrasp_dist=float(e["pregrasp_dist"]),
+        lift_h=max(float(e["lift_h"]), MIN_LIFT_H),
+        transit_h=float(e["transit_h"]),
+        place_release_h=s.place_release_h,
+        speed=s.speed,
+        settle_s=s.settle_s,
+        grip_s=s.grip_s,
+        approach_s=float(e["t_grasp_s"]) - s.settle_s,
+        carry_s=float(e["t_carry_s"]) - s.grip_s - s.settle_s,
+        retreat_s=float(e["t_retreat_s"]) - s.grip_s,
+    )

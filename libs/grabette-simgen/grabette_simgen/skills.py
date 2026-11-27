@@ -14,10 +14,10 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
   closest to 0 (L forward, the start heading); oak_l = Rz(psi) @ grasp_R_obj.
 * Position: the fingertip midpoint (`frames.fingertip_point_in_oak` at the
   close target `grasp_q_real`) goes on the object centre + `grasp_offset_obj`
-  (object yaw frame psi). If that would put a finger pad (open or at the close
-  target) less than TABLE_CLEARANCE above the table, the pose is raised along
-  L's z just enough: the real pads are compliant, the sim ones must not
-  penetrate the table.
+  (object yaw frame psi). If that would put any gripper mesh vertex, visual
+  meshes included (open or at the close target), less than TABLE_CLEARANCE
+  above the table, the pose is raised along L's z just enough: the real pads
+  are compliant, the sim gripper must not visibly go through the table.
 * Approach: straight along `approach_dir_L` (also in the object yaw frame)
   from `pregrasp_dist` back.
 """
@@ -28,8 +28,13 @@ from typing import Literal
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
-from .frames import collision_points_in_oak, fingertip_point_in_oak
+from .frames import fingertip_point_in_oak, mesh_points_in_oak
 from .registry import register_skill
+
+# Gripper points kept TABLE_CLEARANCE above the table at the grasp: every mesh
+# vertex, visual ones included (the runner's table-penetration check sees them
+# all). Module-level so tests can swap it.
+table_points_in_oak = mesh_points_in_oak
 
 Grip = Literal["open", "close", "hold"]
 
@@ -112,9 +117,10 @@ PREGRASP_DIST = 0.11358794027454595
 # is let go above the 30 mm rim, as the demos do. A lower release (Task 6: 20 mm)
 # makes the opening finger hit the tray wall.
 PLACE_RELEASE_H = 0.0602 - 0.0125 - 0.002
-# Minimum height of the finger pads above the table at the grasp (m). The
-# runner fails an episode whose gripper penetrates the table by more than 1 mm;
-# this keeps the planned pads clear of it with margin for the compliant weld.
+# Minimum height of the whole gripper (every mesh vertex) above the table at the
+# grasp (m). The runner fails an episode whose gripper geometry goes more than
+# 1 mm below the table top; this keeps the plan clear of it with margin for the
+# compliant weld.
 TABLE_CLEARANCE = 0.002
 
 
@@ -138,6 +144,12 @@ class SkillStyle:
     grip_s: time given to the gripper to close or open. Not in the brief's list:
         added because a torque-capped close is slower than the command ramp
         (1.0 s keeps margin for ramps 0.2-0.8 s; see embodiments/floating.py).
+    approach_s, carry_s, retreat_s: phase timing (demo durations, see
+        sampling.sample_style), the minimum total duration of the moves of the
+        pick approach (start -> pre-grasp -> grasp), of the carry (lift ->
+        transit -> release pose) and of the retreat. The phase's moves are
+        slowed down uniformly to fill it, never sped up past `speed` /
+        ROT_SPEED. None = moves at `speed` only.
     """
     grasp_R_obj: np.ndarray = field(default_factory=lambda: np.array(GRASP_R_OBJ))
     grasp_q_real: np.ndarray = field(default_factory=lambda: np.array(GRASP_Q_REAL))
@@ -150,6 +162,9 @@ class SkillStyle:
     speed: float = 0.25
     settle_s: float = 0.4
     grip_s: float = 1.0
+    approach_s: float | None = None
+    carry_s: float | None = None
+    retreat_s: float | None = None
 
 
 def default_style() -> SkillStyle:
@@ -221,7 +236,7 @@ def gripper_R(heading: float, tilt: float) -> np.ndarray:
 
 def _grasp(state: SceneState, obj: str, style: SkillStyle):
     """(T_L of oak_l at the grasp, object centre in L, unit approach direction in L)."""
-    from .writer import sim_grip_to_real         # lazy: writer -> spec -> skills
+    from .writer import real_grip_to_sim         # lazy: writer -> spec -> skills
     x, y, yaw = state.poses[obj]
     ospec = state.objects[obj]
     period = _yaw_symmetry(ospec)
@@ -230,14 +245,15 @@ def _grasp(state: SceneState, obj: str, style: SkillStyle):
     Rpsi = _rz(psi)
     R = Rpsi @ Rotation.from_matrix(np.asarray(style.grasp_R_obj, dtype=float)).as_matrix()
     a = Rpsi @ np.asarray(style.approach_dir_L, dtype=float)
-    q_sim = sim_grip_to_real(np.asarray(style.grasp_q_real, dtype=float)[None])[0]
+    q_sim = real_grip_to_sim(np.asarray(style.grasp_q_real, dtype=float)[None])[0]
     centre = np.array([x, y, _half_height(ospec)])
     tip = centre + Rpsi @ np.asarray(style.grasp_offset_obj, dtype=float)
     T = np.eye(4)
     T[:3, :3] = R
     T[:3, 3] = tip - R @ fingertip_point_in_oak(*q_sim)[:3, 3]
-    # raise if a pad (open, or at the close target) would come within TABLE_CLEARANCE of the table
-    low = min(float((T[:3, 3] + collision_points_in_oak(*q) @ R.T)[:, 2].min())
+    # raise if any gripper geometry, visual meshes included (open, or at the close
+    # target) would come within TABLE_CLEARANCE of the table
+    low = min(float((T[:3, 3] + table_points_in_oak(*q) @ R.T)[:, 2].min())
               for q in ((0.0, 0.0), q_sim))
     T[2, 3] += max(0.0, TABLE_CLEARANCE - low)
     return T, centre, a / np.linalg.norm(a)
@@ -270,6 +286,17 @@ class _Chain:
         self.t += dt
         self.wps.append(Waypoint(self.t, self.T.copy(), grip))
 
+    def stretch(self, i0: int, t0: float, budget: float | None) -> None:
+        """Slow the segments of wps[i0:] (starting at time t0) down uniformly so they
+        last at least `budget` seconds; never faster than planned. None = no-op."""
+        total = self.t - t0
+        if budget is None or budget <= total:
+            return
+        k = budget / total
+        for w in self.wps[i0:]:
+            w.t = t0 + k * (w.t - t0)
+        self.t = self.wps[-1].t
+
 
 # --- skills ------------------------------------------------------------------
 
@@ -281,6 +308,7 @@ def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoi
     ch = _Chain(scene_state.T_L, scene_state.t, style)
     ch.move(_moved(T_grasp, -style.pregrasp_dist * a), "open")
     ch.move(T_grasp, "open")
+    ch.stretch(0, scene_state.t, style.approach_s)
     ch.wait(style.settle_s, "close")             # closing starts here
     ch.wps[-1].close_q_real = np.array(style.grasp_q_real, dtype=float)
     ch.wait(style.grip_s, "hold")
@@ -309,8 +337,11 @@ def place(scene_state: SceneState, object: str, target: str, style: SkillStyle) 
     ch.move(gripper_for([tx, ty, style.transit_h]))
     T_release = gripper_for([tx, ty, z_release])
     ch.move(T_release)
+    ch.stretch(0, scene_state.t, style.carry_s)
     ch.wait(style.settle_s, "open")              # release
     ch.wait(style.grip_s, "hold")
+    i0, t0 = len(ch.wps), ch.t
     ch.move(_moved(T_release, -style.pregrasp_dist * a))
     ch.move(_moved(ch.T, [0.0, 0.0, style.lift_h]))
+    ch.stretch(i0, t0, style.retreat_s)
     return ch.wps
