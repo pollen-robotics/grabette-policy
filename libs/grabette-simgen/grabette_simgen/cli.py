@@ -160,15 +160,22 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
               help="Output grounding.json.")
 @click.option("--cache-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
               help="Where *planes*.json caches are read / written [default: CLEAN_ROOT's parent].")
-def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_dir: Path | None):
+@click.option("--task", type=click.Path(exists=True, path_type=Path), default=None,
+              help="Task (dir or task.yaml): its grounded object gets grasp_T_obj, and its "
+                   "pose is localized in the wrist images if the object has a `detect:` block.")
+@click.option("--workers", default=1, show_default=True, help="Processes for the image localization.")
+def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_dir: Path | None,
+           task: Path | None, workers: int):
     """Extract grounding.json from a clean-stage dataset; print a summary.
 
     Exits 1 if fewer than 80% of the episodes are kept.
     """
     from .grounding import MIN_KEPT, extract_grounding
+    from .spec import load_task
 
     gr = extract_grounding(clean_root, raw_repo, cache_dir or clean_root.parent,
-                           orig_root=orig_root)
+                           orig_root=orig_root, spec=None if task is None else load_task(task),
+                           workers=workers)
     gr.to_json(out)
     click.echo(gr.summary())
     click.echo(f"-> {out}")

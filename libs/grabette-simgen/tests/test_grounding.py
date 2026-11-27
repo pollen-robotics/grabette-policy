@@ -139,6 +139,65 @@ def test_grounding_roundtrip_and_synthetic(tmp_path, monkeypatch):
     assert "kept 2/3" in gr.summary()
 
 
+def _red_cube_spec(detect: bool):
+    from grabette_simgen.spec import load_task
+    spec = load_task(Path(__file__).resolve().parents[1] / "grabette_simgen" / "tasks"
+                     / "red_cube_green_tray")
+    # detect is off in the shipped task.yaml (pending Task 10a); toggle it here
+    from grabette_simgen.spec import DetectSpec
+    spec.objects["cube"] = spec.objects["cube"].model_copy(
+        update={"detect": DetectSpec(method="color") if detect else None})
+    return spec
+
+
+def _synthetic(tmp_path, monkeypatch, spec, detections=None):
+    import grabette_simgen.grounding as g
+    eps = _fake_dataset(2)
+    monkeypatch.setattr(g, "_read_clean", lambda root: (eps, [np.zeros((len(a), 1)) for a in eps], FPS))
+    if detections is not None:
+        monkeypatch.setattr(g, "vision_detections", lambda *a, **k: detections)
+    c = np.cos(np.pi / 4)
+    planes = {i: (np.array([0.0, -c, -c]), 0.2) for i in range(2)}
+    return extract_grounding(tmp_path, None, tmp_path, planes=planes, spec=spec)
+
+
+def _check_grasp_T_obj(e, size_z):
+    """grasp_T_obj = oak_l at the grasp in the object frame (box centre, object yaw)."""
+    x, y, yaw = e["object_pose_L"]
+    T_L_obj = np.eye(4)
+    T_L_obj[:2, :2] = [[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]]
+    T_L_obj[:3, 3] = [x, y, size_z / 2]
+    T_L_g = T_L_obj @ np.asarray(e["grasp_T_obj"])
+    np.testing.assert_allclose(T_L_g[:3, :3], e["grasp_R_L"], atol=1e-9)
+
+
+def test_grounding_without_detect_uses_fingertip(tmp_path, monkeypatch):
+    gr = _synthetic(tmp_path, monkeypatch, _red_cube_spec(detect=False))
+    for e in gr.episodes:
+        assert e["object_pose_source"] == "fingertip"
+        assert e["object_pose_L"] == e["object_pose_fingertip_L"]
+        assert e["object_spread_xy"] is None
+        _check_grasp_T_obj(e, 0.025)
+
+
+def test_grounding_vision_pose_and_fallback(tmp_path, monkeypatch):
+    """Episode 0: 4 consistent detections -> vision (median, spread); episode 1: only
+    2 detections (< 3) -> fingertip fallback."""
+    det = {0: [(0.20, 0.01, 0.10), (0.21, 0.01, 0.12), (0.20, 0.02, -1.45), (0.20, 0.01, 0.11)],
+           1: [(0.3, 0.0, 0.0), (0.3, 0.0, 0.0)]}
+    gr = _synthetic(tmp_path, monkeypatch, _red_cube_spec(detect=True), det)
+    e0, e1 = gr.episodes
+    assert e0["object_pose_source"] == "vision" and e1["object_pose_source"] == "fingertip"
+    x, y, yaw = e0["object_pose_L"]
+    assert (x, y) == pytest.approx((0.20, 0.01))
+    # yaw: circular median mod 90 deg (-1.45 rad == 0.1208 rad mod pi/2)
+    assert yaw == pytest.approx(0.11, abs=0.01)
+    assert e0["object_detect_n"] == 4 and 0 < e0["object_spread_xy"] < 0.01
+    for e in gr.episodes:
+        _check_grasp_T_obj(e, 0.025)
+    assert "vision 1/2" in gr.summary()
+
+
 @pytest.mark.parametrize("n_kept, code", [(4, 0), (3, 1)])
 def test_cli_ground_exit_code(tmp_path, monkeypatch, n_kept, code):
     from click.testing import CliRunner

@@ -18,11 +18,18 @@ class _Model(BaseModel):
 
 # --- objects ---------------------------------------------------------------
 
+class DetectSpec(_Model):
+    """How grounding measures the object in the real wrist images (localize.py).
+    color: HSV threshold around the object's `rgba` (boxes only for now)."""
+    method: Literal["color"]
+
+
 class _ObjectBase(_Model):
     mass: float = 0.05
     rgba: list[float] = [0.5, 0.5, 0.5, 1.0]
     friction: list[float] = [0.8, 0.01, 0.001]
     fixed: bool = False
+    detect: DetectSpec | None = None
 
 
 class BoxSpec(_ObjectBase):
@@ -184,8 +191,11 @@ class TaskSpec(_Model):
 
     def spec_hash(self) -> str:
         """sha256 of the canonical JSON dump, first 12 hex chars."""
-        canon = json.dumps(self.model_dump(mode="json"), sort_keys=True,
-                           separators=(",", ":"))
+        d = self.model_dump(mode="json")
+        for o in d["objects"].values():       # an unset `detect` (added later) leaves hashes as they were
+            if o.get("detect") is None:
+                o.pop("detect", None)
+        canon = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canon.encode()).hexdigest()[:12]
 
 

@@ -8,6 +8,13 @@ normal, origin = table point below the frame-0 oak_l, table top at z = 0):
   grasp-frame finger angles, rigidly attached to oak_l. Object pose = that point
   at the grasp, target pose = the same (hand-fixed) point at the release;
   yaw = heading of the oak_l optical axis projected on the table;
+* with a task spec whose grounded object (placement `from_grounding:
+  object_pose`) has a `detect:` block, the object pose is measured in the wrist
+  images of [grasp - VISION_FROM_S, grasp - VISION_TO_S] instead (localize.py;
+  yaw mod 90 deg), falling back to the fingertip estimate when fewer than
+  localize.MIN_DETECTIONS frames give a detection. `object_pose_source`, the
+  fingertip estimate, the detection spread and `grasp_T_obj` (oak_l at the
+  grasp in the object frame: box centre, object yaw) are recorded;
 * grasp-style and motion-style samples (see `_episode`).
 
 Clean-data poses: `action` rows are `T_anchor . T0^-1 . T_t` with action[0] ==
@@ -29,6 +36,7 @@ from pathlib import Path
 import numpy as np
 import openarm_gripette_simu
 from openarm_gripette_simu.retarget import relative_poses
+from scipy.spatial.transform import Rotation
 
 from .frames import fingertip_point_in_oak, level_frame_from
 
@@ -43,6 +51,8 @@ PREGRASP_S = 0.5         # pre-grasp distance: grasp point at grasp - this, to t
 LIFT_XY = 0.03           # lift height: z gain when the grasp point first moves this far sideways
 CROSSCHECK_TOL = 0.005   # fingertip midpoint: grabette_grasp.xml vs openarm_gripette_model
 MIN_KEPT = 0.8           # `simgen ground` fails below this kept fraction
+VISION_FROM_S = 2.0      # object localization window: [grasp - 2.0 s, grasp - 0.3 s]
+VISION_TO_S = 0.3        # (fingers still open, object not yet moved by them)
 
 
 @dataclass(frozen=True)
@@ -214,6 +224,65 @@ def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int) -> dict:
     })
 
 
+def grounded_object(spec):
+    """(name, ObjectSpec) of the spec object placed at the grounded `object_pose`,
+    or (None, None). More than one is not supported (one object pose per episode)."""
+    if spec is None:
+        return None, None
+    names = [n for n, p in spec.placement.items() if p.from_grounding == "object_pose"]
+    if len(names) > 1:
+        raise ValueError(f"grounding: several objects placed at the grounded object_pose: {names}")
+    if not names:
+        return None, None
+    ospec = spec.objects[names[0]]
+    if ospec.detect is not None and ospec.shape != "box":
+        raise NotImplementedError(f"detect: only boxes are localized, '{names[0]}' is a {ospec.shape}")
+    return names[0], ospec
+
+
+def vision_window(g: int, fps: int) -> tuple[int, int]:
+    """(k_lo, k_hi) frames of the object localization window before grasp frame g."""
+    return max(0, g - round(VISION_FROM_S * fps)), g - round(VISION_TO_S * fps)
+
+
+def _detect_job(args) -> tuple[int, list]:
+    """(clean root, episode, k_lo, k_hi, {k: T_L_oak}, rgba, size) -> (episode, detections)."""
+    from types import SimpleNamespace
+
+    from .localize import decode_frames, detect_frames
+    root, ep, k_lo, k_hi, T, rgba, size = args
+    frames = decode_frames(Path(root), ep, k_lo, k_hi)
+    return ep, detect_frames(frames, T, SimpleNamespace(rgba=rgba, size=size), k_lo, k_hi)
+
+
+def vision_detections(clean_root: Path, jobs, rgba, size, workers: int = 1) -> dict[int, list]:
+    """{episode: per-frame (x, y, yaw) detections}; jobs = [(episode, k_lo, k_hi,
+    {k: T_L_oak})]. Decodes only each window; `workers` > 1 = process pool."""
+    args = [(str(clean_root), ep, lo, hi, T, list(rgba), list(size)) for ep, lo, hi, T in jobs]
+    if workers <= 1:
+        return dict(map(_detect_job, args))
+    from multiprocessing import get_context
+    with get_context("spawn").Pool(workers) as pool:
+        return dict(pool.map(_detect_job, args, chunksize=1))
+
+
+def _set_object_pose(e: dict, T_grasp: np.ndarray, det: dict | None, half_h: float) -> None:
+    """Vision (det, see localize.combine) or fingertip object pose, its provenance,
+    and grasp_T_obj (oak_l at the grasp in the object frame: centre, yaw)."""
+    e["object_pose_fingertip_L"] = list(e["object_pose_L"])
+    if det is not None:
+        e["object_pose_L"] = [det["x"], det["y"], det["yaw"]]
+    e["object_pose_source"] = "fingertip" if det is None else "vision"
+    e["object_detect_n"] = None if det is None else det["n"]
+    e["object_spread_xy"] = None if det is None else det["spread_xy"]
+    e["object_spread_yaw_deg"] = None if det is None else det["spread_yaw_deg"]
+    x, y, yaw = e["object_pose_L"]
+    T_L_obj = np.eye(4)
+    T_L_obj[:3, :3] = Rotation.from_euler("z", yaw).as_matrix()
+    T_L_obj[:3, 3] = [x, y, half_h]
+    e["grasp_T_obj"] = _jsonable(np.linalg.inv(T_L_obj) @ T_grasp)
+
+
 def fingertip_crosscheck(q_real_pairs) -> float:
     """Max distance (m) between the fingertip midpoint in oak_l from grabette_grasp.xml
     (`fingertip_point_in_oak`) and from the Gripette of openarm_gripette_model, at the
@@ -277,6 +346,17 @@ class Grounding:
         if not self.episodes:
             return "\n".join(lines)
         E = self.episodes
+        vis = [e for e in E if e.get("object_pose_source") == "vision"]
+        if any("object_pose_source" in e for e in E):
+            lines.append(f"object pose: vision {len(vis)}/{len(E)}, fingertip fallback {len(E) - len(vis)}")
+        if vis:
+            sp = np.percentile([e["object_spread_xy"] * 1e3 for e in vis], [50, 90])
+            sy = np.percentile([e["object_spread_yaw_deg"] for e in vis], [50, 90])
+            off = np.percentile([math.dist(e["object_pose_L"][:2], e["object_pose_fingertip_L"][:2]) * 1e3
+                                 for e in vis], [50, 90])
+            lines.append(f"  vision spread xy (mm): p50 {sp[0]:.1f}  p90 {sp[1]:.1f};  "
+                         f"yaw (deg): p50 {sy[0]:.1f}  p90 {sy[1]:.1f}")
+            lines.append(f"  |vision - fingertip| xy (mm): p50 {off[0]:.1f}  p90 {off[1]:.1f}")
         col = {
             "table_h0 (m)": [e["table_h0"] for e in E],
             "start tilt (deg)": [math.degrees(math.acos(-e["start_T_L"][2][2])) for e in E],
@@ -313,13 +393,17 @@ class Grounding:
 
 def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
                       planes: dict | None = None, orig_root: Path | None = None,
-                      thr_frac: float = THR_FRAC, debounce_s: float = DEBOUNCE_S) -> Grounding:
+                      thr_frac: float = THR_FRAC, debounce_s: float = DEBOUNCE_S,
+                      spec=None, workers: int = 1) -> Grounding:
     """Grounding of a clean-stage dataset.
 
     planes: {clean episode index: (n, h0)} in the frame-0 oak_l frame; required when
         `raw_repo` is None. Otherwise they come from `frame0_planes` (cached files in
         `cache_dir`, else the hub depth), which needs `orig_root` (the pre-cleaning
         dataset, original episode order == raw repo dirs) for the clean -> raw mapping.
+    spec: optional task spec. Its grounded object (see `grounded_object`) gets
+        `grasp_T_obj` and the object-pose provenance fields; with a `detect:` block
+        its pose is localized in the wrist images (`workers` processes).
     """
     if planes is None and raw_repo is None:
         raise ValueError("extract_grounding: give `planes` when raw_repo is None")
@@ -341,6 +425,23 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         n, h0 = planes[i]
         episodes.append({**ids, **_episode(a, ev, n, h0, fps)})
 
+    obj_name, ospec = grounded_object(spec)
+    if ospec is not None:
+        from .skills import _half_height
+        T_eps = {e["episode"]: oak_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"]))
+                 for e in episodes}
+        dets = {}
+        if ospec.detect is not None:
+            jobs = []
+            for e in episodes:
+                lo, hi = vision_window(e["grasp_frame"], fps)
+                jobs.append((e["episode"], lo, hi, {k: T_eps[e["episode"]][k] for k in range(lo, hi + 1)}))
+            dets = vision_detections(clean_root, jobs, ospec.rgba, ospec.size, workers)
+        from .localize import combine
+        for e in episodes:
+            _set_object_pose(e, T_eps[e["episode"]][e["grasp_frame"]],
+                             combine(dets.get(e["episode"], [])), _half_height(ospec))
+
     qs = [(0.0, 0.0)] + ([tuple(np.median([e["grasp_q_real"] for e in episodes], axis=0))]
                          if episodes else [])
     xc = fingertip_crosscheck(qs)
@@ -355,6 +456,10 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         "grasp_point": "fingertip midpoint (thumb_tip, finger_tip) at the grasp-frame angles",
         "frame": "L: z = table normal, origin = table point below the frame-0 oak_l",
         "fingertip_crosscheck_m": xc,
+        "object": obj_name,
+        "object_pose": (None if ospec is None else
+                        f"{'vision (localize.py), fingertip fallback' if ospec.detect else 'fingertip'}; "
+                        f"window [grasp - {VISION_FROM_S} s, grasp - {VISION_TO_S} s]"),
     })
     return Grounding(episodes=episodes, excluded=excluded, meta=meta)
 
