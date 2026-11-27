@@ -79,15 +79,27 @@ def test_frame0_action_matches_real(generated):
     df = _data(generated)
     a = np.stack(df["action"].to_numpy())
     assert a.shape[1] == 8
-    # action[0] is pose[1] of the same (deterministic) seed-0 episode
+    # clean stage: action[0] is exactly the anchor pose at frame 0
+    np.testing.assert_allclose(a[0, :6], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-6)
+    # action[t] is the pose AT t (no shift) of the same deterministic seed-0 episode
     from grabette_simgen.frames import T_to_pose, reanchor
     rec, ok, _ = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0, render=False)
     assert ok
-    pos, rv = T_to_pose(reanchor(rec.T_world_oak)[1])
-    np.testing.assert_allclose(a[0, :6], np.r_[pos, rv], atol=1e-4)
-    # last frame repeats the last pose
-    pos, rv = T_to_pose(reanchor(rec.T_world_oak)[-1])
-    np.testing.assert_allclose(a[-1, :6], np.r_[pos, rv], atol=1e-4)
+    poses = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_oak)])
+    np.testing.assert_allclose(a[:, :6], poses, atol=1e-5)
+
+
+@pytest.mark.skipif(not REAL_INFO.exists(), reason="real clean dataset absent")
+def test_real_clean_action_is_pose_at_t():
+    """Pins the convention to real data: action[0] = anchor, action grip == observation.state."""
+    import pandas as pd
+    root = REAL_INFO.parent.parent
+    df = pd.concat(pd.read_parquet(f, columns=["episode_index", "action", "observation.state"])
+                   for f in sorted((root / "data").rglob("*.parquet")))
+    ep = df[df["episode_index"] == 0]
+    a, s = np.stack(ep["action"].to_numpy()), np.stack(ep["observation.state"].to_numpy())
+    np.testing.assert_allclose(a[0, :6], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-3)
+    np.testing.assert_array_equal(a[:, 6:], s)
 
 
 def test_pose_zero_at_frame0():
@@ -103,10 +115,9 @@ def test_grip_sign_matches_real(generated):
     s = np.stack(df["observation.state"].to_numpy())
     assert s[:, 0].max() > 0.3
     assert s[:, 0].min() >= -0.01
-    # action's gripper is the next frame's state, last frame repeats
+    # action's gripper equals the state at the same t (clean stage, no shift)
     a = np.stack(df["action"].to_numpy())
-    np.testing.assert_allclose(a[:-1, 6:], s[1:], atol=1e-6)
-    np.testing.assert_allclose(a[-1, 6:], s[-1], atol=1e-6)
+    np.testing.assert_array_equal(a[:, 6:], s)
     assert (np.stack(df["is_lost"].to_numpy()) == 0).all()
 
 

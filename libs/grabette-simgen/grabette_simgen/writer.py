@@ -76,8 +76,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         pos_rv = np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(rec.T_world_oak)])
         grip = sim_grip_to_real(rec.grip_q)
         state = np.concatenate([pos_rv, grip], axis=1).astype(np.float32)   # pose + grip per frame
-        action = np.empty_like(state)                  # action[t] = state[t+1], last repeats
-        action[:-1], action[-1] = state[1:], state[-1]
+        action = state            # clean stage: action[t] = [pose[t], grip[t]] (no shift)
         for t in range(n):
             frame = {
                 "task": task,
