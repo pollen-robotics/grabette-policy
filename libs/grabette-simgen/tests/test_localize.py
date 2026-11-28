@@ -142,8 +142,9 @@ def test_localize_rejects_wrong_size():
 # offset, the median vision spread is 7.7 mm (> 5; 10a-fix's per-device t-only data fit:
 # 3.7 mm) and |vision - fingertip| p50 20.8 mm. The hand-eye was measured on another
 # device (grabette-6867809a); see the task-10a-fix2 report (residual check). Not loosened.
-@pytest.mark.xfail(strict=True, reason="vision spread p50 7.7 mm > 5 mm with the hand-eye rig "
-                                       "correction (task-10a-fix2 report)")
+# Task 10a-mount (per-unit cam0 mounts): spread p50 5.4 mm, |vision - fingertip| p50 10.1 mm.
+@pytest.mark.xfail(strict=True, reason="vision spread p50 5.4 mm > 5 mm (hand-eye rig correction "
+                                       "+ cam0 mounts; task-10a-mount report)")
 def test_real_vision_grounding():
     """Real red-cube demos: >= 80% vision poses, median spread <= 5 mm; the
     vision - fingertip xy offset is reported (sanity bound only)."""

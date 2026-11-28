@@ -108,8 +108,8 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
     mounts: the measured cam0 mount rotvecs (deg) of the rig's units
     (`Rig.cam0_mount_rotvec_deg.values()`). The episode's wrist-camera mount is one
     of them drawn uniformly (nominal if none), plus a uniform per-axis jitter of
-    +-cfg.camera_rot_jitter_deg. Drawn last, so the other quantities do not depend
-    on it."""
+    +-cfg.camera_rot_jitter_deg, drawn from a spawned child stream: the parent
+    `rng` is left exactly as without camera noise."""
     lo, hi = cfg.lighting.intensity
     intensity = float(rng.uniform(lo, hi))
     light_dir = _sample_unit_vector_in_cone(
@@ -162,10 +162,17 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
             log.debug("distractor dropped after %d tries: %s", MAX_TRIES, d)
 
     # --- wrist-camera mount: a measured unit + rotation jitter ---------------
+    # Drawn from a child stream (Generator.spawn: derived from the parent's seed sequence,
+    # deterministic, and it does NOT advance the parent), so every later draw of the
+    # episode rng (e.g. the runner's style) is the same as without camera noise.
     mounts = [np.asarray(m, dtype=float) for m in mounts]
-    rot = mounts[int(rng.integers(len(mounts)))].copy() if mounts else np.zeros(3)
-    if cfg.camera_rot_jitter_deg > 0:
-        rot += rng.uniform(-cfg.camera_rot_jitter_deg, cfg.camera_rot_jitter_deg, 3)
+    rot = np.zeros(3)
+    if mounts or cfg.camera_rot_jitter_deg > 0:
+        crng = rng.spawn(1)[0]
+        if mounts:
+            rot = mounts[int(crng.integers(len(mounts)))].copy()
+        if cfg.camera_rot_jitter_deg > 0:
+            rot += crng.uniform(-cfg.camera_rot_jitter_deg, cfg.camera_rot_jitter_deg, 3)
 
     return RandomizationSample(
         light_intensity=intensity, light_dir=light_dir, table_texture=table_tex,
@@ -244,5 +251,7 @@ def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
         log.debug("camera '%s' not in model: camera jitter skipped", CAMERA_NAME)
     else:
         model.cam_pos[cam] += rand.camera_jitter
+        # generated scenes only: a replay scene's real mount (SceneSample.cam0_mount_deg,
+        # applied by scene.build_scene) never comes with a randomization
         if np.any(rand.camera_rot_deg):
             apply_cam0_mount(model, rand.camera_rot_deg, CAMERA_NAME)

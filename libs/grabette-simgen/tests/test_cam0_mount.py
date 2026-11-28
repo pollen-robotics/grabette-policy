@@ -159,6 +159,41 @@ def test_randomization_camera_rotation():
     assert any(np.array_equal(draw(3, cfg=off), b) for b in mounts)  # no jitter: a unit mount
 
 
+def test_camera_rotation_leaves_parent_stream_unchanged():
+    """The mount draw uses a spawned child stream: the episode rng's later draws and every
+    other sampled quantity are identical to a draw without camera noise (= pre-10a-mount)."""
+    import dataclasses
+
+    from grabette_simgen.randomize import sample_randomization
+    from grabette_simgen.spec import load_task
+    spec = load_task(RED_CUBE)
+    cfg = spec.environment.randomize
+    off = cfg.model_copy(update={"camera_rot_jitter_deg": 0.0})
+    for seed in range(20):
+        a_rng, b_rng = np.random.default_rng(seed), np.random.default_rng(seed)
+        a = sample_randomization(cfg, _scene(), spec, a_rng, list(MOUNTS.values()))
+        b = sample_randomization(off, _scene(), spec, b_rng, [])      # no draw at all
+        assert np.any(a.camera_rot_deg) and not np.any(b.camera_rot_deg)
+        da, db = dataclasses.asdict(a), dataclasses.asdict(b)
+        da.pop("camera_rot_deg"), db.pop("camera_rot_deg")
+        assert repr(da) == repr(db)
+        np.testing.assert_array_equal(a_rng.random(8), b_rng.random(8))   # parent stream
+
+
+def test_build_scene_rejects_both_mounts(tmp_path):
+    from grabette_simgen.embodiments import get_embodiment
+    from grabette_simgen.randomize import sample_randomization
+    from grabette_simgen.scene import build_scene
+    from grabette_simgen.spec import load_task
+    spec = load_task(RED_CUBE)
+    rand = sample_randomization(spec.environment.randomize, _scene(), spec,
+                                np.random.default_rng(0), list(MOUNTS.values()))
+    scene = _scene()
+    scene.cam0_mount_deg = MOUNTS["grabette-35ed8c08"]
+    with pytest.raises(ValueError, match="both"):
+        build_scene(spec, get_embodiment("floating"), scene, rand)
+
+
 def test_apply_to_model_rotates_camera():
     from grabette_simgen.randomize import apply_to_model, sample_randomization
     from grabette_simgen.spec import load_task

@@ -82,6 +82,10 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
     if rand is not None:
         apply_to_spec(ms, rand, T_wL)
     model = ms.compile()
+    # a real episode's unit mount (replay) and the generation mount noise are exclusive:
+    # composing both would rotate the camera twice
+    if scene.cam0_mount_deg is not None and rand is not None and np.any(rand.camera_rot_deg):
+        raise ValueError("build_scene: scene.cam0_mount_deg and rand.camera_rot_deg both set")
     if scene.cam0_mount_deg is not None:        # a real episode's unit (replay), applied once
         apply_cam0_mount(model, scene.cam0_mount_deg)
     if rand is not None:
