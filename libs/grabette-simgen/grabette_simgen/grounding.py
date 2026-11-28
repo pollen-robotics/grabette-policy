@@ -20,7 +20,8 @@ normal, origin = table point below the frame-0 root, table top at z = 0):
   object_pose`) has a `detect:` block, the object pose is measured in the wrist
   images of [grasp - VISION_FROM_S, grasp - VISION_TO_S] instead (localize.py;
   yaw mod 90 deg; image k paired with the pose at k + rig.cam0_time_offset_s *
-  fps, `cam0_poses`), falling back to the fingertip estimate when fewer than
+  fps, `cam0_poses`; camera with the episode device's cam0 mount,
+  `Rig.cam0_mount`), falling back to the fingertip estimate when fewer than
   localize.MIN_DETECTIONS frames give a detection. `object_pose_source`, the
   fingertip estimate, the detection spread and `grasp_T_obj` (root at the
   grasp in the object frame: box centre, object yaw) are recorded;
@@ -273,21 +274,24 @@ def vision_window(g: int, fps: int) -> tuple[int, int]:
 
 
 def _detect_job(args) -> tuple[int, list]:
-    """(clean root, episode, k_lo, k_hi, {k: T_L_root}, rgba, size, rig) -> (episode, detections)."""
+    """(clean root, episode, k_lo, k_hi, {k: T_L_root}, cam0 mount, rgba, size, rig) ->
+    (episode, detections)."""
     from types import SimpleNamespace
 
     from .localize import decode_frames, detect_frames
-    root, ep, k_lo, k_hi, T, rgba, size, rig = args
+    root, ep, k_lo, k_hi, T, mount, rgba, size, rig = args
     frames = decode_frames(Path(root), ep, k_lo, k_hi)
-    return ep, detect_frames(frames, T, SimpleNamespace(rgba=rgba, size=size), k_lo, k_hi, rig)
+    return ep, detect_frames(frames, T, SimpleNamespace(rgba=rgba, size=size), k_lo, k_hi, rig, mount)
 
 
 def vision_detections(clean_root: Path, jobs, rgba, size, workers: int = 1,
                       rig: Rig | None = None) -> dict[int, list]:
     """{episode: per-frame (x, y, yaw) detections}; jobs = [(episode, k_lo, k_hi,
-    {k: T_L_root})]. Decodes only each window; `workers` > 1 = process pool.
-    rig: camera intrinsics / extrinsics (None = default rig)."""
-    args = [(str(clean_root), ep, lo, hi, T, list(rgba), list(size), rig) for ep, lo, hi, T in jobs]
+    {k: T_L_root}, cam0 mount rotvec deg of the episode's unit)]. Decodes only each
+    window; `workers` > 1 = process pool. rig: camera intrinsics / extrinsics (None =
+    default rig)."""
+    args = [(str(clean_root), ep, lo, hi, T, tuple(mount), list(rgba), list(size), rig)
+            for ep, lo, hi, T, mount in jobs]
     if workers <= 1:
         return dict(map(_detect_job, args))
     from multiprocessing import get_context
@@ -467,8 +471,8 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         orig_map = _cvt().match_episodes(actions, _cvt().read_episodes(orig_root, "action"))
         by_orig = frame0_planes(raw_repo, orig_map, cache_dir)
         planes = {i: by_orig[o] for i, o in enumerate(orig_map)}
-    # recording device per episode (raw dir = orig episode), for provenance only: the
-    # pose-origin correction is the rig's, one measured value for every device
+    # recording device per episode (raw dir = orig episode): selects the unit's cam0 mount
+    # for vision (Rig.cam0_mount); the pose-origin correction is rig-wide, whatever the device
     devices = episode_devices(raw_repo) if raw_repo is not None and orig_map is not None else None
     corr = rig.pose_correction
     episodes, excluded = [], []
@@ -492,9 +496,11 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
             jobs = []
             for e in episodes:
                 lo, hi = vision_window(e["grasp_frame"], fps)
-                # cam0 image k <-> the root pose when it was captured (rig cam0 time offset)
+                # cam0 image k <-> the root pose when it was captured (rig cam0 time offset),
+                # seen through the recording unit's measured cam0 mount
                 jobs.append((e["episode"], lo, hi,
-                             cam0_poses(T_eps[e["episode"]], range(lo, hi + 1), rig.cam0_time_offset_s, fps)))
+                             cam0_poses(T_eps[e["episode"]], range(lo, hi + 1), rig.cam0_time_offset_s, fps),
+                             rig.cam0_mount(e["device_id"])))
             dets = vision_detections(clean_root, jobs, ospec.rgba, ospec.size, workers, rig)
         from .localize import combine
         for e in episodes:

@@ -60,10 +60,15 @@ class SceneSample:
         the table (z = 0 in L).
     start_T_L: (4,4) start root (pose-frame) pose in L.
     table_h0: start root height above the table, metres.
+    cam0_mount_deg: wrist-camera mount rotvec (deg) of a REAL episode's unit
+        (`replay.scene_from_episode`), applied by `scene.build_scene`; None =
+        nominal mount (generated scenes: their mount noise is in the
+        RandomizationSample instead).
     """
     poses: dict[str, tuple[float, float, float]] = field(default_factory=dict)
     start_T_L: np.ndarray = field(default_factory=lambda: np.eye(4))
     table_h0: float = 0.2
+    cam0_mount_deg: tuple[float, float, float] | None = None
 
 
 def default_start_T_L(table_h0: float = DEFAULT_TABLE_H0) -> np.ndarray:

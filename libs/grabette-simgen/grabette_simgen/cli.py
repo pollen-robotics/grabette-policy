@@ -54,6 +54,7 @@ def check(task: Path, seeds: int, embodiment: str):
     """Schema, compile, and a 1 s settle without spawn contacts over SEEDS scenes."""
     from .embodiments import get_embodiment
     from .randomize import sample_randomization
+    from .runner import rig_mounts
     from .sampling import sample_scene
     from .scene import build_scene
     from .grounding import load_grounding
@@ -66,7 +67,8 @@ def check(task: Path, seeds: int, embodiment: str):
     for seed in range(seeds):
         rng = np.random.default_rng(seed)
         scene = sample_scene(spec, grounding, rng)
-        rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
+        rand = sample_randomization(spec.environment.randomize, scene, spec, rng,
+                                    rig_mounts(getattr(emb, "rig", None)))
         model, idx = build_scene(spec, emb, scene, rand)
         sim = emb.make_sim(model)
         emb.reset(sim, scene)                   # gripper at the start pose, mj_forward

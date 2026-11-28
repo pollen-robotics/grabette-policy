@@ -1,4 +1,4 @@
-"""Per-episode visual randomization: lights, textures, distractors, camera jitter.
+"""Per-episode visual randomization: lights, textures, distractors, camera jitter / mount.
 
 Two phases, because textures and distractors add geometry (must happen before
 compile) while lights and the camera are plain model fields:
@@ -20,6 +20,7 @@ import mujoco
 import numpy as np
 from openarm_gripette_simu.domain_randomization import _sample_unit_vector_in_cone
 
+from .frames import apply_cam0_mount
 from .spec import (
     BoxSpec,
     CapsuleSpec,
@@ -57,6 +58,9 @@ class RandomizationSample:
     dropped: list[dict] = field(default_factory=list)       # distractors that found no spot
     n_requested: int = 0
     camera_jitter: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    # applied wrist-camera mount rotvec (deg, nominal optical frame; frames.apply_cam0_mount):
+    # a measured unit mount + the rotation jitter
+    camera_rot_deg: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
 
 def footprint_halfext(ospec) -> tuple[float, float]:
@@ -98,8 +102,14 @@ def _sample_distractor_shape(shapes, size_range, rng) -> dict:
 
 
 def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
-                         rng: np.random.Generator) -> RandomizationSample:
-    """Draw every random quantity for one episode. Deterministic in `rng`."""
+                         rng: np.random.Generator, mounts=()) -> RandomizationSample:
+    """Draw every random quantity for one episode. Deterministic in `rng`.
+
+    mounts: the measured cam0 mount rotvecs (deg) of the rig's units
+    (`Rig.cam0_mount_rotvec_deg.values()`). The episode's wrist-camera mount is one
+    of them drawn uniformly (nominal if none), plus a uniform per-axis jitter of
+    +-cfg.camera_rot_jitter_deg. Drawn last, so the other quantities do not depend
+    on it."""
     lo, hi = cfg.lighting.intensity
     intensity = float(rng.uniform(lo, hi))
     light_dir = _sample_unit_vector_in_cone(
@@ -151,10 +161,16 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
             dropped.append(d)
             log.debug("distractor dropped after %d tries: %s", MAX_TRIES, d)
 
+    # --- wrist-camera mount: a measured unit + rotation jitter ---------------
+    mounts = [np.asarray(m, dtype=float) for m in mounts]
+    rot = mounts[int(rng.integers(len(mounts)))].copy() if mounts else np.zeros(3)
+    if cfg.camera_rot_jitter_deg > 0:
+        rot += rng.uniform(-cfg.camera_rot_jitter_deg, cfg.camera_rot_jitter_deg, 3)
+
     return RandomizationSample(
         light_intensity=intensity, light_dir=light_dir, table_texture=table_tex,
         floor_texture=floor_tex, distractors=placed, dropped=dropped, n_requested=n,
-        camera_jitter=cam)
+        camera_jitter=cam, camera_rot_deg=rot)
 
 
 # --- apply -----------------------------------------------------------------
@@ -213,7 +229,8 @@ def apply_to_spec(ms: mujoco.MjSpec, rand: RandomizationSample,
 
 
 def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
-    """Lights and camera jitter (plain model fields, after compile). Applied once per model."""
+    """Lights, camera jitter and mount rotation (plain model fields, after compile).
+    Applied once per model."""
     k = rand.light_intensity
     model.vis.headlight.diffuse[:] = np.clip(model.vis.headlight.diffuse * k, 0, 1)
     model.vis.headlight.ambient[:] = np.clip(model.vis.headlight.ambient * k, 0, 1)
@@ -227,3 +244,5 @@ def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
         log.debug("camera '%s' not in model: camera jitter skipped", CAMERA_NAME)
     else:
         model.cam_pos[cam] += rand.camera_jitter
+        if np.any(rand.camera_rot_deg):
+            apply_cam0_mount(model, rand.camera_rot_deg, CAMERA_NAME)

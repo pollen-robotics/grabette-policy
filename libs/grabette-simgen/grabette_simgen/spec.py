@@ -138,6 +138,9 @@ class RandomizeSpec(_Model):
     textures: TexturesSpec = TexturesSpec()
     distractors: DistractorsSpec = DistractorsSpec()
     camera_jitter_m: float = 0.0
+    # wrist-camera rotation noise (deg, per axis, optical frame) added to a measured unit
+    # mount drawn per episode (randomize.sample_randomization)
+    camera_rot_jitter_deg: float = 0.0
 
 
 class EnvironmentSpec(_Model):
@@ -195,6 +198,9 @@ class TaskSpec(_Model):
         for o in d["objects"].values():       # an unset `detect` (added later) leaves hashes as they were
             if o.get("detect") is None:
                 o.pop("detect", None)
+        rnd = d["environment"]["randomize"]                   # same for an unset rotation noise
+        if rnd.get("camera_rot_jitter_deg") == 0.0:
+            rnd.pop("camera_rot_jitter_deg")
         canon = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canon.encode()).hexdigest()[:12]
 

@@ -100,6 +100,35 @@ def interp_poses(Ts, s) -> np.ndarray:
     return out
 
 
+# cam0 mount rotation (rig.Rig.cam0_mount, Task 10a-mount): a rotvec (deg) R in the NOMINAL
+# optical frame of the wrist camera (x right, y down, z forward), true camera = nominal
+# camera rotated by R: R_root_opt_true = R_root_opt_nom @ Rot(R). MuJoCo cameras look along
+# -z with +y up, i.e. R_mjcam = R_opt @ F with F = diag(1, -1, -1) (F = F^-1), and cam_quat
+# is the camera orientation in its PARENT BODY: R_body_mjcam' = R_body_mjcam @ F @ Rot(R) @ F.
+# The camera is rigid on the gripper, so right-multiplying in the camera's own frame gives
+# the same relative rotation in the root (pose) frame.
+WRIST_CAMERA = "gripette_cam"
+_F_OPT = np.diag([1.0, -1.0, -1.0])
+
+
+def mount_rotation(rotvec_deg) -> np.ndarray:
+    """(3,3) rotation of a cam0 mount rotvec (degrees)."""
+    return Rotation.from_rotvec(np.radians(np.asarray(rotvec_deg, dtype=float))).as_matrix()
+
+
+def apply_cam0_mount(model: mujoco.MjModel, rotvec_deg, camera: str = WRIST_CAMERA) -> None:
+    """Rotate the compiled model's wrist camera by the mount rotvec (degrees, optical
+    frame; see above), in place. Relative to the camera's current orientation: apply
+    it ONCE to a freshly compiled model. Position (cam_pos) is untouched."""
+    cam = model.camera(camera).id
+    R0 = np.zeros(9)
+    mujoco.mju_quat2Mat(R0, model.cam_quat[cam])
+    R = R0.reshape(3, 3) @ _F_OPT @ mount_rotation(rotvec_deg) @ _F_OPT
+    q = np.zeros(4)
+    mujoco.mju_mat2Quat(q, np.ascontiguousarray(R).ravel())
+    model.cam_quat[cam] = q
+
+
 # Constant anchor rotation of every clean-dataset episode (frame-0 action).
 R_ANCHOR = rotvec_to_matrix([-1.209, 1.209, -1.209])[0]
 

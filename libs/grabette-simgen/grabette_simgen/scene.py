@@ -7,6 +7,7 @@ import mujoco
 import numpy as np
 from gripette_sim.simulation import inline_scene_xml
 
+from .frames import apply_cam0_mount
 from .randomize import apply_to_model, apply_to_spec
 from .shapes import add_object
 from .spec import TaskSpec
@@ -81,6 +82,8 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
     if rand is not None:
         apply_to_spec(ms, rand, T_wL)
     model = ms.compile()
+    if scene.cam0_mount_deg is not None:        # a real episode's unit (replay), applied once
+        apply_cam0_mount(model, scene.cam0_mount_deg)
     if rand is not None:
         apply_to_model(model, rand)
 

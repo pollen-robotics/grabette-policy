@@ -220,6 +220,9 @@ def test_vision_pairs_cam0_frames_with_time_shifted_poses(tmp_path, monkeypatch)
         seen["jobs"] = jobs
         return {}
     monkeypatch.setattr(g, "vision_detections", fake_detections)
+    from grabette_simgen.rig import Rig
+    devs = []                                     # Task 10a-mount: the episode device's cam0 mount
+    monkeypatch.setattr(Rig, "cam0_mount", lambda self, dev: devs.append(dev) or (1.0, 2.0, 3.0))
     rig = dataclasses.replace(default_rig(), cam0_time_offset_s=0.05, pose_origin_offset_m=(0.01, -0.02, 0.0),
                               pose_origin_rotvec_deg=(1.0, 0.5, -0.5))
     c = np.cos(np.pi / 4)
@@ -228,7 +231,8 @@ def test_vision_pairs_cam0_frames_with_time_shifted_poses(tmp_path, monkeypatch)
     e = gr.episodes[0]
     T_L = g.root_poses_L(eps[0], np.asarray(e["start_T_L"]), rig.pose_origin_offset_m,
                          rig.pose_origin_rotvec_deg)
-    (ep, lo, hi, T), = seen["jobs"]
+    (ep, lo, hi, T, mount), = seen["jobs"]
+    assert mount == (1.0, 2.0, 3.0) and devs == [e["device_id"]]
     assert hi - lo > 10
     for k in range(lo, hi + 1):
         np.testing.assert_allclose(T[k], interp_poses(T_L, np.array([k + 0.05 * FPS]))[0], atol=1e-12)

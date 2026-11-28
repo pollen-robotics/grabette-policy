@@ -71,9 +71,10 @@ def evenly_spaced(n: int, k: int) -> list[int]:
     return sorted({int(round(x)) for x in np.linspace(0, n - 1, k)})
 
 
-def scene_from_episode(spec, e: dict) -> SceneSample:
+def scene_from_episode(spec, e: dict, rig=None) -> SceneSample:
     """The episode's own grounded scene, no jitter: `from_grounding` placements
-    take its pose, `fixed` ones their value."""
+    take its pose, `fixed` ones their value; with the grounding `rig`, the wrist
+    camera gets the episode device's measured cam0 mount (`Rig.cam0_mount`)."""
     poses = {}
     for name in spec.objects:
         p = spec.placement[name]
@@ -84,7 +85,8 @@ def scene_from_episode(spec, e: dict) -> SceneSample:
         else:
             raise ValueError(f"replay: '{name}' has a uniform placement, no real pose to replay")
     return SceneSample(poses=poses, start_T_L=np.asarray(e["start_T_L"], dtype=float),
-                       table_h0=float(e["table_h0"]))
+                       table_h0=float(e["table_h0"]),
+                       cam0_mount_deg=None if rig is None else rig.cam0_mount(e.get("device_id")))
 
 
 def replay_plan(T_L: np.ndarray, e: dict, fps: int) -> Plan:
@@ -128,7 +130,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     scene_xml = None if rig is None else rig.scene_xml
     g, r = int(e["grasp_frame"]), int(e["release_frame"])
 
-    scene = scene_from_episode(spec, e)
+    scene = scene_from_episode(spec, e, grounding.rig)
     model, idx = build_scene(spec, emb, scene, None)
     sim = emb.make_sim(model)
     emb.reset(sim, scene)

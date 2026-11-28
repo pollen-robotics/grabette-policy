@@ -117,11 +117,13 @@ class Plan:
 # Task 10a-fix2 (measured rig correction with rotation dR + cam0 time offset): the
 # rotation changes every grasp tilt, so the medoid is now episode 155 (vision yaw
 # -27.8 deg); all four constants re-derived from it (10a-fix: episode 158).
-GRASP_R_OBJ = ((0.6915700203, 0.0200817981, 0.7220302129),
-               (-0.3999682972, -0.8217240364, 0.4059494664),
+# Task 10a-mount (per-unit cam0 mount in vision): same medoid, its vision yaw is now
+# -26.1 deg, so grasp_R_obj / approach turn by 1.7 deg about z (q, pre-grasp unchanged).
+GRASP_R_OBJ = ((0.6797018881, -0.003713936, 0.7334790726),
+               (-0.419820289, -0.821960995, 0.3848779646),
                (0.6014617762, -0.5695316755, -0.5602476259))
 GRASP_Q_REAL = (0.9503011107444763, 0.6773292422294617)       # (proximal, distal), real
-APPROACH_DIR_OBJ = (0.7107146464, 0.1127385279, -0.6943880153)  # 44.0 deg below horizontal
+APPROACH_DIR_OBJ = (0.7136803599, 0.0921174695, -0.6943880153)  # 44.0 deg below horizontal
 PREGRASP_DIST = 0.0928398388529768
 # Same medoid episode: the fingertip midpoint (= object centre) is 60.2 mm above
 # the table at the release (demo p10/p50/p90 19/57/113 mm). For the red cube

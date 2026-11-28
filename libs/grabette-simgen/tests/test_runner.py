@@ -103,14 +103,14 @@ def test_grasp_is_pinch():
     them, each near its tip (no palm / grip_r body geom other than the thumb tip)."""
     from grabette_simgen.embodiments.floating import CLOSE_RAMP_S
     from grabette_simgen.randomize import sample_randomization
-    from grabette_simgen.runner import _style, plan_episode
+    from grabette_simgen.runner import _style, plan_episode, rig_mounts
     from grabette_simgen.sampling import sample_scene
     from grabette_simgen.scene import build_scene
 
     spec, emb = load_task(RED_CUBE), get_embodiment("floating")
     rng = np.random.default_rng(0)
     scene = sample_scene(spec, _grounding(), rng)
-    rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
+    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(emb.rig))
     model, idx = build_scene(spec, emb, scene, rand)
     sim = emb.make_sim(model)
     emb.reset(sim, scene)

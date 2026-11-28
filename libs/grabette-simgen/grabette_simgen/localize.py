@@ -14,7 +14,10 @@ Camera model
   `grabette_root` (== the rig's pose frame, dcam_left / oak_l). MuJoCo cameras
   look along -z with +y up; the optical frame (OpenCV: x right, y down, z
   forward) is that frame rotated 180 deg about x, undoing the correction the
-  scene generator applied to the model's `camera` site.
+  scene generator applied to the model's `camera` site. The recording unit's
+  measured cam0 mount (`mount_deg`, a rotvec in degrees from
+  `Rig.cam0_mount(device_id)`; (0, 0, 0) = nominal) rotates that optical frame:
+  R_root_cam = R_root_cam_nominal @ Rot(mount) (`frames.apply_cam0_mount`).
 `rig` arguments default to `rig.default_rig()`.
 
 Pose from a mask (`localize_box`)
@@ -69,13 +72,20 @@ def _rig(rig: Rig | None) -> Rig:
     return default_rig() if rig is None else rig
 
 
-@functools.lru_cache(maxsize=4)
-def wrist_camera_in_root(scene_xml: Path | None = None) -> np.ndarray:
+def wrist_camera_in_root(scene_xml: Path | None = None, mount_deg=(0.0, 0.0, 0.0)) -> np.ndarray:
     """(4,4) optical frame (x right, y down, z forward) of the wrist camera in the
     root (pose) frame (`grabette_root`), from the floating scene's `gripette_cam`
-    (None = the default rig's scene)."""
+    (None = the default rig's scene), rotated by the cam0 mount `mount_deg`."""
+    from .frames import mount_rotation
+    T = _nominal_camera_in_root(None if scene_xml is None else Path(scene_xml)).copy()
+    T[:3, :3] = T[:3, :3] @ mount_rotation(mount_deg)
+    return T
+
+
+@functools.lru_cache(maxsize=4)
+def _nominal_camera_in_root(scene_xml: Path | None) -> np.ndarray:
     from .frames import _grasp_model
-    m, _ = _grasp_model(None if scene_xml is None else Path(scene_xml))
+    m, _ = _grasp_model(scene_xml)
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)                  # the camera is rigid on grip_r: joints irrelevant
     root = m.body("grabette_root").id
@@ -99,21 +109,22 @@ def pixel_rays(uv, rig: Rig | None = None) -> np.ndarray:
 
 # --- segmentation --------------------------------------------------------------
 
-def gripper_occlusion_mask(rig: Rig | None = None) -> np.ndarray:
+def gripper_occlusion_mask(rig: Rig | None = None, mount_deg=(0.0, 0.0, 0.0)) -> np.ndarray:
     """(720, 960) bool: where the Gripette itself appears in the wrist image.
 
-    Segmentation renders of the rig's floating scene from `gripette_cam`,
-    gripper geoms only (nothing else in the scene counts), remapped through the
-    rig's KB8 model, united over OCCLUSION_PROXIMAL x OCCLUSION_DISTAL and
-    dilated by OCCLUSION_MARGIN_PX. Needs an OpenGL context (MUJOCO_GL=egl
-    headless)."""
-    return _occlusion_mask(_rig(rig))
+    Segmentation renders of the rig's floating scene from `gripette_cam` (rotated
+    by the cam0 mount `mount_deg`), gripper geoms only (nothing else in the scene
+    counts), remapped through the rig's KB8 model, united over OCCLUSION_PROXIMAL x
+    OCCLUSION_DISTAL and dilated by OCCLUSION_MARGIN_PX. Needs an OpenGL context
+    (MUJOCO_GL=egl headless)."""
+    return _occlusion_mask(_rig(rig), tuple(float(v) for v in mount_deg))
 
 
-@functools.lru_cache(maxsize=2)
-def _occlusion_mask(rig: Rig) -> np.ndarray:
-    from .frames import _grasp_model
-    m, _ = _grasp_model(Path(rig.scene_xml))
+@functools.lru_cache(maxsize=4)
+def _occlusion_mask(rig: Rig, mount_deg: tuple) -> np.ndarray:
+    from .frames import apply_cam0_mount
+    m = mujoco.MjModel.from_xml_path(str(rig.scene_xml))      # own copy: the mount edits it
+    apply_cam0_mount(m, mount_deg)
     d = mujoco.MjData(m)
     root = m.body("grabette_root").id
     in_gripper = np.zeros(m.ngeom, bool)
@@ -152,13 +163,15 @@ def _occlusion_mask(rig: Rig) -> np.ndarray:
     return cv2.dilate(out.astype(np.uint8), np.ones((k, k), np.uint8)) > 0
 
 
-def segment(img_rgb, rgba, reject_occluded: bool = True, rig: Rig | None = None) -> np.ndarray:
+def segment(img_rgb, rgba, reject_occluded: bool = True, rig: Rig | None = None,
+            mount_deg=(0.0, 0.0, 0.0)) -> np.ndarray:
     """(H, W) bool mask of the object of colour `rgba` in an RGB uint8 frame.
 
     HSV threshold (HUE_TOL, S_MIN, V_MIN) -> small morphological open / close
     (speckle, specular glints) -> largest connected component, holes filled.
     Empty if that blob touches the gripper-occlusion region (partly hidden by
-    the fingers: its outline is not the object's) or the image border."""
+    the fingers: its outline is not the object's; camera with the cam0 mount
+    `mount_deg`) or the image border."""
     hsv = cv2.cvtColor(np.ascontiguousarray(img_rgb, dtype=np.uint8), cv2.COLOR_RGB2HSV)
     ref = np.clip(np.round(np.asarray(rgba[:3], dtype=float) * 255), 0, 255).astype(np.uint8)
     h0 = int(cv2.cvtColor(ref.reshape(1, 1, 3), cv2.COLOR_RGB2HSV)[0, 0, 0])
@@ -178,7 +191,7 @@ def segment(img_rgb, rgba, reject_occluded: bool = True, rig: Rig | None = None)
     x, y, w, h = cv2.boundingRect(out)
     if x == 0 or y == 0 or x + w >= out.shape[1] or y + h >= out.shape[0]:
         return np.zeros_like(blob)
-    if reject_occluded and (blob & gripper_occlusion_mask(rig)).any():
+    if reject_occluded and (blob & gripper_occlusion_mask(rig, mount_deg)).any():
         return np.zeros_like(blob)
     return blob
 
@@ -230,18 +243,20 @@ def localize_box(mask, T_L_cam, size, rig: Rig | None = None) -> tuple[float, fl
 
 
 def detect_frames(frames, T_L_root_seq, spec_obj, k_lo: int, k_hi: int,
-                  rig: Rig | None = None) -> list[tuple[float, float, float]]:
+                  rig: Rig | None = None, mount_deg=(0.0, 0.0, 0.0)) -> list[tuple[float, float, float]]:
     """Valid `localize_box` results over frames k_lo..k_hi (inclusive).
     frames[k] / T_L_root_seq[k]: image and root (pose-frame) pose in L of frame k
-    (a list over the episode or a dict over the window; missing frames are skipped)."""
+    (a list over the episode or a dict over the window; missing frames are skipped).
+    mount_deg: the recording unit's cam0 mount (`Rig.cam0_mount`)."""
     rig = _rig(rig)
-    T_oc = wrist_camera_in_root(Path(rig.scene_xml))
+    T_oc = wrist_camera_in_root(Path(rig.scene_xml), mount_deg)
     out = []
     for k in range(int(k_lo), int(k_hi) + 1):
         img = frames.get(k) if isinstance(frames, dict) else (frames[k] if k < len(frames) else None)
         if img is None:
             continue
-        r = localize_box(segment(img, spec_obj.rgba, rig=rig), np.asarray(T_L_root_seq[k]) @ T_oc,
+        r = localize_box(segment(img, spec_obj.rgba, rig=rig, mount_deg=mount_deg),
+                         np.asarray(T_L_root_seq[k]) @ T_oc,
                          spec_obj.size, rig)
         if r is not None:
             out.append(r)
@@ -264,10 +279,11 @@ def combine(dets) -> dict | None:
             "spread_yaw_deg": float(math.degrees(da.std() / 4))}
 
 
-def localize_episode(frames, T_L_root_seq, spec_obj, k_lo: int, k_hi: int, rig: Rig | None = None):
+def localize_episode(frames, T_L_root_seq, spec_obj, k_lo: int, k_hi: int, rig: Rig | None = None,
+                     mount_deg=(0.0, 0.0, 0.0)):
     """(x, y, yaw, n_used) of the object over frames k_lo..k_hi (see detect_frames,
     combine), or None with fewer than MIN_DETECTIONS valid frames."""
-    c = combine(detect_frames(frames, T_L_root_seq, spec_obj, k_lo, k_hi, rig))
+    c = combine(detect_frames(frames, T_L_root_seq, spec_obj, k_lo, k_hi, rig, mount_deg))
     return None if c is None else (c["x"], c["y"], c["yaw"], c["n"])
 
 

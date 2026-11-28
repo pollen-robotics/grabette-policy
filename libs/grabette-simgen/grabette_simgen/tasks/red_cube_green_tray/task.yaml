@@ -34,6 +34,9 @@ environment:
     textures: {table: procedural, floor: procedural}
     distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [cube, tray]}
     camera_jitter_m: 0.01
+    # wrist-camera mount noise (Task 10a-mount): per episode, a measured unit mount
+    # (rig cam0 mounts) + uniform [-1, 1] deg per axis (optical frame)
+    camera_rot_jitter_deg: 1.0
 solver:
   - pick: {object: cube, style: grounding}
   - place: {object: cube, target: tray, style: grounding}

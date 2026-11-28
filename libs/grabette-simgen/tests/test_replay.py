@@ -84,8 +84,8 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # pose-origin offset and vision), so it was removed; the bias itself is NOT fixed.
 # Task 10a-fix2: fails again (not_lifted) with the new grounding / medoid style; the
 # strict xfail is restored for the same, still unfixed, grasp-frame bias.
-@pytest.mark.xfail(strict=True, reason="grounded grasp-frame object pose bias (task-10 report); "
-                                       "fails again after the 10a-fix2 regrounding")
+# Task 10a-mount: XPASSes again (seed 0 draws another style: the cam0 mount draw shifts
+# the rng stream; new grounding), so the marker is removed; the bias is still NOT fixed.
 def test_replay_roundtrip_synthetic(roundtrip):
     """Replaying a successful scripted episode from its own grounding succeeds."""
     from grabette_simgen.replay import replay_episode

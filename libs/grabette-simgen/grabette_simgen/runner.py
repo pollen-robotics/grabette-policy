@@ -54,6 +54,12 @@ def _jsonable(obj) -> dict:
     return json.loads(json.dumps(dataclasses.asdict(obj), default=default))
 
 
+def rig_mounts(rig) -> list:
+    """The measured cam0 unit mounts of an embodiment's rig (generation draws from them);
+    none without a rig."""
+    return [] if rig is None else list(rig.cam0_mount_rotvec_deg.values())
+
+
 def _style(grounding, rng: np.random.Generator) -> SkillStyle:
     return default_style() if grounding is None else sample_style(grounding, rng)
 
@@ -92,15 +98,15 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     if "head" in spec.cameras:
         raise NotImplementedError("head camera (Casquette) not implemented in v1")
     rng = np.random.default_rng(seed)
+    rig = getattr(emb, "rig", None)
     scene = sample_scene(spec, grounding, rng)
-    rand = sample_randomization(spec.environment.randomize, scene, spec, rng)
+    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(rig))
     sampled = _style(grounding, rng)                 # drawn anyway: same rng stream either way
     style = sampled if style is None else style
 
     model, idx = build_scene(spec, emb, scene, rand)
     sim = emb.make_sim(model)
     emb.reset(sim, scene)
-    rig = getattr(emb, "rig", None)
     plan = plan_episode(spec, scene, style, None if rig is None else rig.scene_xml)
 
     picked = [p["object"] for call in spec.solver for n, p in call.items() if n == "pick"]
