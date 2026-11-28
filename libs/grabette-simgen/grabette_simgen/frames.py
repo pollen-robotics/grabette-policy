@@ -57,27 +57,47 @@ def level_frame_from(n, h0: float) -> np.ndarray:
     return T
 
 
-# Pose-origin offset (rig.Rig.pose_origin_offset_m, Task 10a-fix). A dataset's poses
-# are of its SLAM pose origin P, which sits at t_off from the floating scene's root
-# D (URDF dcam_left) in D's axes (same rotation): a point x_D rigid on the gripper
-# is at T_L_pose . (x_D - t_off) (frame_fit/fit.py model). So the root is
-# T_pose_root = [I | -t_off], and these two helpers are the ONLY place it is
+# Pose-origin correction (rig.Rig.pose_origin_offset_m / pose_origin_rotvec_deg; Task
+# 10a-fix, rotation added in 10a-fix2). A dataset's poses are of its SLAM pose origin
+# P, which is not exactly the floating scene's root D (URDF dcam_left): a point x_D
+# rigid on the gripper is at T_L_pose . (dR x_D - t_off) (frame_fit/v2/fit2.py model,
+# handeye.py "fit2 convention"; dR = I is 10a-fix's translation-only model). So the
+# root is T_pose_root = [dR | -t_off], and these two helpers are the ONLY place it is
 # applied: grounding (dataset -> root poses) and the writer (root -> dataset poses).
 
-def _T_pose_root(t_off) -> np.ndarray:
+def _T_pose_root(t_off, rotvec_deg) -> np.ndarray:
+    """T_P<-D = [dR | -t_off], dR = rotation of the rotvec `rotvec_deg` (degrees)."""
     T = np.eye(4)
+    T[:3, :3] = Rotation.from_rotvec(np.radians(np.asarray(rotvec_deg, dtype=float))).as_matrix()
     T[:3, 3] = -np.asarray(t_off, dtype=float)
     return T
 
 
-def root_from_pose(T_pose, t_off) -> np.ndarray:
+def root_from_pose(T_pose, t_off, rotvec_deg) -> np.ndarray:
     """(...,4,4) poses of the dataset pose frame P -> poses of the scene root D."""
-    return np.asarray(T_pose, dtype=float) @ _T_pose_root(t_off)
+    return np.asarray(T_pose, dtype=float) @ _T_pose_root(t_off, rotvec_deg)
 
 
-def pose_from_root(T_root, t_off) -> np.ndarray:
+def pose_from_root(T_root, t_off, rotvec_deg) -> np.ndarray:
     """(...,4,4) poses of the scene root D -> poses of the dataset pose frame P."""
-    return np.asarray(T_root, dtype=float) @ _T_pose_root(-np.asarray(t_off, dtype=float))
+    return np.asarray(T_root, dtype=float) @ np.linalg.inv(_T_pose_root(t_off, rotvec_deg))
+
+
+def interp_poses(Ts, s) -> np.ndarray:
+    """(M,4,4) poses of the sequence Ts (N,4,4) at fractional frame indices s (M,):
+    linear position, slerp rotation between frames floor(s) and floor(s) + 1, clamped
+    to the first / last frame outside [0, N-1]."""
+    Ts = np.asarray(Ts, dtype=float)
+    s = np.clip(np.asarray(s, dtype=float), 0.0, len(Ts) - 1)
+    i = np.minimum(np.floor(s).astype(int), len(Ts) - 2) if len(Ts) > 1 else np.zeros(len(s), int)
+    u = s - i                                                       # in [0, 1]
+    j = np.minimum(i + 1, len(Ts) - 1)
+    Ra, Rb = Ts[i, :3, :3], Ts[j, :3, :3]
+    rel = Rotation.from_matrix(np.einsum("nji,njk->nik", Ra, Rb)).as_rotvec()   # Ra^T Rb
+    out = np.tile(np.eye(4), (len(s), 1, 1))
+    out[:, :3, :3] = Ra @ Rotation.from_rotvec(u[:, None] * rel).as_matrix()
+    out[:, :3, 3] = (1 - u)[:, None] * Ts[i, :3, 3] + u[:, None] * Ts[j, :3, 3]
+    return out
 
 
 # Constant anchor rotation of every clean-dataset episode (frame-0 action).

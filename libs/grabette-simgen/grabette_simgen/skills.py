@@ -114,19 +114,23 @@ class Plan:
 # but its object yaw is now the cube's measured yaw (vision, mod 90 deg: -17.3 deg)
 # instead of the grasp heading (-43.9 deg), so grasp_R_obj / approach are
 # re-expressed in the cube's own frame; pre-grasp re-derived (was 0.10251).
-GRASP_R_OBJ = ((-0.2085910924, -0.6520836064, 0.7288873208),
-               (-0.9239693820, -0.1129004231, -0.3654231459),
-               (0.3205781298, -0.7496935805, -0.5789552642))
-GRASP_Q_REAL = (0.9311263561248779, 0.7279505729675293)       # (proximal, distal), real
-APPROACH_DIR_OBJ = (0.6223280264, -0.6620471995, -0.4176138566)  # 24.7 deg below horizontal
-PREGRASP_DIST = 0.10246714098392594
+# Task 10a-fix2 (measured rig correction with rotation dR + cam0 time offset): the
+# rotation changes every grasp tilt, so the medoid is now episode 155 (vision yaw
+# -27.8 deg); all four constants re-derived from it (10a-fix: episode 158).
+GRASP_R_OBJ = ((0.6915700203, 0.0200817981, 0.7220302129),
+               (-0.3999682972, -0.8217240364, 0.4059494664),
+               (0.6014617762, -0.5695316755, -0.5602476259))
+GRASP_Q_REAL = (0.9503011107444763, 0.6773292422294617)       # (proximal, distal), real
+APPROACH_DIR_OBJ = (0.7107146464, 0.1127385279, -0.6943880153)  # 44.0 deg below horizontal
+PREGRASP_DIST = 0.0928398388529768
 # Same medoid episode: the fingertip midpoint (= object centre) is 60.2 mm above
 # the table at the release (demo p10/p50/p90 19/57/113 mm). For the red cube
 # (half-height 12.5 mm) in the tray (2 mm floor) that is a 45.7 mm gap: the cube
 # is let go above the 30 mm rim, as the demos do. A lower release (Task 6: 20 mm)
 # makes the opening finger hit the tray wall. (Regrounded in dcam_left, Task 10a,
 # the medoid's release point is 70.0 mm; the value is kept, see the 10a report.
-# With the pose-origin offset, Task 10a-fix, it is 52.1 mm; still kept.)
+# With the pose-origin offset, Task 10a-fix, it is 52.1 mm; still kept. Task
+# 10a-fix2's medoid, episode 155, releases at 18.0 mm; still kept.)
 PLACE_RELEASE_H = 0.0602 - 0.0125 - 0.002
 # Minimum height of the whole gripper (every mesh vertex) above the table at the
 # grasp (m). The runner fails an episode whose gripper geometry goes more than

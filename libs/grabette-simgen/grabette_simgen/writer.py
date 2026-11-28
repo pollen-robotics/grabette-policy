@@ -62,11 +62,13 @@ def sim_grip_to_real(grip_q) -> np.ndarray:
 real_grip_to_sim = sim_grip_to_real
 
 
-def dataset_poses(T_root, t_off) -> np.ndarray:
+def dataset_poses(T_root, t_off, rotvec_deg) -> np.ndarray:
     """(N,4,4) scene-root poses of one episode -> (N,6) clean-data [pos, rotvec] rows
-    (float64): shifted into the dataset pose frame by the pose-origin offset t_off
-    (`frames.pose_from_root`), then re-anchored. Inverse of grounding.root_poses_L."""
-    return np.stack([np.concatenate(T_to_pose(T)) for T in reanchor(pose_from_root(T_root, t_off))])
+    (float64): moved into the dataset pose frame by the pose-origin correction
+    (t_off, rotvec_deg; `frames.pose_from_root`), then re-anchored. Inverse of
+    grounding.root_poses_L."""
+    return np.stack([np.concatenate(T_to_pose(T))
+                     for T in reanchor(pose_from_root(T_root, t_off, rotvec_deg))])
 
 
 def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str, task: str,
@@ -78,7 +80,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
     """
     out_dir = Path(out_dir)
     ds = None
-    seeds, per_episode, pose_frames, offsets = [], [], set(), set()
+    seeds, per_episode, pose_frames, offsets, rotvecs = [], [], set(), set(), set()
     for rec in records:
         if ds is None:
             ds = LeRobotDataset.create(
@@ -90,9 +92,10 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
             raise ValueError("record has no images; render the episode before writing")
         n = len(rec.images)
         # poses of the rig's pose frame (rec.meta["pose_frame"]), the frame the real
-        # data's poses are in: the root body's, shifted by the pose-origin offset
+        # data's poses are in: the root body's, moved by the pose-origin correction
         offset = tuple(rec.meta.get("pose_origin_offset_m", (0.0, 0.0, 0.0)))
-        pos_rv = dataset_poses(rec.T_world_root, offset)
+        rotvec = tuple(rec.meta.get("pose_origin_rotvec_deg", (0.0, 0.0, 0.0)))
+        pos_rv = dataset_poses(rec.T_world_root, offset, rotvec)
         grip = sim_grip_to_real(rec.grip_q)
         state = np.concatenate([pos_rv, grip], axis=1).astype(np.float32)   # pose + grip per frame
         action = state            # clean stage: action[t] = [pose[t], grip[t]] (no shift)
@@ -112,6 +115,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         per_episode.append(rec.meta)
         pose_frames.add(rec.meta.get("pose_frame"))
         offsets.add(offset)
+        rotvecs.add(rotvec)
     if ds is None:
         raise ValueError("no episodes to write")
     ds.finalize()
@@ -122,6 +126,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         "embodiment": embodiment,
         "pose_frame": pose_frames.pop() if len(pose_frames) == 1 else sorted(map(str, pose_frames)),
         "pose_origin_offset_m": list(offsets.pop()) if len(offsets) == 1 else sorted(map(list, offsets)),
+        "pose_origin_rotvec_deg": list(rotvecs.pop()) if len(rotvecs) == 1 else sorted(map(list, rotvecs)),
         "seeds": seeds,
         "randomization": [m.get("randomization") for m in per_episode],
         "failures": failures or {},

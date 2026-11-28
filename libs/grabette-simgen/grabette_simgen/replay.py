@@ -123,7 +123,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
         raise KeyError(f"episode {episode_id} is not a kept grounding episode")
     actions, fps = _clean(clean_root)
     a = actions[episode_id]
-    T_L = root_poses_L(a, np.asarray(e["start_T_L"], dtype=float), grounding.episode_offset(e))
+    T_L = root_poses_L(a, np.asarray(e["start_T_L"], dtype=float), *grounding.rig.pose_correction)
     rig = getattr(emb, "rig", None)
     scene_xml = None if rig is None else rig.scene_xml
     g, r = int(e["grasp_frame"]), int(e["release_frame"])

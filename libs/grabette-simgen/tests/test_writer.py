@@ -98,32 +98,35 @@ def test_frame0_action_matches_real(generated):
     # clean stage: action[0] is exactly the anchor pose at frame 0
     np.testing.assert_allclose(a[0, :6], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-6)
     # action[t] is the pose AT t (no shift) of the same deterministic seed-0 episode, in
-    # the dataset pose frame (root shifted by the grounding rig's pose-origin offset)
+    # the dataset pose frame (root corrected by the grounding rig's pose-origin correction)
     from grabette_simgen.writer import dataset_poses
     g = _grounding()
     rec, ok, _ = run_episode(_spec(), get_embodiment("floating", rig=g.rig), 0, grounding=g, render=False)
     assert ok
-    poses = dataset_poses(rec.T_world_root, rec.meta["pose_origin_offset_m"])
+    poses = dataset_poses(rec.T_world_root, rec.meta["pose_origin_offset_m"], rec.meta["pose_origin_rotvec_deg"])
     np.testing.assert_allclose(a[:, :6], poses, atol=1e-5)
-    assert json.loads((generated / "meta" / "simgen.json").read_text())["pose_origin_offset_m"] == \
-        list(g.rig.pose_origin_offset_m)
+    sj = json.loads((generated / "meta" / "simgen.json").read_text())
+    assert sj["pose_origin_offset_m"] == list(g.rig.pose_origin_offset_m)
+    assert sj["pose_origin_rotvec_deg"] == list(g.rig.pose_origin_rotvec_deg)
 
 
 def test_dataset_poses_roundtrip():
     """simgen root poses -> dataset actions (writer) -> root poses (grounding.root_poses_L)
-    round-trips within 1e-9 with a pose-origin offset, and the offset does change the
-    written poses (they stay in the dataset's own pose frame, not the sim root's)."""
+    round-trips within 1e-9 with a pose-origin correction (t_off, dR), and the
+    correction does change the written poses (they stay in the dataset's own pose
+    frame, not the sim root's)."""
     from grabette_simgen.frames import pose_to_T
     from grabette_simgen.grounding import root_poses_L
     from grabette_simgen.writer import dataset_poses
     rng = np.random.default_rng(5)
     T = np.stack([pose_to_T(rng.normal(size=3) * 0.2, rng.normal(size=3) * 0.7) for _ in range(30)])
-    t_off = (0.0101, -0.0236, -0.0001)
+    t_off, dr = (0.0184, -0.0030, -0.0135), (1.16, 0.59, 0.87)
     a = np.zeros((len(T), 8))
-    a[:, :6] = dataset_poses(T, t_off)
+    a[:, :6] = dataset_poses(T, t_off, dr)
     np.testing.assert_allclose(a[0, :6], [0, 0, 0, -1.209, 1.209, -1.209], atol=1e-9)
-    np.testing.assert_allclose(root_poses_L(a, T[0], t_off), T, atol=1e-9)
-    assert np.abs(dataset_poses(T, (0, 0, 0))[:, :3] - a[:, :3]).max() > 1e-3
+    np.testing.assert_allclose(root_poses_L(a, T[0], t_off, dr), T, atol=1e-9)
+    assert np.abs(dataset_poses(T, (0, 0, 0), (0, 0, 0))[:, :3] - a[:, :3]).max() > 1e-3
+    assert np.abs(dataset_poses(T, t_off, (0, 0, 0))[:, 3:] - a[:, 3:6]).max() > 1e-3    # dR matters
 
 
 @pytest.mark.skipif(not REAL_INFO.exists(), reason="real clean dataset absent")

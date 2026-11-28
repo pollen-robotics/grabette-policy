@@ -40,10 +40,11 @@ def test_table_penetration_fails_episode(monkeypatch):
 def test_visual_mesh_penetration_caught(monkeypatch):
     """The clearance metric covers ALL gripper geometry, visual meshes included.
 
-    Forced low grasp: the demo grasp rolled 15 deg about root x, with the skill's
+    Forced low grasp: the demo grasp rolled 40 deg about root x, with the skill's
     table-clearance raise seeing only the two collision pads (the pre-Task-9
-    behaviour). The pads stay 2 mm above the table while the non-colliding
-    Gripette body meshes go ~17 mm below it (kinematic check). The gripper-tabletop
+    behaviour). The pads stay above the table while the non-colliding Gripette body
+    meshes go ~11 mm below it (Task 10a-fix2: the re-derived default style needs
+    40 deg; 15 deg no longer reaches the table, 30 deg only 1.7 mm). The gripper-tabletop
     contact depth (what the metric used to be) stays under 1 mm, the
     all-geometry metric does not, and the episode fails."""
     from scipy.spatial.transform import Rotation
@@ -52,7 +53,7 @@ def test_visual_mesh_penetration_caught(monkeypatch):
     import grabette_simgen.skills as skills
     from grabette_simgen.frames import collision_points_in_root
     style = skills.default_style()
-    style.grasp_R_obj = np.asarray(style.grasp_R_obj) @ Rotation.from_euler("x", 15, degrees=True).as_matrix()
+    style.grasp_R_obj = np.asarray(style.grasp_R_obj) @ Rotation.from_euler("x", 40, degrees=True).as_matrix()
     monkeypatch.setattr(skills, "table_points_in_root", collision_points_in_root)
     monkeypatch.setattr(runner, "_style", lambda g, rng: style)
 
@@ -93,11 +94,10 @@ def test_visual_mesh_penetration_caught(monkeypatch):
 PINCH_TIP_R = 0.015
 
 
-@pytest.mark.xfail(strict=False, reason="Task 10a: with the dcam_left regrounding + style pool, seed 0 "
-                   "draws a low-distal style (q_real 1.23, 0.02): distal contact 18.4 mm > PINCH_TIP_R "
-                   "(low-distal styles 17-21 mm, main mode 5-11 mm over seeds 0-11, old scene alike); "
-                   "controller decision, see task-10a report. 10a-fix (offset + vision pool): "
-                   "still fails, grip_soft_tip_r contact 17.0 mm from its site")
+# Task 10a / 10a-fix: non-strict xfail (seed 0 drew a low-distal style, distal contact
+# 17-18 mm > PINCH_TIP_R). Task 10a-fix2: XPASSes with the regrounded style pool (seed 0
+# draws another style), so the marker is removed; low-distal styles are still in the
+# pool (13/34 kept), the underlying contact-radius question is NOT resolved.
 def test_grasp_is_pinch():
     """At the grasp hold (seed 0), only the two fingertip pads touch the cube, both of
     them, each near its tip (no palm / grip_r body geom other than the thumb tip)."""

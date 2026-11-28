@@ -65,9 +65,9 @@ def test_start_pose_and_table_h0_from_the_drawn_episode():
         hits = [e for e in g.episodes if np.allclose(e["start_T_L"], s.start_T_L, atol=1e-12)]
         assert hits and any(e["table_h0"] == s.table_h0 for e in hits)
         # table_h0 is the depth camera's (= dataset pose frame's) height; the scene root
-        # is shifted from it by the episode's pose-origin offset (Task 10a-fix)
+        # differs from it by the rig's pose-origin correction (Task 10a-fix2)
         from grabette_simgen.frames import pose_from_root
-        P = pose_from_root(s.start_T_L, g.episode_offset(hits[0]))
+        P = pose_from_root(s.start_T_L, g.rig.pose_origin_offset_m, g.rig.pose_origin_rotvec_deg)
         assert P[2, 3] == pytest.approx(s.table_h0)
         np.testing.assert_allclose(P[:2, 3], 0.0, atol=1e-12)      # L origin below it
 
@@ -158,14 +158,16 @@ def _solve(seed0: int, n: int = 20):
     return out
 
 
-@pytest.mark.parametrize("seed0", [2000, 1000])
-# Task 10a-fix: 13/20 and 12/20. Most failures are table_penetration AT FRAME 0: with
-# the per-device pose-origin offset, 36/163 grounded real start poses put the gripper
-# mesh below the table (min -31.7 mm; 2/163 without the offset), the rest not_lifted.
-# Same seeds and depths with fingertip object poses, so not vision. Controller
-# decision (offset model vs start-pose clearance), see the task-10a-fix report.
-@pytest.mark.xfail(strict=True, reason="grounded start poses below the table with the "
-                                       "pose-origin offset (task-10a-fix report)")
+# Task 10a-fix: 13/20 and 12/20, mostly table_penetration AT FRAME 0 (36/163 grounded
+# start poses below the table with the per-device t-only offset). Task 10a-fix2 (measured
+# hand-eye correction dR, t): 4/163 start poses below -1 mm (min -14.7 mm), still above
+# the brief's 2/163; seed0 2000 now passes (strict xfail removed for it), 1000 still fails.
+@pytest.mark.parametrize("seed0", [
+    2000,
+    pytest.param(1000, marks=pytest.mark.xfail(
+        strict=True, reason="4/163 grounded start poses below the table with the hand-eye "
+                            "correction (task-10a-fix2 report)")),
+])
 def test_solve_grounded(seed0):
     res = _solve(seed0)
     ok = sum(r[1] for r in res)

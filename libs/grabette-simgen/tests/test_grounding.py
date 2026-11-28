@@ -203,6 +203,39 @@ def test_grounding_vision_pose_and_fallback(tmp_path, monkeypatch):
     assert "vision 1/2" in gr.summary()
 
 
+def test_vision_pairs_cam0_frames_with_time_shifted_poses(tmp_path, monkeypatch):
+    """cam0 frame k was captured at t_k + rig.cam0_time_offset_s on the pose clock
+    (Task 10a-fix2), so the localizer gets the pose interpolated at k + dt * fps."""
+    import dataclasses
+
+    import grabette_simgen.grounding as g
+    from grabette_simgen.frames import interp_poses
+    from grabette_simgen.rig import default_rig
+    eps = _fake_dataset(1)
+    eps[0][:, 0] = np.linspace(0.0, 0.3, len(eps[0]))             # pose frame moves along x
+    monkeypatch.setattr(g, "_read_clean", lambda root: (eps, [np.zeros((len(eps[0]), 1))], FPS))
+    seen = {}
+
+    def fake_detections(clean_root, jobs, rgba, size, workers=1, rig=None):
+        seen["jobs"] = jobs
+        return {}
+    monkeypatch.setattr(g, "vision_detections", fake_detections)
+    rig = dataclasses.replace(default_rig(), cam0_time_offset_s=0.05, pose_origin_offset_m=(0.01, -0.02, 0.0),
+                              pose_origin_rotvec_deg=(1.0, 0.5, -0.5))
+    c = np.cos(np.pi / 4)
+    gr = extract_grounding(tmp_path, None, tmp_path, planes={0: (np.array([0.0, -c, -c]), 0.2)},
+                           spec=_red_cube_spec(detect=True), rig=rig)
+    e = gr.episodes[0]
+    T_L = g.root_poses_L(eps[0], np.asarray(e["start_T_L"]), rig.pose_origin_offset_m,
+                         rig.pose_origin_rotvec_deg)
+    (ep, lo, hi, T), = seen["jobs"]
+    assert hi - lo > 10
+    for k in range(lo, hi + 1):
+        np.testing.assert_allclose(T[k], interp_poses(T_L, np.array([k + 0.05 * FPS]))[0], atol=1e-12)
+    assert abs(T[lo][0, 3] - T_L[lo][0, 3]) > 1e-3                 # really shifted (1.5 frames)
+    assert gr.meta["rig"]["cam0_time_offset_s"] == 0.05
+
+
 @pytest.mark.parametrize("n_kept, code", [(4, 0), (3, 1)])
 def test_cli_ground_exit_code(tmp_path, monkeypatch, n_kept, code):
     from click.testing import CliRunner
@@ -234,16 +267,20 @@ def real_grounding():
 
 
 def test_real_grasp_height(real_grounding):
-    """With the per-device pose-origin offset, the fingertip midpoint at the grasp sits
-    at the cube centre height: p50 of (grasp_point_z - 12.5 mm, the red cube's half
-    height) in [-8, +5] mm (frame_fit t_off fit: -3.1 mm; without the offset ~ +14.5)."""
+    """With the measured rig correction (hand-eye dR, t; Task 10a-fix2), the fingertip
+    midpoint at the grasp sits at the cube centre height: p50 of (grasp_point_z - 12.5
+    mm, the red cube's half height) in [-8, +5] mm (without any offset ~ +14.5)."""
     h = np.array([e["grasp_point_z"] for e in real_grounding.episodes]) - 0.0125
     assert -0.008 <= np.median(h) <= 0.005, np.median(h)
     devs = {e["device_id"] for e in real_grounding.episodes}
     assert devs == {"grabette-35ed8c08", "grabette-14aafbf5"}
-    from grabette_simgen.rig import pose_origin_offset
-    for e in real_grounding.episodes:
-        assert e["pose_origin_offset_m"] == pose_origin_offset(e["device_id"]).tolist()
+    # one rig-wide correction and cam0 time offset, stored in the grounding's rig meta
+    from grabette_simgen.rig import rig_correction
+    c, r = rig_correction("dcam_left"), real_grounding.meta["rig"]
+    assert r["pose_origin_offset_m"] == list(c["pose_origin_offset_m"])
+    assert r["pose_origin_rotvec_deg"] == list(c["pose_origin_rotvec_deg"])
+    assert r["cam0_time_offset_s"] == c["cam0_time_offset_s"]
+    assert all("pose_origin_offset_m" not in e for e in real_grounding.episodes)
 
 
 def test_real_grounding(real_grounding):

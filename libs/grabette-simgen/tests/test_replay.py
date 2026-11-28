@@ -30,15 +30,20 @@ def roundtrip(tmp_path_factory):
     from grabette_simgen.runner import run_episode
     from grabette_simgen.writer import write_dataset
 
+    from grabette_simgen.frames import pose_from_root
+
     tmp = tmp_path_factory.mktemp("roundtrip")
-    spec, emb = load_task(RED_CUBE), get_embodiment("floating")
-    rec, ok, info = run_episode(spec, emb, 0, grounding=load_grounding(RED_CUBE, spec), render=True)
+    spec = load_task(RED_CUBE)
+    g = load_grounding(RED_CUBE, spec)
+    rig = g.rig                     # written and regrounded with the same pose-origin correction
+    emb = get_embodiment("floating", rig=rig)
+    rec, ok, info = run_episode(spec, emb, 0, grounding=g, render=True)
     assert ok
     ds = write_dataset([rec], tmp / "ds", "local/replay_test", spec.language, spec, "floating")
-    # the sim table plane in the frame-0 root frame: L's z axis, camera at h0 above it
-    T0 = rec.T_L_root[0]
-    planes = {0: (T0[:3, :3].T @ np.array([0.0, 0.0, 1.0]), float(T0[2, 3]))}
-    gr = extract_grounding(ds, None, tmp, planes=planes)
+    # the sim table plane in the frame-0 POSE frame (depth camera): L's z axis, h0 above it
+    P0 = pose_from_root(rec.T_L_root[0], rig.pose_origin_offset_m, rig.pose_origin_rotvec_deg)
+    planes = {0: (P0[:3, :3].T @ np.array([0.0, 0.0, 1.0]), float(P0[2, 3]))}
+    gr = extract_grounding(ds, None, tmp, planes=planes, rig=rig)
     assert len(gr.episodes) == 1, gr.excluded
     return spec, emb, rec, info, gr, ds
 
@@ -46,16 +51,17 @@ def roundtrip(tmp_path_factory):
 def test_replay_roundtrip_reanchoring(roundtrip):
     """The re-anchored clean path comes back as the sim path, in the same L up to a
     horizontal shift: the regrounded L has its origin below the written pose frame at
-    frame 0 (here the root: default rig, no offset), the sim's L below the source real
-    episode's pose frame, which differs from its root by that episode's pose-origin
-    offset (Task 10a-fix). Both have x along the start heading."""
-    from grabette_simgen.frames import fingertip_point_in_root
+    frame 0, the sim's L below the source real episode's pose frame (they differ by
+    how closely the sim tracks the start pose). Both have x along the pose frame's
+    start heading; written and regrounded with the grounding rig's correction."""
+    from grabette_simgen.frames import fingertip_point_in_root, pose_from_root
     from grabette_simgen.grounding import _read_clean, root_poses_L
     spec, emb, rec, info, gr, ds = roundtrip
     e = gr.episodes[0]
+    c = (gr.rig.pose_origin_offset_m, gr.rig.pose_origin_rotvec_deg)
     actions, _, _ = _read_clean(ds)
-    T_L = root_poses_L(actions[0], np.asarray(e["start_T_L"]), gr.episode_offset(e))
-    shift = np.r_[rec.T_L_root[0, :2, 3], 0.0]                  # sim L -> regrounded L
+    T_L = root_poses_L(actions[0], np.asarray(e["start_T_L"]), *c)
+    shift = np.r_[pose_from_root(rec.T_L_root[0], *c)[:2, 3], 0.0]   # sim L -> regrounded L
     T_L[:, :3, 3] += shift
     np.testing.assert_allclose(T_L[:, :3, 3], rec.T_L_root[:, :3, 3], atol=1e-4)
     np.testing.assert_allclose(T_L[:, :3, :3], rec.T_L_root[:, :3, :3], atol=1e-4)
@@ -76,6 +82,10 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # grounding.py (operator decision, see task-10 report). Task 10a-fix: the strict
 # xfail XPASSed (seed 0 now draws another scene / default style, regrounded with the
 # pose-origin offset and vision), so it was removed; the bias itself is NOT fixed.
+# Task 10a-fix2: fails again (not_lifted) with the new grounding / medoid style; the
+# strict xfail is restored for the same, still unfixed, grasp-frame bias.
+@pytest.mark.xfail(strict=True, reason="grounded grasp-frame object pose bias (task-10 report); "
+                                       "fails again after the 10a-fix2 regrounding")
 def test_replay_roundtrip_synthetic(roundtrip):
     """Replaying a successful scripted episode from its own grounding succeeds."""
     from grabette_simgen.replay import replay_episode

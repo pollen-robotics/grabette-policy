@@ -75,39 +75,59 @@ def test_rig_meta_roundtrip():
     assert rig_from_meta(None).pose_frame == "oak_l"           # grounding without a rig: legacy
 
 
-# --- pose-origin offset (Task 10a-fix) ------------------------------------------------
-# Exact per-device t_off-only fits (/tmp/claude-1000/frame_fit/fit_results.json, keys
-# "<device>_t"), in the dcam_left optical frame, metres.
-FIT_OFFSET = {"grabette-35ed8c08": (0.010080070260358929, -0.023639840584212816, -1.5022731130903312e-05),
-              "grabette-14aafbf5": (0.017039644330838585, -0.011866467881857313, -0.0015590807701309785)}
+# --- measured rig correction (Task 10a-fix2; replaces 10a-fix's per-device table) -------
+# ChArUco hand-eye on grabette-6867809a (/tmp/claude-1000/handeye/handeye_results.json,
+# "C_joint_True", fit2 convention): dR (rotvec, deg) and t_off (m), dcam_left optical frame.
+HANDEYE_DR_DEG = (1.164263693180452, 0.5930602429227886, 0.8714892536207658)
+HANDEYE_T_M = (0.018362000547227588, -0.0029731692653171478, -0.013497008166842097)
 
 
-def test_pose_origin_offset_table():
-    for dev, t in FIT_OFFSET.items():
-        np.testing.assert_array_equal(rigmod.pose_origin_offset(dev), t)
-    with pytest.warns(UserWarning, match="grabette-unknown"):
-        np.testing.assert_array_equal(rigmod.pose_origin_offset("grabette-unknown"), (0, 0, 0))
+def test_rig_correction_asset():
+    c = rigmod.rig_correction("dcam_left")
+    np.testing.assert_allclose(c["pose_origin_rotvec_deg"], HANDEYE_DR_DEG, atol=1e-12)
+    np.testing.assert_allclose(c["pose_origin_offset_m"], HANDEYE_T_M, atol=1e-15)
+    # brief values (rounded): dR [1.16, 0.59, 0.87] deg, t [18.4, -3.0, -13.5] mm
+    np.testing.assert_allclose(c["pose_origin_rotvec_deg"], [1.16, 0.59, 0.87], atol=0.005)
+    np.testing.assert_allclose(np.asarray(c["pose_origin_offset_m"]) * 1e3, [18.4, -3.0, -13.5], atol=0.05)
+    assert -0.12 <= c["cam0_time_offset_s"] <= 0.12
+    prov = json.loads(rigmod.RIG_CORRECTIONS.read_text())["dcam_left"]["_provenance_pose"]
+    assert prov.startswith("ChArUco hand-eye, grabette-6867809a, 2026-11-28, s=1 joint; "
+                           "dcam_left/right swap suspected; replace when URDF fixed")
+    assert rigmod.rig_correction("oak_l") == {"pose_origin_offset_m": (0.0, 0.0, 0.0),
+                                             "pose_origin_rotvec_deg": (0.0, 0.0, 0.0),
+                                             "cam0_time_offset_s": 0.0}
 
 
-def test_rig_offset_from_metadata_and_meta_roundtrip():
-    r = rig_for_dataset(GEMINI_META)                          # device grabette-14aafbf5
-    np.testing.assert_array_equal(r.pose_origin_offset_m, FIT_OFFSET["grabette-14aafbf5"])
+def test_rig_correction_from_metadata_and_meta_roundtrip():
+    c = rigmod.rig_correction("dcam_left")
+    for dev in ("grabette-14aafbf5", "grabette-35ed8c08", "grabette-unknown"):   # one rig-wide value
+        r = rig_for_dataset({**GEMINI_META, "device_id": dev})
+        assert r.pose_origin_offset_m == c["pose_origin_offset_m"]
+        assert r.pose_origin_rotvec_deg == c["pose_origin_rotvec_deg"]
+        assert r.cam0_time_offset_s == c["cam0_time_offset_s"]
+    r = rig_for_dataset(GEMINI_META)
     back = rig_from_meta(json.loads(json.dumps(r.to_meta())))
-    assert back == r and back.pose_origin_offset_m == r.pose_origin_offset_m
-    # a rig meta written before the offset existed: no offset
-    old = {k: v for k, v in r.to_meta().items() if k != "pose_origin_offset_m"}
-    assert rig_from_meta(old).pose_origin_offset_m == (0.0, 0.0, 0.0)
+    assert back == r
+    assert (back.pose_origin_offset_m, back.pose_origin_rotvec_deg, back.cam0_time_offset_s) == \
+        (r.pose_origin_offset_m, r.pose_origin_rotvec_deg, r.cam0_time_offset_s)
+    # a rig meta written before these existed: no correction
+    keys = ("pose_origin_offset_m", "pose_origin_rotvec_deg", "cam0_time_offset_s")
+    old = rig_from_meta({k: v for k, v in r.to_meta().items() if k not in keys})
+    assert (old.pose_origin_offset_m, old.pose_origin_rotvec_deg, old.cam0_time_offset_s) == \
+        ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 0.0)
+    assert rig_for_dataset(OAK_META).pose_origin_rotvec_deg == (0.0, 0.0, 0.0)
     assert default_rig().pose_origin_offset_m == (0.0, 0.0, 0.0)
 
 
-def test_rig_offset_mixed_devices_and_episode_devices(tmp_path):
-    """Per-episode devices in raw-dir order; the dataset-level offset of a mixed-device
-    dataset is the episode-weighted mean of the device offsets."""
+def test_rig_correction_mixed_devices_and_episode_devices(tmp_path):
+    """Per-episode devices in raw-dir order; a mixed-device dataset gets the one rig-wide
+    correction (no per-device table any more)."""
     other = {**GEMINI_META, "device_id": "grabette-35ed8c08"}
     root = _episode_dirs(tmp_path / "a", [GEMINI_META, other, other])
     assert rigmod.episode_devices(root) == ["grabette-14aafbf5", "grabette-35ed8c08", "grabette-35ed8c08"]
-    expect = (np.asarray(FIT_OFFSET["grabette-14aafbf5"]) + 2 * np.asarray(FIT_OFFSET["grabette-35ed8c08"])) / 3
-    np.testing.assert_allclose(rig_for_dataset(root).pose_origin_offset_m, expect, atol=1e-15)
+    c = rigmod.rig_correction("dcam_left")
+    assert rig_for_dataset(root).pose_origin_offset_m == c["pose_origin_offset_m"]
+    assert not hasattr(rigmod, "pose_origin_offset")                 # per-device lookup is gone
 
 
 def test_rig_red_cube_is_gemini():
@@ -285,8 +305,8 @@ def test_floating_uses_rig_scene_and_root():
     assert old.base_scene == OLD_SCENE
 
 
-def test_floating_records_pose_origin_offset():
-    """Records carry the rig's offset, which the writer applies (sim root -> pose frame)."""
+def test_floating_records_pose_origin_correction():
+    """Records carry the rig's correction, which the writer applies (sim root -> pose frame)."""
     import dataclasses
 
     from grabette_simgen.embodiments import get_embodiment
@@ -295,9 +315,11 @@ def test_floating_records_pose_origin_offset():
     from grabette_simgen.spec import load_task
     import grabette_simgen
 
-    rig = dataclasses.replace(default_rig(), pose_origin_offset_m=FIT_OFFSET["grabette-35ed8c08"])
+    rig = dataclasses.replace(default_rig(), pose_origin_offset_m=HANDEYE_T_M,
+                              pose_origin_rotvec_deg=HANDEYE_DR_DEG)
     task = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
     spec = load_task(task)
     rec, _, _ = run_episode(spec, get_embodiment("floating", rig=rig), 0,
                             grounding=load_grounding(task, spec), render=False)
-    assert rec.meta["pose_origin_offset_m"] == FIT_OFFSET["grabette-35ed8c08"]
+    assert rec.meta["pose_origin_offset_m"] == HANDEYE_T_M
+    assert rec.meta["pose_origin_rotvec_deg"] == HANDEYE_DR_DEG
