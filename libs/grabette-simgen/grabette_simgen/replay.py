@@ -46,7 +46,7 @@ import mujoco
 import numpy as np
 
 from .frames import fingertip_point_in_root, mesh_points_in_root
-from .grounding import GRIP_POST_S, _read_clean, closing_onset, root_poses_L
+from .grounding import GRIP_POST_S, _read_clean, root_poses_L
 from .predicates import _container_rect, evaluate_success
 from .runner import LIFT_CHECK_H, SETTLE_S, TABLETOP_GEOM, _gripper_mesh_verts
 from .sampling import _POSE_KEY, SceneSample
@@ -56,8 +56,11 @@ from .writer import real_grip_to_sim
 
 GRASP_WINDOW_S = 0.5     # min fingertip-cube distance searched within +- this of the grasp
 TIP_SITES = ("thumb_tip", "finger_tip")
-# A held 25 mm cube's centre stays within ~15 mm of the fingertip midpoint; past
-# this it has left the fingers ("slipped", see failure_type).
+# Distance from the fingertip-site midpoint (thumb_tip, finger_tip) to the cube's
+# centre of mass beyond which a lifted cube counts as out of the fingers ("slipped",
+# see failure_type). Held, the cube sits between the tips, its centre within about
+# half its 25 mm edge of that midpoint (plus the pads); 30 mm leaves margin for a
+# deeper grasp without counting a cube that is still held.
 SLIP_DIST = 0.03
 
 _CLEAN_CACHE: dict[str, tuple] = {}
@@ -178,7 +181,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     root = model.body(emb.gripper_root_body).id
     max_lift = {o: -np.inf for o in picked}
     pen = {"depth": 0.0, "geom": None, "frame": None}
-    tip_xyz, obj_xyz, gap, in_rect, T_root = [], [], [], [], []
+    tip_xyz, obj_xyz, lift, gap, in_rect, T_root = [], [], [], [], [], []
     hx, hy, _ = _container_rect(idx, target)
 
     def track(k, s):
@@ -192,6 +195,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
                 pen.update(depth=depth, geom=gid, frame=k)
         tip_xyz.append(0.5 * (d.site_xpos[tips[0]] + d.site_xpos[tips[1]]))
         obj_xyz.append(d.xipos[idx.body[obj]].copy())
+        lift.append(float(d.xpos[idx.body[obj]][2] - idx.spawn_z[obj]))   # body origin, as max_lift
         # each fingertip site's distance to the cube's surface (0 inside); the larger one
         R_o, p_o = d.xmat[idx.body[obj]].reshape(3, 3), d.xpos[idx.body[obj]]
         gap.append(max(float(np.linalg.norm(np.maximum(np.abs(R_o.T @ (d.site_xpos[t] - p_o)) - half, 0.0)))
@@ -215,7 +219,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
 
     tip_xyz, obj_xyz = np.asarray(tip_xyz), np.asarray(obj_xyz)
     ftype = failure_type(ok, detail, max_lift[obj], np.linalg.norm(tip_xyz - obj_xyz, axis=1),
-                         np.asarray(obj_xyz[:, 2] - idx.spawn_z[obj]), in_rect, r)
+                         lift, in_rect, r)
     rel = tip_xyz[g] - obj_xyz[g]
     w = round(GRASP_WINDOW_S * fps)
     win = slice(max(0, g - w), min(len(tip_xyz), g + w + 1))
@@ -229,7 +233,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     # the hold angles, on the sim root) at the grasp frame; the closest both fingertips
     # get to the cube's surface over the closing [onset, grasp + GRIP_POST_S]
     hold_err = obj_xyz[g] - (T_root[g] @ tip_h)[:3, 3]
-    onset = closing_onset(a[:, 6], g)
+    onset = int(e["grip_onset_frame"])
     close_win = slice(onset, min(len(gap), g + round(GRIP_POST_S * fps) + 1))
     if pen["geom"] is None:
         pen_mesh = ""
@@ -261,6 +265,51 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     }
     return ok, {"predicates": detail, "reason": reason, "max_lift": max_lift,
                 "max_table_penetration": pen["depth"], "diag": diag}
+
+
+# --- track lead (CLI `simgen track-lead`) ------------------------------------------
+
+def measure_track_lead(spec, grounding, clean_root: Path, emb, n: int = 20,
+                       max_s: float = 0.2, step_s: float = 1 / 120) -> dict:
+    """The embodiment's "track" actuator lag (embodiments/floating.py TRACK_LEAD_S).
+
+    Free fingers (gripper parked 0.3 m above the table, away from the objects; fingers
+    started at the first real angles, so no step) are commanded the real (proximal,
+    distal) traces of `n` evenly spaced kept episodes with NO lead. The lag is the shift
+    s in [0, max_s] (steps of step_s) minimizing RMS(achieved(t) - commanded(t - s)) over
+    all frames, both joints together; also per joint. Returns {"lead_s", "lead_per_joint_s",
+    "shifts_s", "rms" (per shift, both joints), "episodes"}."""
+    actions, fps = _clean(clean_root)
+    ids = [grounding.episodes[i]["episode"] for i in evenly_spaced(len(grounding.episodes), n)]
+    T0 = np.eye(4)
+    T0[:3, :3] = np.diag([1.0, -1.0, -1.0])               # pointing down
+    T0[:3, 3] = [0.0, -0.4, 0.3]                          # away from the cube / tray poses
+    poses = {name: (0.2 + 0.3 * i, 0.0, 0.0) for i, name in enumerate(spec.objects)}
+    scene = SceneSample(poses=poses, start_T_L=T0, table_h0=0.3)
+    shifts = np.arange(0.0, max_s + 1e-9, step_s)
+    sq, count = np.zeros((len(shifts), 2)), 0
+    lead0, emb.track_lead_s = emb.track_lead_s, 0.0
+    try:
+        for i in ids:
+            q = np.asarray(actions[i][:, 6:8], dtype=float)
+            model, _ = build_scene(spec, emb, scene, None)
+            sim = emb.make_sim(model)
+            emb.reset(sim, scene)
+            sim.reset_joints(real_grip_to_sim(q[:1])[0])
+            plan = Plan([Waypoint(k / fps, T0, "track", q_real=q[k]) for k in range(len(q))])
+            ach = real_grip_to_sim(emb.execute(sim, plan, render=False).grip_q)[:len(q)]
+            t = np.arange(len(q)) / fps
+            for j, s in enumerate(shifts):                 # commanded(t - s), clamped
+                ref = np.stack([np.interp(t - s, t, q[:, c]) for c in range(2)], axis=1)
+                sq[j] += ((ach - ref) ** 2).sum(axis=0)
+            count += len(q)
+    finally:
+        emb.track_lead_s = lead0
+    rms = np.sqrt(sq / count)
+    tot = np.sqrt((rms ** 2).sum(axis=1))
+    return {"lead_s": float(shifts[int(np.argmin(tot))]),
+            "lead_per_joint_s": [float(shifts[int(np.argmin(rms[:, c]))]) for c in range(2)],
+            "shifts_s": shifts.tolist(), "rms": tot.tolist(), "episodes": ids}
 
 
 # --- batch (CLI) -----------------------------------------------------------------

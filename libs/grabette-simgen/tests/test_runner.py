@@ -105,12 +105,13 @@ PINCH_TIP_R = 0.015
 # 17-18 mm > PINCH_TIP_R). Task 10a-fix2: XPASSes with the regrounded style pool (seed 0
 # draws another style), so the marker is removed; low-distal styles are still in the
 # pool (13/34 kept), the underlying contact-radius question is NOT resolved.
-# Task 10c: fails. The grasp is now the demo's grasp_T_obj relative to the vision cube
-# pose (no longer the fingertip midpoint pinned on the cube centre), and the demo hold
-# point sits ~27 mm (p50) from the vision cube: here the thumb pad touches the cube
-# 28 mm from its tip (frame 86), a deeper-than-pinch grasp. Strict xfail (task-10c report).
-@pytest.mark.xfail(strict=True, reason="grasp_T_obj + vision cube pose residual: thumb-pad "
-                                       "contact 28 mm from its tip (task-10c report)")
+# Task 10c: fails. The grasp is now the demo's grasp_T_obj (no longer the fingertip
+# midpoint pinned on the cube centre). The demo hand-to-cube relation is ~27 mm (p50)
+# deeper than the fingertip-site pinch; here the thumb pad touches the cube 28 mm from
+# its tip (frame 86). Cause (vision bias, genuinely deep real grasps, or the site model)
+# not established. Strict xfail (task-10c report).
+@pytest.mark.xfail(strict=True, reason="demo hand-to-cube relation ~27 mm deeper than the "
+                                       "fingertip-site pinch; cause not established (task-10c report)")
 def test_grasp_is_pinch():
     """At the grasp hold (seed 0), only the two fingertip pads touch the cube, both of
     them, each near its tip (no palm / grip_r body geom other than the thumb tip)."""

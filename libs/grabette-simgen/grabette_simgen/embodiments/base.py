@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 class Embodiment(Protocol):
     name: str
+    fps: int                          # control / record rate (replay requires the dataset's to match)
     base_scene: Path                  # scene XML whose task bodies get stripped
     strip_bodies: tuple[str, ...]
     # Optional (read with getattr default None): gripper root body name and the

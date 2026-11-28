@@ -65,20 +65,31 @@ def test_replay_roundtrip_reanchoring(roundtrip):
     T_L[:, :3, 3] += shift
     np.testing.assert_allclose(T_L[:, :3, 3], rec.T_L_root[:, :3, 3], atol=1e-4)
     np.testing.assert_allclose(T_L[:, :3, :3], rec.T_L_root[:, :3, :3], atol=1e-4)
-    # the fingertip midpoint at the HOLD angles (grasp_q_real), at the grasp-frame
-    # pose, is where the skill's grasp pose puts it. (Task 10c: the grasp is the demo's
-    # grasp_T_obj, no longer pinned on the cube centre, so the sampled cube is not the
-    # reference; the run's plan is rebuilt from the same rng draws as run_episode.)
-    from grabette_simgen.grounding import load_grounding
-    from grabette_simgen.randomize import sample_randomization
-    from grabette_simgen.runner import _style, plan_episode, rig_mounts
-    from grabette_simgen.sampling import sample_scene
-    g0 = load_grounding(RED_CUBE, spec)
-    rng = np.random.default_rng(0)
-    scene = sample_scene(spec, g0, rng)
-    sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(emb.rig))
-    plan = plan_episode(spec, scene, _style(g0, rng), emb.rig.scene_xml)
+    # Grasp vs the sampled cube (Task 10c: the grasp is the demo's grasp_T_obj, no longer
+    # the fingertip midpoint pinned on the cube centre). Scene and style are the ones the
+    # run recorded (info), not re-drawn: the plan's grasp pose is T_L_obj(sampled cube,
+    # yaw snapped mod 90 deg toward the style's demo yaw) . grasp_T_obj, up to a z-only
+    # table-clearance raise ...
+    from grabette_simgen.runner import plan_episode
+    from grabette_simgen.sampling import SceneSample
+    from grabette_simgen.skills import SkillStyle
+    sc, st = info["scene"], info["style"]
+    scene = SceneSample(poses={k: tuple(v) for k, v in sc["poses"].items()},
+                        start_T_L=np.asarray(sc["start_T_L"]), table_h0=sc["table_h0"])
+    style = SkillStyle(**{k: np.asarray(v) if isinstance(v, list) else v for k, v in st.items()})
+    plan = plan_episode(spec, scene, style, emb.rig.scene_xml)
     T_grasp = next(w.T_L for w in plan.waypoints if w.grip == "track")
+    x, y, yaw = scene.poses["cube"]
+    psi = yaw + (np.pi / 2) * round((style.obj_yaw_demo - yaw) / (np.pi / 2))
+    T_obj = np.eye(4)
+    T_obj[:3, :3] = [[np.cos(psi), -np.sin(psi), 0], [np.sin(psi), np.cos(psi), 0], [0, 0, 1]]
+    T_obj[:3, 3] = [x, y, 0.0125]
+    want_T = T_obj @ style.grasp_T_obj
+    np.testing.assert_allclose(T_grasp[:3, :3], want_T[:3, :3], atol=1e-6)
+    np.testing.assert_allclose(T_grasp[:2, 3], want_T[:2, 3], atol=1e-6)
+    assert T_grasp[2, 3] >= want_T[2, 3] - 1e-9
+    # ... and the regrounded path's fingertip midpoint at the HOLD angles, at the grasp
+    # frame, is where that grasp pose puts it
     q = np.asarray(e["grasp_q_real"])
     F = fingertip_point_in_root(-q[0], q[1])
     tip, want = (T_L[e["grasp_frame"]] @ F)[:3, 3], (T_grasp @ F)[:3, 3]
@@ -98,11 +109,15 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # the rng stream; new grounding), so the marker is removed; the bias is still NOT fixed.
 # Task 10c: the replay SUCCEEDS (fingers track the recorded angles), but the replayed
 # physics path dips 1.57 mm below the table (pivot_bot_r, carry, t 3.07 s) where the
-# recorded path was 0.38 mm (kinematic and in generation): re-commanding an ACHIEVED
-# mocap path through the compliant weld sags again; same with lead 0 (1.55 mm), so not
-# the finger timing. Strict xfail on that 1 mm check (task-10c report, Landing).
-@pytest.mark.xfail(strict=True, reason="replayed weld path dips 1.57 mm below the table in "
-                                       "carry (recorded 0.38 mm); task-10c report")
+# recorded path was 0.38 mm (kinematic and in generation). Isolation (task-10c report,
+# fix round 1), same seed-0 episode: the trigger is the 10c GRASP GEOMETRY, not the
+# replay fingers. 10c-generated episode: "track" replay 1.57 mm, old "close" replay
+# 0.96 mm (and the cube is missed), lead 0 1.55 mm; the same scene generated with the
+# old fingertip-pinned grasp: 0.0 mm with either replay. The grasp_T_obj pose sits at
+# the table-clearance limit (generation 0.38 mm), and re-commanding that ACHIEVED path
+# through the compliant weld sags ~1.2 mm more. Strict xfail on that 1 mm check.
+@pytest.mark.xfail(strict=True, reason="10c grasp_T_obj pose at the clearance limit: replayed "
+                                       "weld path dips 1.57 mm (recorded 0.38); task-10c report")
 def test_replay_roundtrip_synthetic(roundtrip):
     """Replaying a successful scripted episode from its own grounding succeeds."""
     from grabette_simgen.replay import replay_episode
@@ -164,6 +179,20 @@ def test_replay_checks_fps():
             replay.replay_episode(spec, g, Path("/nonexistent"), e["episode"], get_embodiment("floating"))
     finally:
         del replay._CLEAN_CACHE[key]
+
+
+@pytest.mark.skipif(not CLEAN.is_dir(), reason="red-cube clean data absent")
+def test_track_lead_matches_constant():
+    """`simgen track-lead` on 3 episodes finds TRACK_LEAD_S within one 1/60 s (the
+    constant was measured on 20); the embodiment's lead is restored afterwards."""
+    from grabette_simgen.embodiments.floating import TRACK_LEAD_S
+    from grabette_simgen.replay import measure_track_lead
+    spec = load_task(RED_CUBE)
+    g = load_grounding(RED_CUBE, spec, pool=False)
+    emb = get_embodiment("floating", rig=g.rig)
+    res = measure_track_lead(spec, g, CLEAN, emb, n=3)
+    assert abs(res["lead_s"] - TRACK_LEAD_S) <= 1 / 60 + 1e-9, res["lead_s"]
+    assert emb.track_lead_s == TRACK_LEAD_S
 
 
 @pytest.mark.skipif(not CLEAN.is_dir(), reason="red-cube clean data absent")

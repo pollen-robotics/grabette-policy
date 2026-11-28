@@ -93,7 +93,8 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     "max_lift": {picked object: highest rise above its spawn z (m)},
     "max_table_penetration": max(0, table top z - lowest gripper mesh vertex z) over
         the recorded frames (30 fps), all mesh geoms incl. visual ones (m),
-    "scene": JSON-able SceneSample, "randomization": JSON-able RandomizationSample}.
+    "scene": JSON-able SceneSample, "randomization": JSON-able RandomizationSample,
+    "style": JSON-able SkillStyle actually used}.
     """
     if "head" in spec.cameras:
         raise NotImplementedError("head camera (Casquette) not implemented in v1")
@@ -139,4 +140,5 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
                   else "failed:" + "+".join(k for k, v in detail.items() if not v))
     return rec, ok, {"predicates": detail, "reason": reason, "max_lift": max_lift,
                      "max_table_penetration": max_pen,
-                     "scene": _jsonable(scene), "randomization": _jsonable(rand)}
+                     "scene": _jsonable(scene), "randomization": _jsonable(rand),
+                     "style": _jsonable(style)}

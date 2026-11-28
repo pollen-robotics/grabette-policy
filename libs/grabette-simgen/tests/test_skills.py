@@ -15,6 +15,7 @@ from grabette_simgen.writer import sim_grip_to_real
 
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 CUBE_HALF = 0.0125
+CLEAN = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean")   # as test_replay
 
 
 def _state(cube=(0.20, 0.05, 0.3), tray=(0.25, 0.22, -0.2)):
@@ -140,12 +141,11 @@ def test_grasp_pose_reproduces_demo():
     from grabette_simgen.grounding import load_grounding, root_poses_L
     from grabette_simgen.replay import _clean, evenly_spaced, scene_from_episode
     from grabette_simgen.sampling import episode_style
-    clean = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean")
-    if not clean.is_dir():
+    if not CLEAN.is_dir():
         pytest.skip("red-cube clean data absent")
     spec = load_task(RED_CUBE)
     g = load_grounding(RED_CUBE, spec, pool=False)
-    actions, _ = _clean(clean)
+    actions, _ = _clean(CLEAN)
     rig = g.rig
     raised = 0
     for i in evenly_spaced(len(g.episodes), 10):

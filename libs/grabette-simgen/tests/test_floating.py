@@ -166,6 +166,7 @@ def test_track_mode_follows_traj():
     """Free fingers (no object) follow a commanded grip_traj_real (the default style's,
     after a settle-long move from open as `pick` plans it) within 0.05 rad, with the
     embodiment's global lead TRACK_LEAD_S; "hold" afterwards keeps the last command."""
+    from grabette_simgen.embodiments.floating import FPS
     from grabette_simgen.skills import default_style
     from grabette_simgen.writer import sim_grip_to_real
     T0 = _T(R_DOWN, [0.10, 0.0, 0.25])
@@ -179,7 +180,7 @@ def test_track_mode_follows_traj():
     emb.execute(sim, plan, lambda k, s: (q.append(sim_grip_to_real(s.get_joint_positions()[None])[0]),
                                          ctrl.append(s.data.ctrl.copy())), render=False)
     q = np.asarray(q)
-    t = np.arange(len(q)) / 30
+    t = np.arange(len(q)) / FPS
     on = (t >= t0 + traj[0, 0]) & (t <= t0 + traj[-1, 0])
     want = np.stack([np.interp(t[on], t0 + traj[:, 0], traj[:, j]) for j in (1, 2)], axis=1)
     err = np.abs(q[on] - want).max()

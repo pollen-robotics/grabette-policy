@@ -22,7 +22,10 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
 * Approach: straight along `approach_dir_L` (also in the object yaw frame)
   from `pregrasp_dist` back.
 * Fingers (Task 10c): around the grasp the plan commands the demo's own real
-  finger angles (`grip_traj_real`, grip mode "track"), see `pick`.
+  finger angles (`grip_traj_real`, grip mode "track"), see `pick`. Two departures
+  from the demo: the approach is flown with the fingers at sim open (0), wider than
+  the real "open" (0.4-0.7 rad), and the hand is stationary at the grasp pose while
+  the fingers close, whereas the demo hand is still moving in after the closing onset.
 """
 import math
 from dataclasses import dataclass, field
@@ -381,8 +384,10 @@ class _Chain:
 
 @register_skill("pick")
 def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoint]:
-    """Move to the pre-grasp (open), push in along the approach direction, settle,
-    close. Ends at the grasp pose with the gripper closed on the object."""
+    """Move to the pre-grasp (open), push in along the approach direction, then, hand
+    still at the grasp pose, "track": over settle_s the fingers go from open to the first
+    `grip_traj_real` angles, then follow the demo's own angles to grasp + 0.6 s. Ends at
+    the grasp pose holding the last demo angles (a later "hold" keeps them)."""
     T_grasp, _, a = _grasp(scene_state, object, style)
     ch = _Chain(scene_state.T_L, scene_state.t, style)
     ch.move(_moved(T_grasp, -style.pregrasp_dist * a), "open")

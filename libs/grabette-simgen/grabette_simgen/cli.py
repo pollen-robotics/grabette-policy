@@ -257,6 +257,32 @@ def replay_real(task: Path, clean_root: Path, episodes: str, min_rate: float, ou
         sys.exit(1)
 
 
+@main.command("track-lead")
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.argument("clean_root", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--episodes", default=20, show_default=True, help="Evenly spaced kept episodes.")
+def track_lead(task: Path, clean_root: Path, episodes: int):
+    """Measure the floating embodiment's "track" actuator lag on free fingers from the
+    real finger traces of CLEAN_ROOT (replay.measure_track_lead); compare with
+    embodiments/floating.py TRACK_LEAD_S."""
+    from . import replay
+    from .embodiments import get_embodiment
+    from .grounding import load_grounding
+    from .spec import load_task
+
+    spec = load_task(task)
+    g = load_grounding(task, spec, pool=False)
+    if g is None:
+        raise click.UsageError(f"{task}: the spec has no grounding file")
+    emb = get_embodiment("floating", rig=g.rig)
+    res = replay.measure_track_lead(spec, g, clean_root, emb, n=episodes)
+    for s, r in zip(res["shifts_s"], res["rms"]):
+        click.echo(f"shift {s * 1e3:6.1f} ms  rms {r:.4f} rad")
+    click.echo(f"lead {res['lead_s'] * 1e3:.1f} ms (per joint "
+               f"{', '.join(f'{x * 1e3:.1f}' for x in res['lead_per_joint_s'])} ms); "
+               f"TRACK_LEAD_S = {emb.track_lead_s * 1e3:.1f} ms")
+
+
 @main.command()
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.option("-n", "n", default=20, show_default=True, help="Number of episodes.")

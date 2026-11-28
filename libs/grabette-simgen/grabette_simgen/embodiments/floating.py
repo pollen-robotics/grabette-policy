@@ -57,22 +57,21 @@ GRIP_TORQUE_CAP = {"proximal": 1.6, "distal": 1.6}
 CLOSE_RAMP_S = 0.4
 # "open" is ramped too: a step to 0 slams the proximal into its open limit and
 # overshoots it by ~20 mrad (real proximal < 0, outside the real data range).
-# Task 10a had raised it to 0.6 s to mask an overshoot of the late, ramped "close";
-# Task 10c ("track" grip mode) puts it back to 0.4 s (see the task-10c report):
-# solves unchanged (seed0 1000: 18/20, 2000: 20/20 at 0.4 and 0.6 s), but the
-# open overshoot is back, max 21.5 mrad (0.6 s: 5.2 mrad); it comes from the open
-# at the release, not from the grasp timing.
+# Task 10a had raised it to 0.6 s to mask this open-limit overshoot (17.5 mrad at
+# 0.4 s with the regrounded styles). Task 10c puts it back to 0.4 s as briefed
+# (task-10c report): solves unchanged (seed0 1000: 18/20, 2000: 20/20 at both 0.4
+# and 0.6 s), and the open overshoot at the release is back, max 21.5 mrad (0.6 s:
+# 5.2 mrad).
 OPEN_RAMP_S = 0.4
 # "track" grip mode (Task 10c): the fingers are commanded the plan's per-waypoint
 # real angles (Waypoint.q_real, mapped to sim) with no ramp, through the same
 # torque-capped position actuators. Those actuators lag their command, so the
 # command at t is the angle the plan wants at t + TRACK_LEAD_S: ONE global
-# constant for this embodiment, measured once on free fingers (no object, fingers
-# started at the first real angles) by replaying the real finger traces of 20
-# evenly spaced red-cube episodes with no lead and taking the shift s minimizing
-# RMS(achieved(t) - commanded(t - s)) over 0-200 ms in 1/120 s steps: 58 ms for
-# both joints (RMS 0.057 -> 0.036 rad; with this lead |error| p50 0.9 mrad, p99
-# 0.052 rad). Script and curve: task-10c report.
+# constant for this embodiment, measured with `simgen track-lead` (replay.
+# measure_track_lead): free fingers (no object, started at the first real angles)
+# replay the real finger traces of 20 evenly spaced red-cube episodes with no lead;
+# the lead is the shift s minimizing RMS(achieved(t) - commanded(t - s)) over 0-200 ms
+# in 1/120 s steps. Result: 58.3 ms for both joints (task-10c report).
 TRACK_LEAD_S = 0.058
 
 
@@ -87,6 +86,7 @@ class FloatingGripette:
     def __init__(self, rig: Rig | None = None):
         self.rig = default_rig() if rig is None else rig
         self.base_scene = self.rig.scene_xml
+        self.track_lead_s = TRACK_LEAD_S         # an attribute only so the lead can be measured
         self._T_wL: np.ndarray | None = None     # set by reset()
 
     # --- scene ------------------------------------------------------------
@@ -150,7 +150,7 @@ class FloatingGripette:
         `close_q_real` (mapped to sim; the joint limits if None) over
         CLOSE_RAMP_S (the torque cap limits the squeeze, the object stops the
         fingers); "open" -> ramp from the current command to 0 over
-        OPEN_RAMP_S; "track" -> command `plan.track_q_real(t + TRACK_LEAD_S)`
+        OPEN_RAMP_S; "track" -> command `plan.track_q_real(t + track_lead_s)`
         (mapped to sim), no ramp; "hold" -> keep the previous grip (a ramp in
         progress continues, after "track" the last command stays). A repeated
         "open" / "close" does not restart its ramp.
@@ -174,7 +174,7 @@ class FloatingGripette:
             d.mocap_pos[mid], d.mocap_quat[mid] = _pos_quat(T_wL @ T_L)
             if grip == "track":                  # real angles, led by the actuator lag
                 mode = "track"
-                cmd = real_grip_to_sim(plan.track_q_real(t + TRACK_LEAD_S)[None])[0]
+                cmd = real_grip_to_sim(plan.track_q_real(t + self.track_lead_s)[None])[0]
             elif grip in ("open", "close") and grip != mode:   # start a new ramp
                 mode, ramp_from, ramp_t0 = grip, cmd.copy(), t
                 if grip == "open":
