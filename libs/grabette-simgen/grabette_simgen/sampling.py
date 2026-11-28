@@ -166,11 +166,20 @@ def episode_style(e: dict, J: np.ndarray | None = None, dq=None) -> SkillStyle:
     """The style of grounding episode `e`; J (3,3) rotation jitter applied in the
     object yaw frame and dq (2,) finger jitter (None = no jitter)."""
     J = np.eye(3) if J is None else J
-    Ry = _rz(-float(e["object_pose_L"][2]))                     # L -> object yaw frame
-    q = np.asarray(e["grasp_q_real"], dtype=float) + (0.0 if dq is None else np.asarray(dq))
+    yaw = float(e["object_pose_L"][2])
+    Ry = _rz(-yaw)                                               # L -> object yaw frame
+    dq = np.zeros(2) if dq is None else np.asarray(dq, dtype=float)
+    q = np.asarray(e["grasp_q_real"], dtype=float) + dq
+    # demo grasp pose in the object frame, the rotation jitter applied about the object centre
+    T_obj = np.asarray(e["grasp_T_obj"], dtype=float).copy()
+    T_obj[:3, :] = J @ T_obj[:3, :]
+    traj = np.asarray(e["grip_traj_real"], dtype=float).copy()
+    traj[:, 1:] += dq                                            # same finger jitter
     s = default_style()                                          # place_release_h, speed, pauses
     return SkillStyle(
-        grasp_R_obj=J @ Ry @ np.asarray(e["grasp_R_L"], dtype=float),
+        grasp_T_obj=T_obj,
+        obj_yaw_demo=yaw,
+        grip_traj_real=traj,
         grasp_q_real=q,
         approach_dir_L=J @ Ry @ np.asarray(e["approach_dir_L"], dtype=float),
         pregrasp_dist=float(e["pregrasp_dist"]),
@@ -180,7 +189,9 @@ def episode_style(e: dict, J: np.ndarray | None = None, dq=None) -> SkillStyle:
         speed=s.speed,
         settle_s=s.settle_s,
         grip_s=s.grip_s,
-        approach_s=float(e["t_grasp_s"]) - s.settle_s,
-        carry_s=float(e["t_carry_s"]) - s.grip_s - s.settle_s,
+        # demo durations minus the sim's fixed parts: the pick's track starts settle_s
+        # after arriving, -traj[0, 0] before the demo grasp frame, and ends traj[-1, 0] after it
+        approach_s=float(e["t_grasp_s"]) + traj[0, 0] - s.settle_s,
+        carry_s=float(e["t_carry_s"]) - traj[-1, 0] - s.settle_s,
         retreat_s=float(e["t_retreat_s"]) - s.grip_s,
     )

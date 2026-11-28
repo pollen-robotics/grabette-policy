@@ -9,18 +9,20 @@ the runner chains them and the embodiment executes the resulting `Plan`.
 Grasp geometry (Gripette = fixed thumb + one closing finger, both in the root
 x-z plane, the finger closing along -x toward the thumb). The grasp copies one
 real demo grasp (see `default_style`), a FINGERTIP pinch:
-* Orientation: `grasp_R_obj` is the root orientation in the object's yaw frame
-  (L rotated by the object yaw). The grasp yaw psi is the object yaw snapped,
+* Pose (Task 10c): root = T_L_obj(psi) @ `grasp_T_obj`, the demo's real root
+  pose at the grasp frame expressed in its object frame (object centre, object
+  yaw; grounding.py). The object frame's yaw psi is the object yaw snapped,
   modulo the object's symmetry (90 deg for a square box), to the equivalent yaw
-  closest to 0 (L forward, the start heading); root = Rz(psi) @ grasp_R_obj.
-* Position: the fingertip midpoint (`frames.fingertip_point_in_root` at the
-  close target `grasp_q_real`) goes on the object centre + `grasp_offset_obj`
-  (object yaw frame psi). If that would put any gripper mesh vertex, visual
-  meshes included (open or at the close target), less than TABLE_CLEARANCE
-  above the table, the pose is raised along L's z just enough: the real pads
-  are compliant, the sim gripper must not visibly go through the table.
+  closest to the style demo's object yaw (`obj_yaw_demo`), so the grasp heading
+  in L stays the demo's (any yaw: psi = obj_yaw_demo). If the pose would put any
+  gripper mesh vertex, visual meshes included (open or at the close target
+  `grasp_q_real`), less than TABLE_CLEARANCE above the table, it is raised along
+  L's z just enough: the real pads are compliant, the sim gripper must not
+  visibly go through the table.
 * Approach: straight along `approach_dir_L` (also in the object yaw frame)
   from `pregrasp_dist` back.
+* Fingers (Task 10c): around the grasp the plan commands the demo's own real
+  finger angles (`grip_traj_real`, grip mode "track"), see `pick`.
 """
 import math
 from dataclasses import dataclass, field
@@ -30,7 +32,7 @@ from typing import Literal
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
-from .frames import fingertip_point_in_root, mesh_points_in_root
+from .frames import mesh_points_in_root
 from .registry import register_skill
 
 # Gripper points kept TABLE_CLEARANCE above the table at the grasp: every mesh
@@ -38,7 +40,7 @@ from .registry import register_skill
 # all). Module-level so tests can swap it.
 table_points_in_root = mesh_points_in_root
 
-Grip = Literal["open", "close", "hold"]
+Grip = Literal["open", "close", "hold", "track"]
 
 # Rotation speed used to time a segment (rad/s), alongside `style.speed`.
 ROT_SPEED = 1.5
@@ -51,11 +53,14 @@ class Waypoint:
     """Timed gripper target. `T_L` is the (4,4) root pose in the level frame L;
     `grip` is the gripper command from this waypoint on ("hold" = keep the previous one).
     `close_q_real` (only for "close"): finger target, REAL convention (0 = open,
-    + = closing); None = close to the joint limits."""
+    + = closing); None = close to the joint limits.
+    `q_real` (only for "track"): the finger angles (real convention) at time t; the
+    embodiment follows their linear interpolation across the plan's track waypoints."""
     t: float
     T_L: np.ndarray
     grip: Grip
     close_q_real: np.ndarray | None = None
+    q_real: np.ndarray | None = None
 
 
 @dataclass
@@ -66,6 +71,14 @@ class Plan:
     @property
     def duration(self) -> float:
         return self.waypoints[-1].t
+
+    def track_q_real(self, t: float) -> np.ndarray:
+        """(2,) real finger angles at t, linearly interpolated over the waypoints that
+        carry `q_real` (clamped to the first / last of them)."""
+        tw = [w for w in self.waypoints if w.q_real is not None]
+        ts = np.array([w.t for w in tw])
+        Q = np.array([w.q_real for w in tw], dtype=float)
+        return np.array([np.interp(t, ts, Q[:, j]) for j in range(2)])
 
     def _index(self, t: float) -> int:
         """Index of the waypoint whose grip applies at t (last one with w.t <= t, clamped)."""
@@ -119,9 +132,48 @@ class Plan:
 # -27.8 deg); all four constants re-derived from it (10a-fix: episode 158).
 # Task 10a-mount (per-unit cam0 mount in vision): same medoid, its vision yaw is now
 # -26.1 deg, so grasp_R_obj / approach turn by 1.7 deg about z (q, pre-grasp unchanged).
-GRASP_R_OBJ = ((0.6797018881, -0.003713936, 0.7334790726),
-               (-0.419820289, -0.821960995, 0.3848779646),
-               (0.6014617762, -0.5695316755, -0.5602476259))
+# Task 10c: same medoid (episode 155, grabette-35ed8c08). grasp_R_obj and the
+# fingertip pinning are replaced by its grounded `grasp_T_obj` (rotation = the old
+# GRASP_R_OBJ), plus its vision object yaw (`obj_yaw_demo`, -26.1 deg) and its real
+# finger angles around the grasp (`grip_traj_real`, grounding.grip_traj: 30 rows,
+# -0.367 s to +0.6 s).
+GRASP_T_OBJ = ((0.6797018881, -0.003713936, 0.7334790726, -0.06375129959),
+               (-0.419820289, -0.821960995, 0.3848779646, 0.02079654884),
+               (0.6014617762, -0.5695316755, -0.5602476259, 0.07700310476),
+               (0.0, 0.0, 0.0, 1.0))
+OBJ_YAW_DEMO = -0.45584973845566207
+GRIP_TRAJ_REAL = (                     # (t - t_grasp (s), proximal, distal), real
+    (-0.3666666667, 0.7505860329, 0.06548894197),
+    (-0.3333333333, 0.7582241297, 0.1064649746),
+    (-0.3, 0.7656834722, 0.1657713652),
+    (-0.2666666667, 0.7697441578, 0.2238250971),
+    (-0.2333333333, 0.771592319, 0.2632803619),
+    (-0.2, 0.7746219635, 0.3050513566),
+    (-0.1666666667, 0.7859700322, 0.359786123),
+    (-0.1333333333, 0.8043567538, 0.4008986652),
+    (-0.1, 0.8267956972, 0.4671205878),
+    (-0.06666666667, 0.8553424478, 0.5211594701),
+    (-0.03333333333, 0.8893159032, 0.5920475721),
+    (0.0, 0.9332742095, 0.6413857937),
+    (0.03333333333, 0.9464661479, 0.670439899),
+    (0.06666666667, 0.9449321628, 0.678275466),
+    (0.1, 0.9464661479, 0.6818132997),
+    (0.1333333333, 0.9464661479, 0.6849991083),
+    (0.1666666667, 0.9464661479, 0.6851917505),
+    (0.2, 0.9464661479, 0.6849991083),
+    (0.2333333333, 0.948000133, 0.6849991083),
+    (0.2666666667, 0.948000133, 0.6849991083),
+    (0.3, 0.948000133, 0.6849991083),
+    (0.3333333333, 0.948000133, 0.6849991083),
+    (0.3666666667, 0.948000133, 0.6849991083),
+    (0.4, 0.948000133, 0.6849991083),
+    (0.4333333333, 0.948000133, 0.6834651232),
+    (0.4666666667, 0.948000133, 0.6834651232),
+    (0.5, 0.948000133, 0.681931138),
+    (0.5333333333, 0.9487795234, 0.6803972125),
+    (0.5666666667, 0.9495341182, 0.6788632274),
+    (0.6, 0.9495341182, 0.6788632274),
+)
 GRASP_Q_REAL = (0.9503011107444763, 0.6773292422294617)       # (proximal, distal), real
 APPROACH_DIR_OBJ = (0.7136803599, 0.0921174695, -0.6943880153)  # 44.0 deg below horizontal
 PREGRASP_DIST = 0.0928398388529768
@@ -145,21 +197,26 @@ TABLE_CLEARANCE = 0.002
 class SkillStyle:
     """How a skill moves. Lengths in metres, times in seconds; frames: L.
 
-    grasp_R_obj: (3,3) root orientation at the grasp, in the object yaw frame.
-    grasp_q_real: (2,) finger close target (proximal, distal), real convention.
+    grasp_T_obj: (4,4) root pose at the grasp in the object frame (object centre,
+        object yaw; see module doc), the demo's real grasp pose.
+    obj_yaw_demo: the style demo's object yaw in L (rad): picks the grasp heading
+        among the object's symmetric yaws (see module doc).
+    grip_traj_real: (M,3) rows (t relative to the demo's grasp frame (s), proximal,
+        distal (real convention)): the demo's finger angles over [closing onset
+        - 0.2 s, grasp + 0.6 s] (grounding.grip_traj), commanded by `pick`.
+    grasp_q_real: (2,) finger angles at the hold (proximal, distal), real
+        convention: the table-clearance check's closed fingers.
     approach_dir_L: unit approach direction, in the object yaw frame (= in L
         for an object at yaw 0; re-yawed with the grasp, see module doc).
     pregrasp_dist: the pre-grasp sits this far back along the approach direction.
-    grasp_offset_obj: fingertip midpoint relative to the object centre, in the
-        object yaw frame (see module doc). Zero by default: the grounding
-        defines the object position AS the fingertip midpoint at the grasp.
     lift_h: straight lift of the held object after the grasp.
     transit_h: height of the held object's centre above the table in transit.
     place_release_h: gap between the object bottom and the support at release.
     speed: Cartesian speed (m/s).
-    settle_s: pause at the grasp / release pose before the gripper acts.
-    grip_s: time given to the gripper to close or open. Not in the brief's list:
-        added because a torque-capped close is slower than the command ramp
+    settle_s: pause at the grasp / release pose before the gripper acts (at the
+        grasp, the fingers go from open to the first `grip_traj_real` angles).
+    grip_s: time given to the gripper to open at the release. Not in the brief's
+        list: added because a torque-capped move is slower than the command ramp
         (1.0 s keeps margin for ramps 0.2-0.8 s; see embodiments/floating.py).
     approach_s, carry_s, retreat_s: phase timing (demo durations, see
         sampling.sample_style), the minimum total duration of the moves of the
@@ -168,11 +225,12 @@ class SkillStyle:
         slowed down uniformly to fill it, never sped up past `speed` /
         ROT_SPEED. None = moves at `speed` only.
     """
-    grasp_R_obj: np.ndarray = field(default_factory=lambda: np.array(GRASP_R_OBJ))
+    grasp_T_obj: np.ndarray = field(default_factory=lambda: np.array(GRASP_T_OBJ))
+    obj_yaw_demo: float = OBJ_YAW_DEMO
+    grip_traj_real: np.ndarray = field(default_factory=lambda: np.array(GRIP_TRAJ_REAL))
     grasp_q_real: np.ndarray = field(default_factory=lambda: np.array(GRASP_Q_REAL))
     approach_dir_L: np.ndarray = field(default_factory=lambda: np.array(APPROACH_DIR_OBJ))
     pregrasp_dist: float = PREGRASP_DIST
-    grasp_offset_obj: np.ndarray = field(default_factory=lambda: np.zeros(3))
     lift_h: float = 0.10
     transit_h: float = 0.15
     place_release_h: float = PLACE_RELEASE_H
@@ -260,17 +318,18 @@ def _grasp(state: SceneState, obj: str, style: SkillStyle):
     x, y, yaw = state.poses[obj]
     ospec = state.objects[obj]
     period = _yaw_symmetry(ospec)
-    # grasp yaw: the object yaw, modulo its symmetry, closest to 0 (L forward)
-    psi = 0.0 if period is None else yaw - period * round(yaw / period)
+    # object-frame yaw: the object yaw, modulo its symmetry, closest to the style
+    # demo's object yaw (so the grasp heading in L stays the demo's)
+    ref = style.obj_yaw_demo
+    psi = ref if period is None else yaw + period * round((ref - yaw) / period)
     Rpsi = _rz(psi)
-    R = Rpsi @ Rotation.from_matrix(np.asarray(style.grasp_R_obj, dtype=float)).as_matrix()
     a = Rpsi @ np.asarray(style.approach_dir_L, dtype=float)
     q_sim = real_grip_to_sim(np.asarray(style.grasp_q_real, dtype=float)[None])[0]
     centre = np.array([x, y, _half_height(ospec)])
-    tip = centre + Rpsi @ np.asarray(style.grasp_offset_obj, dtype=float)
-    T = np.eye(4)
-    T[:3, :3] = R
-    T[:3, 3] = tip - R @ fingertip_point_in_root(*q_sim, state.scene_xml)[:3, 3]
+    T_L_obj = np.eye(4)
+    T_L_obj[:3, :3], T_L_obj[:3, 3] = Rpsi, centre
+    T = T_L_obj @ np.asarray(style.grasp_T_obj, dtype=float)
+    R = T[:3, :3]
     # raise if any gripper geometry, visual meshes included (open, or at the close
     # target) would come within TABLE_CLEARANCE of the table
     low = min(float((T[:3, 3] + table_points_in_root(*q, state.scene_xml) @ R.T)[:, 2].min())
@@ -329,9 +388,15 @@ def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoi
     ch.move(_moved(T_grasp, -style.pregrasp_dist * a), "open")
     ch.move(T_grasp, "open")
     ch.stretch(0, scene_state.t, style.approach_s)
-    ch.wait(style.settle_s, "close")             # closing starts here
-    ch.wps[-1].close_q_real = np.array(style.grasp_q_real, dtype=float)
-    ch.wait(style.grip_s, "hold")
+    # "track" from here: the fingers are open (command 0) on arrival and move, over
+    # settle_s, to the first demo angles, then follow the demo's own finger angles
+    # (grip_traj_real, its time origin = the demo grasp frame), hand at the grasp
+    traj = np.asarray(style.grip_traj_real, dtype=float)
+    ch.wps[-1].grip, ch.wps[-1].q_real = "track", np.zeros(2)
+    t0 = ch.t + style.settle_s - traj[0, 0]      # plan time of the demo grasp frame
+    for t, *q in traj:
+        ch.wps.append(Waypoint(t0 + t, T_grasp.copy(), "track", q_real=np.array(q)))
+    ch.t = ch.wps[-1].t
     return ch.wps
 
 

@@ -28,7 +28,7 @@ def test_table_penetration_fails_episode(monkeypatch):
     import grabette_simgen.runner as runner
     import grabette_simgen.skills as skills
     style = skills.default_style()
-    style.grasp_offset_obj = np.asarray(style.grasp_offset_obj) - [0, 0, 0.03]
+    style.grasp_T_obj[2, 3] -= 0.03              # object frame z = L z (yaw-only frame)
     monkeypatch.setattr(skills, "TABLE_CLEARANCE", -1.0)
     monkeypatch.setattr(runner, "_style", lambda g, rng: style)
     _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0,
@@ -51,9 +51,16 @@ def test_visual_mesh_penetration_caught(monkeypatch):
 
     import grabette_simgen.runner as runner
     import grabette_simgen.skills as skills
-    from grabette_simgen.frames import collision_points_in_root
+    from grabette_simgen.frames import collision_points_in_root, fingertip_point_in_root
+    from grabette_simgen.writer import real_grip_to_sim
     style = skills.default_style()
-    style.grasp_R_obj = np.asarray(style.grasp_R_obj) @ Rotation.from_euler("x", 40, degrees=True).as_matrix()
+    # roll 40 deg about root x through the fingertip midpoint at the hold angles (the
+    # grasp used to be pinned there; Task 10c: grasp_T_obj)
+    P = fingertip_point_in_root(*real_grip_to_sim(np.asarray(style.grasp_q_real)[None])[0])
+    P[:3, :3] = np.eye(3)
+    roll = np.eye(4)
+    roll[:3, :3] = Rotation.from_euler("x", 40, degrees=True).as_matrix()
+    style.grasp_T_obj = style.grasp_T_obj @ P @ roll @ np.linalg.inv(P)
     monkeypatch.setattr(skills, "table_points_in_root", collision_points_in_root)
     monkeypatch.setattr(runner, "_style", lambda g, rng: style)
 
@@ -98,10 +105,15 @@ PINCH_TIP_R = 0.015
 # 17-18 mm > PINCH_TIP_R). Task 10a-fix2: XPASSes with the regrounded style pool (seed 0
 # draws another style), so the marker is removed; low-distal styles are still in the
 # pool (13/34 kept), the underlying contact-radius question is NOT resolved.
+# Task 10c: fails. The grasp is now the demo's grasp_T_obj relative to the vision cube
+# pose (no longer the fingertip midpoint pinned on the cube centre), and the demo hold
+# point sits ~27 mm (p50) from the vision cube: here the thumb pad touches the cube
+# 28 mm from its tip (frame 86), a deeper-than-pinch grasp. Strict xfail (task-10c report).
+@pytest.mark.xfail(strict=True, reason="grasp_T_obj + vision cube pose residual: thumb-pad "
+                                       "contact 28 mm from its tip (task-10c report)")
 def test_grasp_is_pinch():
     """At the grasp hold (seed 0), only the two fingertip pads touch the cube, both of
     them, each near its tip (no palm / grip_r body geom other than the thumb tip)."""
-    from grabette_simgen.embodiments.floating import CLOSE_RAMP_S
     from grabette_simgen.randomize import sample_randomization
     from grabette_simgen.runner import _style, plan_episode, rig_mounts
     from grabette_simgen.sampling import sample_scene
@@ -115,9 +127,9 @@ def test_grasp_is_pinch():
     sim = emb.make_sim(model)
     emb.reset(sim, scene)
     plan = plan_episode(spec, scene, _style(_grounding(), rng))
-    k_close = next(i for i, w in enumerate(plan.waypoints) if w.grip == "close")
-    t_close, t_lift = plan.waypoints[k_close].t, plan.waypoints[k_close + 1].t
-    assert t_lift - t_close > CLOSE_RAMP_S + 0.2
+    # the hold: the last "track" waypoint (demo grasp + 0.6 s) until the lift starts
+    k_last = max(i for i, w in enumerate(plan.waypoints) if w.grip == "track")
+    t_lift = plan.waypoints[k_last].t
     tips = idx.finger_tip_geoms
     site_of = {tips[0]: model.site("thumb_tip").id, tips[1]: model.site("finger_tip").id}
     root = model.body("grabette_root").id

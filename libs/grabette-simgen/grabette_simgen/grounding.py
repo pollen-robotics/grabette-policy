@@ -25,7 +25,8 @@ normal, origin = table point below the frame-0 root, table top at z = 0):
   localize.MIN_DETECTIONS frames give a detection. `object_pose_source`, the
   fingertip estimate, the detection spread and `grasp_T_obj` (root at the
   grasp in the object frame: box centre, object yaw) are recorded;
-* grasp-style and motion-style samples (see `_episode`).
+* grasp-style and motion-style samples (see `_episode`), incl. the real finger
+  angles around the grasp (`grip_traj_real`, from the closing onset, Task 10c).
 
 Clean-data poses: `action` rows are `T_anchor . T0^-1 . T_t` with action[0] ==
 T_anchor exactly, and action[t] is the pose AT frame t (the gripper part of
@@ -64,6 +65,9 @@ CROSSCHECK_TOL = 0.005   # fingertip midpoint: floating scene vs openarm_gripett
 MIN_KEPT = 0.8           # `simgen ground` fails below this kept fraction
 VISION_FROM_S = 2.0      # object localization window: [grasp - 2.0 s, grasp - 0.3 s]
 VISION_TO_S = 0.3        # (fingers still open, object not yet moved by them)
+ONSET_FRAC = 0.05        # closing onset: last pre-grasp frame within this x range of the pre-grasp min
+GRIP_PRE_S = 0.2         # grip_traj_real window: [onset - 0.2 s, grasp + 0.6 s]
+GRIP_POST_S = 0.6
 
 
 @dataclass(frozen=True)
@@ -201,6 +205,24 @@ def cam0_poses(T_L: np.ndarray, ks, dt: float, fps: int) -> dict[int, np.ndarray
     return dict(zip(ks, interp_poses(T_L, np.asarray(ks, dtype=float) + dt * fps)))
 
 
+def closing_onset(proximal, g: int) -> int:
+    """Closing onset: the last frame before grasp frame g where the proximal angle is
+    within ONSET_FRAC of the episode's proximal range above its pre-grasp minimum.
+    (A fraction of the range, as THR_FRAC: real "open" sits anywhere in 0.07-0.7 rad.)"""
+    x = np.asarray(proximal, dtype=float).ravel()
+    pre = x[:g]
+    near = np.nonzero(pre <= pre.min() + ONSET_FRAC * (x.max() - x.min()))[0]
+    return int(near[-1])
+
+
+def grip_traj(q_real: np.ndarray, g: int, fps: int) -> list[list[float]]:
+    """Rows (t - t_grasp (s), proximal, distal) of the real finger angles over
+    [closing onset - GRIP_PRE_S, grasp + GRIP_POST_S] (clamped to the episode)."""
+    k0 = max(0, closing_onset(q_real[:, 0], g) - round(GRIP_PRE_S * fps))
+    k1 = min(len(q_real) - 1, g + round(GRIP_POST_S * fps))
+    return [[(k - g) / fps, float(q_real[k, 0]), float(q_real[k, 1])] for k in range(k0, k1 + 1)]
+
+
 def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
              corr=((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))) -> dict:
     """Everything one kept episode contributes, in L (lengths m, angles deg, times s).
@@ -240,6 +262,8 @@ def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
         # angle between the optical axis and straight down (-n = -z in L)
         "grasp_tilt_deg": math.degrees(math.acos(float(np.clip(-R_g[2, 2], -1.0, 1.0)))),
         "grasp_q_real": np.median(a[lo:hi + 1, 6:8], axis=0),
+        "grip_onset_frame": closing_onset(a[:, 6], g),
+        "grip_traj_real": grip_traj(a[:, 6:8], g, fps),
         "approach_dir_L": approach / na if na > 1e-6 else np.zeros(3),   # zero = no motion
         "pregrasp_dist": float(np.linalg.norm(P[back(PREGRASP_S)] - P[g])),
         "lift_h": float(z_lift - P[g, 2]),

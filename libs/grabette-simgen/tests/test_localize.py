@@ -55,8 +55,8 @@ def _sim_views(seed: int):
     sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(emb.rig))
     style = sample_style(g, rng)
     plan = plan_episode(spec, scene, style)
-    i_close = next(i for i, w in enumerate(plan.waypoints) if w.grip == "close")
-    t_grasp = plan.waypoints[i_close - 1].t                 # arrival at the grasp pose
+    # arrival at the grasp pose = the first "track" waypoint (Task 10c; was the one before "close")
+    t_grasp = next(w.t for w in plan.waypoints if w.grip == "track")
     ts = np.linspace(max(0.0, t_grasp - 2.0), t_grasp - 0.3, 5)
     poses = [np.asarray(scene.start_T_L, dtype=float)] + [plan.sample(t)[0] for t in ts]
 

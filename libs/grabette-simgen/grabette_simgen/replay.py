@@ -4,17 +4,22 @@ Each kept grounding episode is replayed in a scene built from that episode's
 own grounding (object / target pose, start pose, no randomization). The
 gripper follows the REAL pose path (the grounding rig's pose frame, the floating
 scene's root), re-anchored back into L (`grounding.root_poses_L`, the same
-reconstruction as the grounding). Only the
-pose path comes from the data: the fingers get the floating embodiment's
-ramped, torque-capped "close" toward the episode's `grasp_q_real` from the
-detected grasp frame, and "open" from the detected release frame.
+reconstruction as the grounding). The fingers
+too (Task 10c): every frame commands its own real (proximal, distal) angles
+("track" grip mode: the embodiment's ONE global actuator lead, torque-capped,
+no per-episode timing).
 
-Success = the task predicates only. Gripper-table penetration is measured
+Success = the task predicates only; a failure gets a type (`failure_type`). Gripper-table penetration is measured
 (all gripper mesh vertices, visual ones included, as runner.run_episode) but
 does not fail a replay: a real path going through the sim table is evidence
 about the sim (mesh, table plane, grasp point), not a failed demo.
 
 Per-episode diagnostics (`info["diag"]`, one CSV row; lengths mm, angles deg):
+* failure_type, device_id (recording unit);
+* hold_err_grasp_mm: sim cube centre minus the hold point (fingertip midpoint at
+  `grasp_q_real` on the sim root) at the grasp frame, norm; min_tip_gap_closing_mm:
+  over [closing onset, grasp + GRIP_POST_S], the smallest value of the larger of
+  the two fingertip sites' distances to the cube surface (both timing-independent);
 * max_table_penetration_mm (sim, physics) and the lowest gripper mesh then
   (`pen_mesh`), its time and phase (approach / carry / retreat);
 * kin_pen_mm / kin_pen_grasp_mm: the same, purely kinematic (the real pose
@@ -41,8 +46,8 @@ import mujoco
 import numpy as np
 
 from .frames import fingertip_point_in_root, mesh_points_in_root
-from .grounding import _read_clean, root_poses_L
-from .predicates import evaluate_success
+from .grounding import GRIP_POST_S, _read_clean, closing_onset, root_poses_L
+from .predicates import _container_rect, evaluate_success
 from .runner import LIFT_CHECK_H, SETTLE_S, TABLETOP_GEOM, _gripper_mesh_verts
 from .sampling import _POSE_KEY, SceneSample
 from .scene import build_scene
@@ -51,6 +56,9 @@ from .writer import real_grip_to_sim
 
 GRASP_WINDOW_S = 0.5     # min fingertip-cube distance searched within +- this of the grasp
 TIP_SITES = ("thumb_tip", "finger_tip")
+# A held 25 mm cube's centre stays within ~15 mm of the fingertip midpoint; past
+# this it has left the fingers ("slipped", see failure_type).
+SLIP_DIST = 0.03
 
 _CLEAN_CACHE: dict[str, tuple] = {}
 
@@ -89,14 +97,13 @@ def scene_from_episode(spec, e: dict, rig=None) -> SceneSample:
                        cam0_mount_deg=None if rig is None else rig.cam0_mount(e.get("device_id")))
 
 
-def replay_plan(T_L: np.ndarray, e: dict, fps: int) -> Plan:
-    """One waypoint per real frame (pose = the real root pose in L); "close"
-    toward `grasp_q_real` on [grasp, release), "open" otherwise; then SETTLE_S
-    open at the last pose, as runner.plan_episode."""
-    g, r = int(e["grasp_frame"]), int(e["release_frame"])
-    q = np.asarray(e["grasp_q_real"], dtype=float)
-    wps = [Waypoint(k / fps, T_L[k], "close" if g <= k < r else "open",
-                    q if g <= k < r else None) for k in range(len(T_L))]
+def replay_plan(T_L: np.ndarray, q_real: np.ndarray, fps: int) -> Plan:
+    """One waypoint per real frame: pose = the real root pose in L, fingers = that
+    frame's own real (proximal, distal) angles ("track": the embodiment's one global
+    actuator lead, no per-episode timing); then SETTLE_S open at the last pose, as
+    runner.plan_episode."""
+    wps = [Waypoint(k / fps, T_L[k], "track", q_real=np.asarray(q_real[k], dtype=float))
+           for k in range(len(T_L))]
     wps.append(Waypoint((len(T_L) - 1) / fps + SETTLE_S, T_L[-1], "open"))
     return Plan(wps)
 
@@ -113,6 +120,27 @@ def _phase(k: int, g: int, r: int) -> str:
     return "approach" if k < g else ("carry" if k < r else "retreat")
 
 
+def failure_type(ok: bool, detail: dict, max_lift: float, tip_dist, lift, in_rect, r: int) -> str:
+    """Why a replay failed ("" if it succeeded), from per-frame traces of the picked
+    object: tip_dist = fingertip midpoint to object centre (m), lift = object rise
+    above its spawn z (m), in_rect = object centre over the target's opening; r =
+    the real release frame.
+    not_grasped: never lifted LIFT_CHECK_H; slipped: lifted, then away from the
+    fingertips (> SLIP_DIST) before the release; dropped_outside / inside_failed:
+    held until the release, let go away from / over the target's opening, but not
+    inside at the end; other: inside, another predicate failed (released, settled)."""
+    if ok:
+        return ""
+    if max_lift < LIFT_CHECK_H:
+        return "not_grasped"
+    k_lift = int(np.argmax(np.asarray(lift) >= LIFT_CHECK_H))
+    if (np.asarray(tip_dist[k_lift:r]) > SLIP_DIST).any():
+        return "slipped"
+    if not detail.get("inside", True):
+        return "inside_failed" if in_rect[min(r, len(in_rect) - 1)] else "dropped_outside"
+    return "other"
+
+
 def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> tuple[bool, dict]:
     """Replay clean episode `episode_id` (a kept grounding episode) in its own scene.
 
@@ -124,6 +152,10 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     if e is None:
         raise KeyError(f"episode {episode_id} is not a kept grounding episode")
     actions, fps = _clean(clean_root)
+    # the plan runs one waypoint per real frame at the embodiment's rate: they must agree
+    # (the red-cube clean data is labelled 30 fps; see the fps note in rig / grounding)
+    if fps != emb.fps:
+        raise ValueError(f"replay: dataset fps {fps} != embodiment '{emb.name}' fps {emb.fps}")
     a = actions[episode_id]
     T_L = root_poses_L(a, np.asarray(e["start_T_L"], dtype=float), *grounding.rig.pose_correction)
     rig = getattr(emb, "rig", None)
@@ -134,16 +166,20 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     model, idx = build_scene(spec, emb, scene, None)
     sim = emb.make_sim(model)
     emb.reset(sim, scene)
-    plan = replay_plan(T_L, e, fps)
+    plan = replay_plan(T_L, a[:, 6:8], fps)
 
     picked = [p["object"] for call in spec.solver for n, p in call.items() if n == "pick"]
     obj = picked[0]
+    target = next(p["target"] for call in spec.solver for n, p in call.items() if n == "place")
+    half = np.asarray(spec.objects[obj].size, dtype=float) / 2     # box (detected object)
     table = model.geom(TABLETOP_GEOM).id
     verts = _gripper_mesh_verts(model, idx.gripper_bodies)
     tips = [model.site(s).id for s in TIP_SITES]
+    root = model.body(emb.gripper_root_body).id
     max_lift = {o: -np.inf for o in picked}
     pen = {"depth": 0.0, "geom": None, "frame": None}
-    tip_xyz, obj_xyz = [], []
+    tip_xyz, obj_xyz, gap, in_rect, T_root = [], [], [], [], []
+    hx, hy, _ = _container_rect(idx, target)
 
     def track(k, s):
         d = s.data
@@ -156,6 +192,17 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
                 pen.update(depth=depth, geom=gid, frame=k)
         tip_xyz.append(0.5 * (d.site_xpos[tips[0]] + d.site_xpos[tips[1]]))
         obj_xyz.append(d.xipos[idx.body[obj]].copy())
+        # each fingertip site's distance to the cube's surface (0 inside); the larger one
+        R_o, p_o = d.xmat[idx.body[obj]].reshape(3, 3), d.xpos[idx.body[obj]]
+        gap.append(max(float(np.linalg.norm(np.maximum(np.abs(R_o.T @ (d.site_xpos[t] - p_o)) - half, 0.0)))
+                       for t in tips))
+        # object centre over the target's opening (container frame, as predicates.inside)
+        b = idx.body[target]
+        p = d.xmat[b].reshape(3, 3).T @ (d.xipos[idx.body[obj]] - d.xpos[b])
+        in_rect.append(abs(p[0]) <= hx and abs(p[1]) <= hy)
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = d.xmat[root].reshape(3, 3), d.xpos[root]
+        T_root.append(T)
 
     emb.execute(sim, plan, track, render=False)
     mujoco.mj_forward(sim.model, sim.data)
@@ -167,6 +214,8 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
                   else "failed:" + "+".join(k for k, v in detail.items() if not v))
 
     tip_xyz, obj_xyz = np.asarray(tip_xyz), np.asarray(obj_xyz)
+    ftype = failure_type(ok, detail, max_lift[obj], np.linalg.norm(tip_xyz - obj_xyz, axis=1),
+                         np.asarray(obj_xyz[:, 2] - idx.spawn_z[obj]), in_rect, r)
     rel = tip_xyz[g] - obj_xyz[g]
     w = round(GRASP_WINDOW_S * fps)
     win = slice(max(0, g - w), min(len(tip_xyz), g + w + 1))
@@ -174,13 +223,23 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     # grounding's grasp point (fingertip midpoint at the grasp-FRAME angles) vs the
     # same at the hold angles (grasp_q_real), both at the grasp-frame pose, in L
     q_g, q_h = real_grip_to_sim(np.stack([a[g, 6:8], np.asarray(e["grasp_q_real"])]))
-    bias = T_L[g, :3, :3] @ (fingertip_point_in_root(*q_g, scene_xml)[:3, 3]
-                             - fingertip_point_in_root(*q_h, scene_xml)[:3, 3])
+    tip_h = fingertip_point_in_root(*q_h, scene_xml)
+    bias = T_L[g, :3, :3] @ (fingertip_point_in_root(*q_g, scene_xml)[:3, 3] - tip_h[:3, 3])
+    # timing-independent geometry: the sim cube vs the hold point (fingertip midpoint at
+    # the hold angles, on the sim root) at the grasp frame; the closest both fingertips
+    # get to the cube's surface over the closing [onset, grasp + GRIP_POST_S]
+    hold_err = obj_xyz[g] - (T_root[g] @ tip_h)[:3, 3]
+    onset = closing_onset(a[:, 6], g)
+    close_win = slice(onset, min(len(gap), g + round(GRIP_POST_S * fps) + 1))
     if pen["geom"] is None:
         pen_mesh = ""
     else:
         pen_mesh = model.geom(pen["geom"]).name or model.mesh(model.geom_dataid[pen["geom"]]).name
     diag = {
+        "failure_type": ftype,
+        "device_id": e.get("device_id") or "",
+        "hold_err_grasp_mm": round(float(np.linalg.norm(hold_err)) * 1e3, 3),
+        "min_tip_gap_closing_mm": round(float(min(gap[close_win])) * 1e3, 3),
         "max_table_penetration_mm": round(pen["depth"] * 1e3, 3),
         "pen_mesh": pen_mesh,
         "pen_t_s": "" if pen["frame"] is None else round(pen["frame"] / fps, 3),
@@ -256,12 +315,25 @@ def summary(rows: list[dict]) -> str:
     lines = [f"success rate: {ok}/{n} = {ok / n:.0%}"]
     for reason, c in Counter(r["reason"] for r in rows if not r["success"]).most_common():
         lines.append(f"  {c:4d}  {reason}")
+    # failures by type, overall and per recording device
+    types = Counter(r.get("failure_type") or r["reason"] for r in rows if not r["success"])
+    if types:
+        lines.append("failure types: " + ", ".join(f"{t} {c}" for t, c in types.most_common()))
+    for dev in sorted({r.get("device_id") or "?" for r in rows}):
+        sub = [r for r in rows if (r.get("device_id") or "?") == dev]
+        k = sum(r["success"] for r in sub)
+        ft = Counter(r.get("failure_type") or r["reason"] for r in sub if not r["success"])
+        lines.append(f"device {dev}: {k}/{len(sub)} = {k / len(sub):.0%}"
+                     + "".join(f", {t} {c}" for t, c in ft.most_common()))
     fails = [r for r in rows if not r["success"]]
     if fails:
-        lines.append(f"{'episode':>8}  {'min tip-cube (mm)':>17}  {'tilt':>6}  reason")
+        lines.append(f"{'episode':>8}  {'hold err (mm)':>13}  {'tip gap (mm)':>12}  {'tilt':>6}  "
+                     f"type / reason / device")
         for r in fails:
-            lines.append(f"{r['episode']:>8}  {r.get('min_tip_cube_mm', math.nan):>17}  "
-                         f"{r.get('grasp_tilt_deg', math.nan):>6}  {r['reason']}")
+            lines.append(f"{r['episode']:>8}  {r.get('hold_err_grasp_mm', math.nan):>13}  "
+                         f"{r.get('min_tip_gap_closing_mm', math.nan):>12}  "
+                         f"{r.get('grasp_tilt_deg', math.nan):>6}  {r.get('failure_type', '')} / "
+                         f"{r['reason']} / {r.get('device_id', '')}")
     tilt = [r.get("grasp_tilt_deg", math.nan) for r in rows]
     for key, label in (("max_table_penetration_mm", "penetration (sim)"),
                        ("kin_pen_mm", "penetration (kinematic)"),
@@ -274,7 +346,8 @@ def summary(rows: list[dict]) -> str:
         over = sum(x > 1.0 for x in v)
         lines.append(f"{label} mm: p50 {p[0]:.2f}  p90 {p[1]:.2f}  max {p[2]:.2f}  "
                      f"(>1 mm: {over}/{n});  corr with tilt: pearson {pr:.2f}, spearman {sr:.2f}")
-    for key in ("tip_dz_grasp_mm", "tip_dxy_grasp_mm", "min_tip_cube_mm", "grasp_point_z_mm",
+    for key in ("hold_err_grasp_mm", "min_tip_gap_closing_mm",
+                "tip_dz_grasp_mm", "tip_dxy_grasp_mm", "min_tip_cube_mm", "grasp_point_z_mm",
                 "grasp_point_bias_xy_mm", "grasp_point_bias_z_mm"):
         v = [r[key] for r in rows if key in r]
         if len(v) == n:

@@ -3,10 +3,10 @@ from pathlib import Path
 import mujoco
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 import grabette_simgen
 from grabette_simgen.rig import default_rig
-from grabette_simgen.frames import fingertip_point_in_root
 from grabette_simgen.grounding import Grounding
 from grabette_simgen.registry import SKILLS
 from grabette_simgen.skills import TABLE_CLEARANCE, SceneState, default_style, pick, place
@@ -40,17 +40,17 @@ def _obj_yaw(T, style):
     """Object-frame yaw the grasp at T was built in: its heading minus the style's own
     heading in the object frame (not 0 since the object yaw is the measured cube yaw,
     Task 10a-fix, rather than the grasp heading)."""
-    return _heading(T) - _heading(np.asarray(style.grasp_R_obj))
+    return _heading(T) - _heading(np.asarray(style.grasp_T_obj))
+
+
+def _T_L_obj(x, y, yaw):
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = _rz(yaw), [x, y, CUBE_HALF]
+    return T
 
 
 def test_skills_registered():
     assert SKILLS["pick"] is pick and SKILLS["place"] is place
-
-
-def _tip_mid(T, style):
-    """Fingertip midpoint in L for root pose T, fingers at the style's close target."""
-    q_sim = sim_grip_to_real(np.asarray(style.grasp_q_real)[None])[0]
-    return (T @ fingertip_point_in_root(*q_sim))[:3, 3]
 
 
 def _under_root(m, b, root):
@@ -59,9 +59,9 @@ def _under_root(m, b, root):
     return b == root
 
 
-def _lowest_pad_z(T, q_sim):
+def _lowest_pad_z(T, q_sim, scene_xml=None):
     """Lowest z in L of ALL the gripper's mesh geoms (visual included), root at T."""
-    m = mujoco.MjModel.from_xml_path(str(default_rig().scene_xml))
+    m = mujoco.MjModel.from_xml_path(str(scene_xml or default_rig().scene_xml))
     d = mujoco.MjData(m)
     d.qpos[m.joint("proximal").qposadr[0]], d.qpos[m.joint("distal").qposadr[0]] = q_sim
     mujoco.mj_kinematics(m, d)
@@ -80,35 +80,90 @@ def _lowest_pad_z(T, q_sim):
     return min(zs)
 
 
+def _check_grasp_pose(T, expected, style, scene_xml=None):
+    """T == expected (x, y, rotation), z the same or raised exactly enough to keep every
+    gripper mesh vertex TABLE_CLEARANCE above the table (never lower). Returns the raise (m)."""
+    np.testing.assert_allclose(T[:3, :3], expected[:3, :3], atol=1e-6)
+    np.testing.assert_allclose(T[:2, 3], expected[:2, 3], atol=1e-6)
+    dz = T[2, 3] - expected[2, 3]
+    assert dz >= -1e-9
+    if dz > 1e-6:
+        q_sim = sim_grip_to_real(np.asarray(style.grasp_q_real)[None])[0]
+        low = min(_lowest_pad_z(T, [0.0, 0.0], scene_xml), _lowest_pad_z(T, q_sim, scene_xml))
+        assert abs(low - TABLE_CLEARANCE) < 1e-4
+    return dz
+
+
 @pytest.mark.parametrize("yaw", [0.0, 0.3, -0.7, 1.4, 3.0])
-def test_pick_uses_fingertips(yaw):
-    """Last pick waypoint: the fingertip midpoint (at the close target) is on the cube
-    centre + grasp offset (object yaw frame), within 1 mm; only raised, if at all, to
-    keep the pads above the table. Orientation = demo grasp_R_obj re-yawed with the cube."""
+def test_pick_uses_grasp_T_obj(yaw):
+    """Last pick waypoint: root = T_L_obj(psi) @ grasp_T_obj, psi = the cube yaw modulo
+    its 90 deg symmetry closest to the style demo's object yaw; only raised, if at all,
+    to keep the gripper above the table. The fingers follow grip_traj_real ("track")."""
     state = _state(cube=(0.20, 0.05, yaw))
     style = default_style()
     wps = pick(state, "cube", style)
     assert wps[0].t > state.t and all(a.t < b.t for a, b in zip(wps, wps[1:]))
     last = wps[-1].T_L
-    # yaw follows the object yaw modulo the cube's 90 deg symmetry
     psi = _obj_yaw(last, style)
     k = (psi - yaw) / (np.pi / 2)
     assert abs(k - round(k)) < 1e-6
-    np.testing.assert_allclose(last[:3, :3], _rz(psi) @ np.asarray(style.grasp_R_obj), atol=1e-6)
-    centre = np.array([0.20, 0.05, CUBE_HALF])
-    expected = centre + _rz(psi) @ np.asarray(style.grasp_offset_obj)
-    tip = _tip_mid(last, style)
-    assert np.linalg.norm(tip[:2] - expected[:2]) < 1e-3
-    lift = TABLE_CLEARANCE - min(_lowest_pad_z(last, [0.0, 0.0]),
-                                 _lowest_pad_z(last, sim_grip_to_real(
-                                     np.asarray(style.grasp_q_real)[None])[0]))
-    # z: on target, or raised exactly enough to clear the table (never lower)
-    assert tip[2] >= expected[2] - 1e-3
-    assert abs(tip[2] - expected[2]) < 1e-3 or abs(lift) < 1e-4
-    # the gripper ends closed on the cube, at the demo close target
-    close = [w for w in wps if w.grip == "close"]
-    assert len(close) == 1
-    np.testing.assert_allclose(close[0].close_q_real, style.grasp_q_real)
+    assert abs(psi - style.obj_yaw_demo) <= np.pi / 4 + 1e-9
+    _check_grasp_pose(last, _T_L_obj(0.20, 0.05, psi) @ style.grasp_T_obj, style)
+    # track waypoints: open (0) on arrival, then the demo angles at their demo times,
+    # all at the grasp pose
+    track = [w for w in wps if w.grip == "track"]
+    traj = np.asarray(style.grip_traj_real)
+    assert len(track) == len(traj) + 1 and not any(w.grip == "close" for w in wps)
+    np.testing.assert_allclose(track[0].q_real, [0.0, 0.0])
+    np.testing.assert_allclose([w.q_real for w in track[1:]], traj[:, 1:])
+    np.testing.assert_allclose(np.diff([w.t for w in track[1:]]), np.diff(traj[:, 0]), atol=1e-9)
+    assert track[1].t - track[0].t == pytest.approx(style.settle_s)
+    for w in track:
+        np.testing.assert_allclose(w.T_L, last, atol=1e-12)
+
+
+def test_grasp_heading_snap_follows_demo():
+    """The cube's 90 deg symmetry is resolved toward the demo's object yaw, not toward 0:
+    demo yaw -40 deg, cube at +40 deg -> object frame at -50 deg (the old rule took +40,
+    turning the grasp 90 deg away from the demo heading)."""
+    style = default_style()
+    style.obj_yaw_demo = np.radians(-40.0)
+    wps = pick(_state(cube=(0.20, 0.05, np.radians(40.0))), "cube", style)
+    psi = _obj_yaw(wps[-1].T_L, style)
+    assert np.degrees(psi) == pytest.approx(-50.0, abs=1e-6)
+
+
+def test_grasp_pose_reproduces_demo():
+    """10 grounded episodes: the skill's grasp pose with the episode's own style and scene
+    is the real root pose at its grasp frame (grounding.root_poses_L) within 1 mm / 0.5
+    deg, except for the table-clearance raise (z only, exactly to TABLE_CLEARANCE)."""
+    from grabette_simgen.grounding import load_grounding, root_poses_L
+    from grabette_simgen.replay import _clean, evenly_spaced, scene_from_episode
+    from grabette_simgen.sampling import episode_style
+    clean = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean")
+    if not clean.is_dir():
+        pytest.skip("red-cube clean data absent")
+    spec = load_task(RED_CUBE)
+    g = load_grounding(RED_CUBE, spec, pool=False)
+    actions, _ = _clean(clean)
+    rig = g.rig
+    raised = 0
+    for i in evenly_spaced(len(g.episodes), 10):
+        e = g.episodes[i]
+        T_real = root_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"]),
+                              *rig.pose_correction)[e["grasp_frame"]]
+        scene = scene_from_episode(spec, e, rig)
+        state = SceneState(poses=dict(scene.poses), objects=dict(spec.objects),
+                           T_L=scene.start_T_L, scene_xml=rig.scene_xml)
+        T = pick(state, "cube", episode_style(e))[-1].T_L
+        ang = np.degrees(np.linalg.norm(Rotation.from_matrix(T[:3, :3].T @ T_real[:3, :3]).as_rotvec()))
+        assert ang < 0.5, f"episode {e['episode']}: {ang:.3f} deg"
+        assert np.linalg.norm(T[:2, 3] - T_real[:2, 3]) < 1e-3, f"episode {e['episode']}"
+        dz = T[2, 3] - T_real[2, 3]
+        if abs(dz) >= 1e-3:                       # only the clearance raise may move it
+            _check_grasp_pose(T, T_real, episode_style(e), rig.scene_xml)
+            raised += 1
+    assert raised < 10                            # most demo grasps are reproduced as is
 
 
 def test_pick_approaches_along_approach_dir():
@@ -148,12 +203,16 @@ def test_default_style_is_grounding_medoid():
     e = E[int(np.argmin(d))]
     style = default_style()
     yaw = e["object_pose_L"][2]
-    np.testing.assert_allclose(style.grasp_R_obj, _rz(-yaw) @ np.array(e["grasp_R_L"]), atol=1e-6)
+    np.testing.assert_allclose(style.grasp_T_obj, e["grasp_T_obj"], atol=1e-6)
+    np.testing.assert_allclose(style.grasp_T_obj[:3, :3], _rz(-yaw) @ np.array(e["grasp_R_L"]),
+                               atol=1e-6)
+    assert style.obj_yaw_demo == pytest.approx(yaw, abs=1e-9)
+    np.testing.assert_allclose(style.grip_traj_real, e["grip_traj_real"], atol=1e-6)
     np.testing.assert_allclose(style.grasp_q_real, e["grasp_q_real"], atol=1e-6)
     np.testing.assert_allclose(style.approach_dir_L, _rz(-yaw) @ np.array(e["approach_dir_L"]),
                                atol=1e-6)
     assert abs(style.pregrasp_dist - e["pregrasp_dist"]) < 1e-6
-    tilt = np.degrees(np.arccos(-style.grasp_R_obj[2, 2]))
+    tilt = np.degrees(np.arccos(-style.grasp_T_obj[2, 2]))
     assert 45 < tilt < 62                          # demo p10-p90: 46.5-60.3 deg
 
 

@@ -94,7 +94,7 @@ def test_grounded_needs_grounding():
 
 def _source(g, style):
     """The real episodes a style can come from: (tilt, grasp_q_real) within the jitter."""
-    tilt = math.degrees(math.acos(-style.grasp_R_obj[2, 2]))
+    tilt = math.degrees(math.acos(-style.grasp_T_obj[2, 2]))
     return [e for e in g.episodes
             if abs(e["grasp_tilt_deg"] - tilt) <= STYLE_JITTER_DEG + 1e-6
             and np.all(np.abs(np.subtract(e["grasp_q_real"], style.grasp_q_real))
@@ -116,8 +116,16 @@ def test_style_is_one_real_episode():
         e = src[0]
         R_obj = _rz(-e["object_pose_L"][2]) @ np.asarray(e["grasp_R_L"])
         # orientation jitter: rotation angle between the episode's grasp and the style's
-        cos = (np.trace(R_obj.T @ style.grasp_R_obj) - 1) / 2
+        cos = (np.trace(R_obj.T @ style.grasp_T_obj[:3, :3]) - 1) / 2
         assert math.degrees(math.acos(np.clip(cos, -1, 1))) <= STYLE_JITTER_DEG + 1e-6
+        # the same episode's grasp pose (centre-relative position, jitter = a rotation
+        # about the object centre) and finger trajectory (+ the same finger jitter)
+        assert np.linalg.norm(style.grasp_T_obj[:3, 3]) == pytest.approx(
+            np.linalg.norm(np.asarray(e["grasp_T_obj"])[:3, 3]), abs=1e-9)
+        assert style.obj_yaw_demo == e["object_pose_L"][2]
+        dq = np.subtract(style.grasp_q_real, e["grasp_q_real"])
+        traj = np.asarray(e["grip_traj_real"])
+        np.testing.assert_allclose(style.grip_traj_real, np.c_[traj[:, :1], traj[:, 1:] + dq])
 
 
 def test_style_pool_whitelist():
@@ -164,12 +172,9 @@ def _solve(seed0: int, n: int = 20):
 # the brief's 2/163; seed0 2000 now passes (strict xfail removed for it), 1000 still fails.
 # Task 10a-mount (regrounded with per-unit cam0 mounts): 2000 is 18/20 (2002, 2007
 # not_lifted), 1000 is 16/20.
-@pytest.mark.parametrize("seed0", [
-    2000,
-    pytest.param(1000, marks=pytest.mark.xfail(
-        strict=True, reason="4/163 grounded start poses below the table with the hand-eye "
-                            "correction (task-10a-fix2 report)")),
-])
+# Task 10c (grasp_T_obj + "track" demo finger angles, new style pool): 2000 is 20/20,
+# 1000 is 18/20 (1002, 1017 table_penetration), so the strict xfail on 1000 is removed.
+@pytest.mark.parametrize("seed0", [2000, 1000])
 def test_solve_grounded(seed0):
     res = _solve(seed0)
     ok = sum(r[1] for r in res)

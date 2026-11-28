@@ -162,6 +162,31 @@ def test_close_targets_waypoint_q():
     np.testing.assert_allclose(ctrl[-1], [-0.9, 0.7], atol=1e-9)
 
 
+def test_track_mode_follows_traj():
+    """Free fingers (no object) follow a commanded grip_traj_real (the default style's,
+    after a settle-long move from open as `pick` plans it) within 0.05 rad, with the
+    embodiment's global lead TRACK_LEAD_S; "hold" afterwards keeps the last command."""
+    from grabette_simgen.skills import default_style
+    from grabette_simgen.writer import sim_grip_to_real
+    T0 = _T(R_DOWN, [0.10, 0.0, 0.25])
+    emb, sim, _ = _build(T0)
+    traj = np.asarray(default_style().grip_traj_real)
+    t0 = 0.4 - traj[0, 0]                              # plan time of the demo grasp frame
+    plan = Plan([Waypoint(0.0, T0, "track", q_real=np.zeros(2)),
+                 *[Waypoint(t0 + t, T0, "track", q_real=np.array(q)) for t, *q in traj],
+                 Waypoint(t0 + traj[-1, 0] + 0.5, T0, "hold")])
+    q, ctrl = [], []
+    emb.execute(sim, plan, lambda k, s: (q.append(sim_grip_to_real(s.get_joint_positions()[None])[0]),
+                                         ctrl.append(s.data.ctrl.copy())), render=False)
+    q = np.asarray(q)
+    t = np.arange(len(q)) / 30
+    on = (t >= t0 + traj[0, 0]) & (t <= t0 + traj[-1, 0])
+    want = np.stack([np.interp(t[on], t0 + traj[:, 0], traj[:, j]) for j in (1, 2)], axis=1)
+    err = np.abs(q[on] - want).max()
+    assert err < 0.05, f"max tracking error {err:.3f} rad"
+    np.testing.assert_allclose(ctrl[-1], sim_grip_to_real(traj[-1:, 1:])[0], atol=1e-9)
+
+
 @pytest.mark.parametrize("name", ["grabette_root"])
 def test_floating_index_has_gripper(name):
     _, sim, idx = _build(_T(R_DOWN, [0.1, 0.0, 0.2]))
