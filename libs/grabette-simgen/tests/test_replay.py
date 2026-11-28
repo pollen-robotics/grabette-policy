@@ -116,8 +116,8 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # old fingertip-pinned grasp: 0.0 mm with either replay. The grasp_T_obj pose sits at
 # the table-clearance limit (generation 0.38 mm), and re-commanding that ACHIEVED path
 # through the compliant weld sags ~1.2 mm more. Strict xfail on that 1 mm check.
-@pytest.mark.xfail(strict=True, reason="10c grasp_T_obj pose at the clearance limit: replayed "
-                                       "weld path dips 1.57 mm (recorded 0.38); task-10c report")
+# Task 10c fix round 2 (grasp_T_obj taken at the finger contact frame, new style pool):
+# XPASSes (not isolated: the seed-0 draw now comes from the 156-style pool), marker removed.
 def test_replay_roundtrip_synthetic(roundtrip):
     """Replaying a successful scripted episode from its own grounding succeeds."""
     from grabette_simgen.replay import replay_episode
@@ -201,6 +201,10 @@ def test_track_lead_matches_constant():
 # landed below the gate by user decision. The failures are geometric (not_grasped:
 # a fingertip never within 5 mm of the cube in 23/26; slipped during the carry;
 # sim cube vs hold point p50 27 mm), see the task-10c report. Strict: a fix flips it.
+# Fix round 2 (contact-frame grasp_T_obj; the replay does not use it): still 14/20, all
+# 163 unchanged at 125 (77%). At the contact frame the failures' thumb pad is 3.8 mm off
+# the cube (p50; successes -1.4), consistent with the per-device vision residual
+# (gap-check report), not with the old 27 mm definitional gap.
 @pytest.mark.xfail(strict=True, reason="real replay 14/20 = 70% < 0.8: geometry residual "
                                        "(task-10c report)")
 def test_replay_real_rate():

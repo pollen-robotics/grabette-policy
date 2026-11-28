@@ -172,7 +172,7 @@ def test_track_mode_follows_traj():
     T0 = _T(R_DOWN, [0.10, 0.0, 0.25])
     emb, sim, _ = _build(T0)
     traj = np.asarray(default_style().grip_traj_real)
-    t0 = 0.4 - traj[0, 0]                              # plan time of the demo grasp frame
+    t0 = 0.4 - traj[0, 0]                              # plan time of the demo contact frame
     plan = Plan([Waypoint(0.0, T0, "track", q_real=np.zeros(2)),
                  *[Waypoint(t0 + t, T0, "track", q_real=np.array(q)) for t, *q in traj],
                  Waypoint(t0 + traj[-1, 0] + 0.5, T0, "hold")])

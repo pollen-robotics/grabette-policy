@@ -16,10 +16,15 @@ about the sim (mesh, table plane, grasp point), not a failed demo.
 
 Per-episode diagnostics (`info["diag"]`, one CSV row; lengths mm, angles deg):
 * failure_type, device_id (recording unit);
-* hold_err_grasp_mm: sim cube centre minus the hold point (fingertip midpoint at
-  `grasp_q_real` on the sim root) at the grasp frame, norm; min_tip_gap_closing_mm:
-  over [closing onset, grasp + GRIP_POST_S], the smallest value of the larger of
-  the two fingertip sites' distances to the cube surface (both timing-independent);
+* at the finger contact frame (`grip_contact_frame`, Task 10c fix 2; the grasp
+  frame is ~0.28 s earlier, hand still moving in): hold_err_contact_mm, sim cube
+  centre minus the hold point (fingertip-site midpoint at `grasp_q_real` on the sim
+  root), norm (includes a ~10 mm z term by definition: the tip sites pinch the cube
+  low); pad_thumb_mm / pad_finger_mm, signed distance of each soft-tip collision
+  geom to the cube (mj_geomDistance, < 0 = penetration; a centred grasp has both
+  ~0, their half-difference is the off-centre offset along the jaw);
+  min_tip_gap_closing_mm: over [closing onset, contact + GRIP_POST_S], the smallest
+  value of the larger of the two fingertip sites' distances to the cube surface;
 * max_table_penetration_mm (sim, physics) and the lowest gripper mesh then
   (`pen_mesh`), its time and phase (approach / carry / retreat);
 * kin_pen_mm / kin_pen_grasp_mm: the same, purely kinematic (the real pose
@@ -164,6 +169,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     rig = getattr(emb, "rig", None)
     scene_xml = None if rig is None else rig.scene_xml
     g, r = int(e["grasp_frame"]), int(e["release_frame"])
+    kc = int(e["grip_contact_frame"])
 
     scene = scene_from_episode(spec, e, grounding.rig)
     model, idx = build_scene(spec, emb, scene, None)
@@ -183,9 +189,14 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     pen = {"depth": 0.0, "geom": None, "frame": None}
     tip_xyz, obj_xyz, lift, gap, in_rect, T_root = [], [], [], [], [], []
     hx, hy, _ = _container_rect(idx, target)
+    pads = {}                                    # soft-tip collision geom -> distance at kc
 
     def track(k, s):
         d = s.data
+        if k == kc:                              # each pad's signed distance to the cube
+            for t in idx.finger_tip_geoms:
+                pads[t] = min(mujoco.mj_geomDistance(s.model, d, t, c, 0.1, None)
+                              for c in idx.geoms[obj])
         for o in picked:
             max_lift[o] = max(max_lift[o], float(d.xpos[idx.body[o]][2] - idx.spawn_z[o]))
         top = float(d.geom_xpos[table][2] + s.model.geom_size[table][2])
@@ -230,11 +241,12 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     tip_h = fingertip_point_in_root(*q_h, scene_xml)
     bias = T_L[g, :3, :3] @ (fingertip_point_in_root(*q_g, scene_xml)[:3, 3] - tip_h[:3, 3])
     # timing-independent geometry: the sim cube vs the hold point (fingertip midpoint at
-    # the hold angles, on the sim root) at the grasp frame; the closest both fingertips
-    # get to the cube's surface over the closing [onset, grasp + GRIP_POST_S]
-    hold_err = obj_xyz[g] - (T_root[g] @ tip_h)[:3, 3]
+    # the hold angles, on the sim root) at the contact frame; the closest both fingertips
+    # get to the cube's surface over the closing [onset, contact + GRIP_POST_S]
+    hold_err = obj_xyz[kc] - (T_root[kc] @ tip_h)[:3, 3]
     onset = int(e["grip_onset_frame"])
-    close_win = slice(onset, min(len(gap), g + round(GRIP_POST_S * fps) + 1))
+    close_win = slice(onset, min(len(gap), kc + round(GRIP_POST_S * fps) + 1))
+    pad_th, pad_fi = (pads[t] for t in idx.finger_tip_geoms)   # thumb, finger (embodiment order)
     if pen["geom"] is None:
         pen_mesh = ""
     else:
@@ -242,7 +254,9 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     diag = {
         "failure_type": ftype,
         "device_id": e.get("device_id") or "",
-        "hold_err_grasp_mm": round(float(np.linalg.norm(hold_err)) * 1e3, 3),
+        "hold_err_contact_mm": round(float(np.linalg.norm(hold_err)) * 1e3, 3),
+        "pad_thumb_mm": round(float(pad_th) * 1e3, 3),
+        "pad_finger_mm": round(float(pad_fi) * 1e3, 3),
         "min_tip_gap_closing_mm": round(float(min(gap[close_win])) * 1e3, 3),
         "max_table_penetration_mm": round(pen["depth"] * 1e3, 3),
         "pen_mesh": pen_mesh,
@@ -379,7 +393,7 @@ def summary(rows: list[dict]) -> str:
         lines.append(f"{'episode':>8}  {'hold err (mm)':>13}  {'tip gap (mm)':>12}  {'tilt':>6}  "
                      f"type / reason / device")
         for r in fails:
-            lines.append(f"{r['episode']:>8}  {r.get('hold_err_grasp_mm', math.nan):>13}  "
+            lines.append(f"{r['episode']:>8}  {r.get('hold_err_contact_mm', math.nan):>13}  "
                          f"{r.get('min_tip_gap_closing_mm', math.nan):>12}  "
                          f"{r.get('grasp_tilt_deg', math.nan):>6}  {r.get('failure_type', '')} / "
                          f"{r['reason']} / {r.get('device_id', '')}")
@@ -395,7 +409,7 @@ def summary(rows: list[dict]) -> str:
         over = sum(x > 1.0 for x in v)
         lines.append(f"{label} mm: p50 {p[0]:.2f}  p90 {p[1]:.2f}  max {p[2]:.2f}  "
                      f"(>1 mm: {over}/{n});  corr with tilt: pearson {pr:.2f}, spearman {sr:.2f}")
-    for key in ("hold_err_grasp_mm", "min_tip_gap_closing_mm",
+    for key in ("hold_err_contact_mm", "pad_thumb_mm", "pad_finger_mm", "min_tip_gap_closing_mm",
                 "tip_dz_grasp_mm", "tip_dxy_grasp_mm", "min_tip_cube_mm", "grasp_point_z_mm",
                 "grasp_point_bias_xy_mm", "grasp_point_bias_z_mm"):
         v = [r[key] for r in rows if key in r]

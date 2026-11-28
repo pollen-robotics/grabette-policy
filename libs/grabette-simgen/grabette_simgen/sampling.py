@@ -190,8 +190,10 @@ def episode_style(e: dict, J: np.ndarray | None = None, dq=None) -> SkillStyle:
         settle_s=s.settle_s,
         grip_s=s.grip_s,
         # demo durations minus the sim's fixed parts: the pick's track starts settle_s
-        # after arriving, -traj[0, 0] before the demo grasp frame, and ends traj[-1, 0] after it
-        approach_s=float(e["t_grasp_s"]) + traj[0, 0] - s.settle_s,
-        carry_s=float(e["t_carry_s"]) - traj[-1, 0] - s.settle_s,
+        # after arriving, -traj[0, 0] before the demo contact frame, and ends traj[-1, 0]
+        # after it; the demo carry runs from the grasp frame, before the contact
+        approach_s=float(e["t_contact_s"]) + traj[0, 0] - s.settle_s,
+        carry_s=float(e["t_carry_s"]) - (float(e["t_contact_s"]) - float(e["t_grasp_s"]))
+        - traj[-1, 0] - s.settle_s,
         retreat_s=float(e["t_retreat_s"]) - s.grip_s,
     )

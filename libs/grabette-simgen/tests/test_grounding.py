@@ -77,8 +77,9 @@ def test_events_lost_tracking():
 
 def test_closing_onset_and_grip_traj():
     """Onset = last pre-grasp frame within 5% of the range above the pre-grasp min;
-    grip_traj_real covers [onset - 0.2 s, grasp + 0.6 s], times relative to the grasp."""
-    from grabette_simgen.grounding import closing_onset, grip_traj
+    contact = first frame from the grasp within 5% of the range of the hold angle;
+    grip_traj_real covers [onset - 0.2 s, contact + 0.6 s], times relative to the contact."""
+    from grabette_simgen.grounding import closing_onset, contact_frame, grip_traj
     t = np.arange(7 * FPS) / FPS
     prox = np.clip(0.5 + (t - 2.0) * 1.0, 0.5, 1.0)      # open 0.5 until 2 s, closed 1.0 at 2.5 s
     prox[:10] = 1.2                                       # starts half closed (as real demos)
@@ -86,10 +87,20 @@ def test_closing_onset_and_grip_traj():
     g = int(detect_events(prox, FPS).grasp)
     k = closing_onset(prox, g)
     assert prox[k] <= 0.5 + 0.05 * 0.7 < prox[k + 1] and k < g
+    kc = contact_frame(prox, g, int(detect_events(prox, FPS).release), 1.0)
+    assert prox[kc] >= 1.0 - 0.05 * 0.7 > prox[kc - 1] and kc > g    # 0.965 reached at 2.47 s
     q = np.c_[prox, 0.5 * prox]
-    rows = np.asarray(grip_traj(q, g, FPS))
-    assert rows[0, 0] == pytest.approx((k - 6 - g) / FPS) and rows[-1, 0] == pytest.approx(0.6)
-    np.testing.assert_allclose(rows[:, 1:], q[k - 6:g + 19])
+    rows = np.asarray(grip_traj(q, k, kc, FPS))
+    assert rows[0, 0] == pytest.approx((k - 6 - kc) / FPS) and rows[-1, 0] == pytest.approx(0.6)
+    np.testing.assert_allclose(rows[:, 1:], q[k - 6:kc + 19])
+    # the hand already lifting (> 5 mm above its low point) when the angle gets there:
+    # the frame of the low point instead
+    z = np.where(t < 2.3, 0.1 - 0.1 * (t - 2.0), 0.07 + 0.2 * (t - 2.3))   # low at 2.3 s
+    rel = int(detect_events(prox, FPS).release)
+    assert contact_frame(prox, g, rel, 1.0, z) == g + int(np.argmin(z[g:kc + 1]))
+    assert contact_frame(prox, g, rel, 1.0, np.zeros_like(t)) == kc         # flat hand: unchanged
+    # never within reach of the hold angle: the largest proximal after the grasp
+    assert contact_frame(prox, g, int(detect_events(prox, FPS).release), 5.0) == int(np.argmax(prox[g:])) + g
 
 
 # --- grasp point ---------------------------------------------------------------

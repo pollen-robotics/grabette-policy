@@ -23,10 +23,12 @@ normal, origin = table point below the frame-0 root, table top at z = 0):
   fps, `cam0_poses`; camera with the episode device's cam0 mount,
   `Rig.cam0_mount`), falling back to the fingertip estimate when fewer than
   localize.MIN_DETECTIONS frames give a detection. `object_pose_source`, the
-  fingertip estimate, the detection spread and `grasp_T_obj` (root at the
-  grasp in the object frame: box centre, object yaw) are recorded;
+  fingertip estimate, the detection spread and `grasp_T_obj` (root at the finger
+  contact frame `grip_contact_frame` in the object frame: box centre, object yaw)
+  are recorded;
 * grasp-style and motion-style samples (see `_episode`), incl. the real finger
-  angles around the grasp (`grip_traj_real`, from the closing onset, Task 10c).
+  angles around the grasp (`grip_traj_real`, from the closing onset, times relative
+  to the contact frame; Task 10c).
 
 Clean-data poses: `action` rows are `T_anchor . T0^-1 . T_t` with action[0] ==
 T_anchor exactly, and action[t] is the pose AT frame t (the gripper part of
@@ -68,6 +70,7 @@ VISION_TO_S = 0.3        # (fingers still open, object not yet moved by them)
 ONSET_FRAC = 0.05        # closing onset: last pre-grasp frame within this x range of the pre-grasp min
 GRIP_PRE_S = 0.2         # grip_traj_real window: [onset - 0.2 s, grasp + 0.6 s]
 GRIP_POST_S = 0.6
+CONTACT_RISE = 0.005    # contact frame: no later than the hand rising this far above its low point
 
 
 @dataclass(frozen=True)
@@ -215,12 +218,35 @@ def closing_onset(proximal, g: int) -> int:
     return int(near[-1])
 
 
-def grip_traj(q_real: np.ndarray, g: int, fps: int) -> list[list[float]]:
-    """Rows (t - t_grasp (s), proximal, distal) of the real finger angles over
-    [closing onset - GRIP_PRE_S, grasp + GRIP_POST_S] (clamped to the episode)."""
-    k0 = max(0, closing_onset(q_real[:, 0], g) - round(GRIP_PRE_S * fps))
-    k1 = min(len(q_real) - 1, g + round(GRIP_POST_S * fps))
-    return [[(k - g) / fps, float(q_real[k, 0]), float(q_real[k, 1])] for k in range(k0, k1 + 1)]
+def contact_frame(proximal, g: int, r: int, q_hold: float, z=None) -> int:
+    """Finger contact (Task 10c fix 2): the first frame in [g, r) where the proximal
+    angle comes within ONSET_FRAC of the episode's proximal range of its hold angle
+    `q_hold` (grasp_q_real[0], the hold-window median): the finger has closed onto the
+    object. The grasp frame g (THR_FRAC crossing) is ~0.28 s earlier (p50 9 frames),
+    jaw still ~64 mm open and the hand still moving in. If the hold angle is never
+    approached, the frame of the largest proximal in [g, r).
+    z (optional, the root height per frame): the hand cannot lift the object before
+    holding it, so if at that frame the hand is more than CONTACT_RISE above its lowest
+    point since g (the fingers kept tightening during the lift: 4/163 red-cube demos),
+    the frame of that lowest point is taken instead."""
+    x = np.asarray(proximal, dtype=float).ravel()
+    seg = x[g:r]
+    near = np.nonzero(seg >= q_hold - ONSET_FRAC * (x.max() - x.min()))[0]
+    k = g + int(near[0] if len(near) else np.argmax(seg))
+    if z is not None:
+        lo = g + int(np.argmin(np.asarray(z)[g:k + 1]))
+        if z[k] - z[lo] > CONTACT_RISE:
+            k = lo
+    return k
+
+
+def grip_traj(q_real: np.ndarray, onset: int, ref: int, fps: int) -> list[list[float]]:
+    """Rows (t - t_ref (s), proximal, distal) of the real finger angles over
+    [onset - GRIP_PRE_S, ref + GRIP_POST_S] (clamped to the episode); ref = the frame
+    the skill's grasp pose is taken at (the contact frame)."""
+    k0 = max(0, onset - round(GRIP_PRE_S * fps))
+    k1 = min(len(q_real) - 1, ref + round(GRIP_POST_S * fps))
+    return [[(k - ref) / fps, float(q_real[k, 0]), float(q_real[k, 1])] for k in range(k0, k1 + 1)]
 
 
 def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
@@ -251,6 +277,8 @@ def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
     k_lift = g + 1 + int(np.argmax(side > LIFT_XY)) if (side > LIFT_XY).any() else None
     z_lift = P[k_lift, 2] if k_lift is not None else P[g:r + 1, 2].max()
     R_g = T_L[g, :3, :3]
+    q_hold = np.median(a[lo:hi + 1, 6:8], axis=0)
+    onset, kc = closing_onset(a[:, 6], g), contact_frame(a[:, 6], g, r, float(q_hold[0]), T_L[:, 2, 3])
     return _jsonable({
         "start_T_L": T_L[0],
         "table_h0": float(h0),
@@ -261,9 +289,11 @@ def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
         "grasp_R_L": R_g,
         # angle between the optical axis and straight down (-n = -z in L)
         "grasp_tilt_deg": math.degrees(math.acos(float(np.clip(-R_g[2, 2], -1.0, 1.0)))),
-        "grasp_q_real": np.median(a[lo:hi + 1, 6:8], axis=0),
-        "grip_onset_frame": closing_onset(a[:, 6], g),
-        "grip_traj_real": grip_traj(a[:, 6:8], g, fps),
+        "grasp_q_real": q_hold,
+        "grip_onset_frame": onset,
+        "grip_contact_frame": kc,                 # grasp_T_obj's frame; grip_traj_real's time origin
+        "t_contact_s": kc / fps,
+        "grip_traj_real": grip_traj(a[:, 6:8], onset, kc, fps),
         "approach_dir_L": approach / na if na > 1e-6 else np.zeros(3),   # zero = no motion
         "pregrasp_dist": float(np.linalg.norm(P[back(PREGRASP_S)] - P[g])),
         "lift_h": float(z_lift - P[g, 2]),
@@ -325,7 +355,7 @@ def vision_detections(clean_root: Path, jobs, rgba, size, workers: int = 1,
 
 def _set_object_pose(e: dict, T_grasp: np.ndarray, det: dict | None, half_h: float) -> None:
     """Vision (det, see localize.combine) or fingertip object pose, its provenance,
-    and grasp_T_obj (root at the grasp in the object frame: centre, yaw)."""
+    and grasp_T_obj (root at the contact frame in the object frame: centre, yaw)."""
     e["object_pose_fingertip_L"] = list(e["object_pose_L"])
     if det is not None:
         e["object_pose_L"] = [det["x"], det["y"], det["yaw"]]
@@ -528,7 +558,8 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
             dets = vision_detections(clean_root, jobs, ospec.rgba, ospec.size, workers, rig)
         from .localize import combine
         for e in episodes:
-            _set_object_pose(e, T_eps[e["episode"]][e["grasp_frame"]],
+            # the hand pose when the fingers close on the object (contact frame, Task 10c fix 2)
+            _set_object_pose(e, T_eps[e["episode"]][e["grip_contact_frame"]],
                              combine(dets.get(e["episode"], [])), _half_height(ospec))
 
     qs = [(0.0, 0.0)] + ([tuple(np.median([e["grasp_q_real"] for e in episodes], axis=0))]

@@ -136,7 +136,7 @@ def test_grasp_heading_snap_follows_demo():
 
 def test_grasp_pose_reproduces_demo():
     """10 grounded episodes: the skill's grasp pose with the episode's own style and scene
-    is the real root pose at its grasp frame (grounding.root_poses_L) within 1 mm / 0.5
+    is the real root pose at its finger contact frame (grounding.root_poses_L) within 1 mm / 0.5
     deg, except for the table-clearance raise (z only, exactly to TABLE_CLEARANCE)."""
     from grabette_simgen.grounding import load_grounding, root_poses_L
     from grabette_simgen.replay import _clean, evenly_spaced, scene_from_episode
@@ -151,7 +151,7 @@ def test_grasp_pose_reproduces_demo():
     for i in evenly_spaced(len(g.episodes), 10):
         e = g.episodes[i]
         T_real = root_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"]),
-                              *rig.pose_correction)[e["grasp_frame"]]
+                              *rig.pose_correction)[e["grip_contact_frame"]]
         scene = scene_from_episode(spec, e, rig)
         state = SceneState(poses=dict(scene.poses), objects=dict(spec.objects),
                            T_L=scene.start_T_L, scene_xml=rig.scene_xml)
@@ -204,8 +204,6 @@ def test_default_style_is_grounding_medoid():
     style = default_style()
     yaw = e["object_pose_L"][2]
     np.testing.assert_allclose(style.grasp_T_obj, e["grasp_T_obj"], atol=1e-6)
-    np.testing.assert_allclose(style.grasp_T_obj[:3, :3], _rz(-yaw) @ np.array(e["grasp_R_L"]),
-                               atol=1e-6)
     assert style.obj_yaw_demo == pytest.approx(yaw, abs=1e-9)
     np.testing.assert_allclose(style.grip_traj_real, e["grip_traj_real"], atol=1e-6)
     np.testing.assert_allclose(style.grasp_q_real, e["grasp_q_real"], atol=1e-6)

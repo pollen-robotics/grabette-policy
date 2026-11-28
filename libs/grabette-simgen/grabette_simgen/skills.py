@@ -10,8 +10,9 @@ Grasp geometry (Gripette = fixed thumb + one closing finger, both in the root
 x-z plane, the finger closing along -x toward the thumb). The grasp copies one
 real demo grasp (see `default_style`), a FINGERTIP pinch:
 * Pose (Task 10c): root = T_L_obj(psi) @ `grasp_T_obj`, the demo's real root
-  pose at the grasp frame expressed in its object frame (object centre, object
-  yaw; grounding.py). The object frame's yaw psi is the object yaw snapped,
+  pose at the finger contact frame (grounding.contact_frame; Task 10c fix 2, was
+  the grasp frame, 0.28 s earlier with the hand still moving in) expressed in its
+  object frame (object centre, object yaw; grounding.py). The object frame's yaw psi is the object yaw snapped,
   modulo the object's symmetry (90 deg for a square box), to the equivalent yaw
   closest to the style demo's object yaw (`obj_yaw_demo`), so the grasp heading
   in L stays the demo's (any yaw: psi = obj_yaw_demo). If the pose would put any
@@ -139,7 +140,9 @@ class Plan:
 # fingertip pinning are replaced by its grounded `grasp_T_obj` (rotation = the old
 # GRASP_R_OBJ), plus its vision object yaw (`obj_yaw_demo`, -26.1 deg) and its real
 # finger angles around the grasp (`grip_traj_real`, grounding.grip_traj: 30 rows,
-# -0.367 s to +0.6 s).
+# -0.367 s to +0.6 s). Task 10c fix 2 (grasp_T_obj and the traj origin at the finger
+# contact frame): for this medoid the contact frame IS its grasp frame (65), so the
+# constants are unchanged (re-derived, identical).
 GRASP_T_OBJ = ((0.6797018881, -0.003713936, 0.7334790726, -0.06375129959),
                (-0.419820289, -0.821960995, 0.3848779646, 0.02079654884),
                (0.6014617762, -0.5695316755, -0.5602476259, 0.07700310476),
@@ -204,9 +207,9 @@ class SkillStyle:
         object yaw; see module doc), the demo's real grasp pose.
     obj_yaw_demo: the style demo's object yaw in L (rad): picks the grasp heading
         among the object's symmetric yaws (see module doc).
-    grip_traj_real: (M,3) rows (t relative to the demo's grasp frame (s), proximal,
+    grip_traj_real: (M,3) rows (t relative to the demo's contact frame (s), proximal,
         distal (real convention)): the demo's finger angles over [closing onset
-        - 0.2 s, grasp + 0.6 s] (grounding.grip_traj), commanded by `pick`.
+        - 0.2 s, contact + 0.6 s] (grounding.grip_traj), commanded by `pick`.
     grasp_q_real: (2,) finger angles at the hold (proximal, distal), real
         convention: the table-clearance check's closed fingers.
     approach_dir_L: unit approach direction, in the object yaw frame (= in L
@@ -386,7 +389,7 @@ class _Chain:
 def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoint]:
     """Move to the pre-grasp (open), push in along the approach direction, then, hand
     still at the grasp pose, "track": over settle_s the fingers go from open to the first
-    `grip_traj_real` angles, then follow the demo's own angles to grasp + 0.6 s. Ends at
+    `grip_traj_real` angles, then follow the demo's own angles to contact + 0.6 s. Ends at
     the grasp pose holding the last demo angles (a later "hold" keeps them)."""
     T_grasp, _, a = _grasp(scene_state, object, style)
     ch = _Chain(scene_state.T_L, scene_state.t, style)
@@ -395,10 +398,10 @@ def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoi
     ch.stretch(0, scene_state.t, style.approach_s)
     # "track" from here: the fingers are open (command 0) on arrival and move, over
     # settle_s, to the first demo angles, then follow the demo's own finger angles
-    # (grip_traj_real, its time origin = the demo grasp frame), hand at the grasp
+    # (grip_traj_real, its time origin = the demo contact frame), hand at the grasp
     traj = np.asarray(style.grip_traj_real, dtype=float)
     ch.wps[-1].grip, ch.wps[-1].q_real = "track", np.zeros(2)
-    t0 = ch.t + style.settle_s - traj[0, 0]      # plan time of the demo grasp frame
+    t0 = ch.t + style.settle_s - traj[0, 0]      # plan time of the demo contact frame
     for t, *q in traj:
         ch.wps.append(Waypoint(t0 + t, T_grasp.copy(), "track", q_real=np.array(q)))
     ch.t = ch.wps[-1].t

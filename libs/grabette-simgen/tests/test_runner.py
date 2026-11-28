@@ -110,6 +110,10 @@ PINCH_TIP_R = 0.015
 # deeper than the fingertip-site pinch; here the thumb pad touches the cube 28 mm from
 # its tip (frame 86). Cause (vision bias, genuinely deep real grasps, or the site model)
 # not established. Strict xfail (task-10c report).
+# Fix round 2 (grasp_T_obj at the finger contact frame): still fails. Seed 0 now draws
+# the style of episode 48 (14aafbf5, contact 14 frames after the grasp frame); the
+# thumb pad touches the cube 31 mm from its tip (frame 79). Not explained by the
+# grasp-frame freeze any more; cause still not established.
 @pytest.mark.xfail(strict=True, reason="demo hand-to-cube relation ~27 mm deeper than the "
                                        "fingertip-site pinch; cause not established (task-10c report)")
 def test_grasp_is_pinch():
@@ -128,7 +132,7 @@ def test_grasp_is_pinch():
     sim = emb.make_sim(model)
     emb.reset(sim, scene)
     plan = plan_episode(spec, scene, _style(_grounding(), rng))
-    # the hold: the last "track" waypoint (demo grasp + 0.6 s) until the lift starts
+    # the hold: the last "track" waypoint (demo contact + 0.6 s) until the lift starts
     k_last = max(i for i, w in enumerate(plan.waypoints) if w.grip == "track")
     t_lift = plan.waypoints[k_last].t
     tips = idx.finger_tip_geoms

@@ -93,10 +93,12 @@ def test_grounded_needs_grounding():
 
 
 def _source(g, style):
-    """The real episodes a style can come from: (tilt, grasp_q_real) within the jitter."""
-    tilt = math.degrees(math.acos(-style.grasp_T_obj[2, 2]))
+    """The real episodes a style can come from: (grasp tilt, grasp_q_real) within the
+    jitter; the tilt of the episode's grasp_T_obj (the contact-frame pose, Task 10c)."""
+    def tilt(T):
+        return math.degrees(math.acos(np.clip(-np.asarray(T)[2, 2], -1.0, 1.0)))
     return [e for e in g.episodes
-            if abs(e["grasp_tilt_deg"] - tilt) <= STYLE_JITTER_DEG + 1e-6
+            if abs(tilt(e["grasp_T_obj"]) - tilt(style.grasp_T_obj)) <= STYLE_JITTER_DEG + 1e-6
             and np.all(np.abs(np.subtract(e["grasp_q_real"], style.grasp_q_real))
                        <= STYLE_JITTER_Q + 1e-9)]
 
@@ -114,7 +116,7 @@ def test_style_is_one_real_episode():
                if e["pregrasp_dist"] == style.pregrasp_dist and e["transit_h"] == style.transit_h]
         assert src, "style matches no single real episode"
         e = src[0]
-        R_obj = _rz(-e["object_pose_L"][2]) @ np.asarray(e["grasp_R_L"])
+        R_obj = np.asarray(e["grasp_T_obj"])[:3, :3]                 # contact-frame grasp
         # orientation jitter: rotation angle between the episode's grasp and the style's
         cos = (np.trace(R_obj.T @ style.grasp_T_obj[:3, :3]) - 1) / 2
         assert math.degrees(math.acos(np.clip(cos, -1, 1))) <= STYLE_JITTER_DEG + 1e-6
