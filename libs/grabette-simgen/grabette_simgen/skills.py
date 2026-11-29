@@ -408,12 +408,14 @@ class _Chain:
         waypoint per profile knot k >= 1 over motion_s: at time idle_s + tau_k x motion_s
         (tau = linspace(0, 1, len(rot))), position = lerp(start, T, trans[k]), rotation =
         slerp(start, T, rot[k]). motion_s None = no wait, the segment time (`move`);
-        motion_s is floored at MIN_SEGMENT_S. `clear` (optional) is applied to each
-        intermediate knot pose (in place). Linear profiles, no wait = `move`."""
+        motion_s is floored at the segment time (as `move`'s min_dt): a demo motion time
+        drawn with another scene can be too short for this start -> T distance / angle.
+        `clear` (optional) is applied to each intermediate knot pose (in place); the
+        path between knots is not checked (the runner's penetration check is the gate).
+        Linear profiles, no wait = `move`."""
         T0, t0 = self.T, self.t
-        if motion_s is None:
-            idle_s, motion_s = 0.0, _seg_time(T0, T, self.style)
-        idle_s, motion_s = idle_s or 0.0, max(motion_s, MIN_SEGMENT_S)
+        seg = _seg_time(T0, T, self.style)
+        idle_s, motion_s = idle_s or 0.0, seg if motion_s is None else max(motion_s, seg)
         if idle_s > 0:
             self.wps.append(Waypoint(t0 + idle_s, T0.copy(), grip))
         slerp = Slerp([0.0, 1.0], Rotation.from_matrix(np.stack([T0[:3, :3], T[:3, :3]])))
@@ -457,7 +459,9 @@ def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoi
     ch = _Chain(scene_state.T_L, scene_state.t, style)
     # reach (Task 10e): start -> pre-grasp as the style demo's: its idle wait, then its
     # rotation and translation progress (REACH_KNOTS - 1 waypoints) over its motion
-    # time, each knot kept TABLE_CLEARANCE above the table with the fingers open
+    # time (never faster than the segment-time rule), each knot kept TABLE_CLEARANCE
+    # above the table with the fingers open (clearance enforced at the knots only;
+    # the runner's 1 mm table-penetration check on the executed episode is the gate)
     open_pts = [table_points_in_root(0.0, 0.0, scene_state.scene_xml)]
     ch.profiled_move(_moved(T_grasp, -style.pregrasp_dist * a), style.reach_rot, style.reach_trans,
                      "open", clear=lambda Tk: _clear_table(Tk, open_pts),

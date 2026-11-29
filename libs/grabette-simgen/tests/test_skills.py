@@ -238,8 +238,9 @@ def test_pick_reach_demo_timing():
     and the track window as before."""
     state = _state()
     linear = pick(state, "cube", default_style())
+    motion = linear[IPRE].t + 0.5                              # slower than the segment time
     style = default_style()
-    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.7, 1.1, 0.9
+    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.7, motion, 0.9
     style.approach_s = 50.0                                    # ignored with demo timing
     wps = pick(state, "cube", style)
     assert len(wps) == len(linear) + 1
@@ -247,13 +248,28 @@ def test_pick_reach_demo_timing():
     assert wps[0].t == pytest.approx(0.7) and wps[0].grip == "open"
     tau = np.linspace(0.0, 1.0, REACH_KNOTS)
     for k in range(1, REACH_KNOTS):
-        assert wps[k].t == pytest.approx(0.7 + 1.1 * tau[k])
+        assert wps[k].t == pytest.approx(0.7 + motion * tau[k])
     np.testing.assert_allclose(wps[IPRE + 1].T_L, linear[IPRE].T_L, atol=1e-12)   # pre-grasp
     np.testing.assert_allclose(wps[IGRASP + 1].T_L, linear[IGRASP].T_L, atol=1e-12)  # grasp
-    assert wps[IGRASP + 1].t == pytest.approx(0.7 + 1.1 + 0.9)
+    assert wps[IGRASP + 1].t == pytest.approx(0.7 + motion + 0.9)
     # settle + track unchanged relative to the grasp arrival
     np.testing.assert_allclose(np.subtract([w.t for w in wps[IGRASP + 1:]], wps[IGRASP + 1].t),
                                np.subtract([w.t for w in linear[IGRASP:]], linear[IGRASP].t), atol=1e-9)
+
+
+def test_pick_reach_motion_floored_at_segment_time():
+    """A demo motion time far too short for this scene's start -> pre-grasp distance and
+    angle (style and scene drawn independently) is slowed to the segment time."""
+    state = _state()
+    linear = pick(state, "cube", default_style())
+    rule = linear[IPRE].t - state.t                            # start -> pre-grasp segment time
+    style = default_style()
+    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.3, 0.05, 0.0
+    wps = pick(state, "cube", style)
+    assert rule > 10 * 0.05
+    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
+    for k in range(1, REACH_KNOTS):
+        assert wps[k].t == pytest.approx(0.3 + rule * tau[k])
 
 
 def test_pick_push_floored_at_segment_time():

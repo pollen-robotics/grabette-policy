@@ -13,7 +13,7 @@ from grabette_simgen.cli import main
 from grabette_simgen.grounding import STYLE_POOL, Grounding, file_sha256, load_grounding
 from grabette_simgen.skills import REACH_KNOTS
 from grabette_simgen.spec import load_task
-from grabette_simgen.style_pool import motion_onset, progress_profiles, reach_end
+from grabette_simgen.style_pool import motion_onset, progress_profiles, reach_end, reach_window
 
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 
@@ -103,6 +103,19 @@ def test_motion_onset():
     T = _reach(lambda t: math.radians(10) * max(0.0, t - 0.2), lambda t: np.zeros(3), n=101)
     assert motion_onset(T) == 51                              # 10 deg * 0.31 = 3.1 deg
     assert motion_onset(_reach(still, lambda t: np.zeros(3), n=11)) == 10   # none: last frame
+
+
+def test_reach_window():
+    """(motion onset, demo pre-grasp frame) of an episode, and the no-motion fallback."""
+    x_of = lambda t: np.array([0.3 * max(0.0, t - 0.2), 0.0, 0.0])   # noqa: E731
+    T = _reach(lambda t: 0.0, x_of, n=101)                    # still until tau 0.2, then +x
+    e = {"grip_contact_frame": 100, "pregrasp_dist": 0.059}
+    k0, k1 = reach_window(T, e)
+    assert k0 == 24                                            # 0.3 * 0.04 = 1.2 cm > 1 cm
+    assert k1 == 80                                            # 0.3 * 0.2 = 6 cm >= 5.9 cm from contact
+    # the hand never leaves its frame-0 pose before the pre-grasp: onset = pre-grasp frame
+    T2 = _reach(lambda t: 0.0, lambda t: np.array([0.05 * (t >= 0.5), 0.0, 0.0]), n=101)
+    assert reach_window(T2, {"grip_contact_frame": 100, "pregrasp_dist": 0.04}) == (49, 49)
 
 
 def test_reach_end():
