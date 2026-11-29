@@ -134,8 +134,22 @@ def test_committed_pool_has_demo_paths():
         t = np.asarray(p["t"])
         assert t[0] == 0.0 and np.all(np.diff(t) > 0) and np.diff(t).max() <= 1.0 / PATH_HZ + 1e-9
         assert np.asarray(p["pose"]).shape == (len(t), 6)
-        keys = [p[k] for k in ("t_onset", "t_pregrasp", "t_contact", "t_release")]
+        keys = [p[k] for k in ("t_onset", "t_pregrasp", "t_contact", "t_liftoff", "t_release")]
         assert keys == sorted(keys) and all(np.isclose(t, k).any() for k in keys)
+        assert p["t_liftoff"] < p["t_release"]       # the carry has a moving part
+
+
+def test_pool_without_demo_paths_warns(tmp_path):
+    """A pool file without demo paths (pre-Task 10f) loads, with a warning that every style
+    falls back to the minimum-jerk motion."""
+    task = _copy_task(tmp_path)
+    f = task / STYLE_POOL
+    d = json.loads(f.read_text())
+    del d["demo_paths"]
+    f.write_text(json.dumps(d))
+    with pytest.warns(UserWarning, match="no demo paths"):
+        g = load_grounding(task, load_task(task))
+    assert g.style_pool and not g.demo_paths
 
 
 def test_demo_path_roundtrip():
@@ -144,7 +158,7 @@ def test_demo_path_roundtrip():
     from grabette_simgen.sampling import demo_path
     R = Rotation.from_euler("xyz", [10, -20, 30], degrees=True)
     p = {"t": [0.0, 0.1], "pose": [[0.1, 0.2, 0.3, *R.as_rotvec()], [0.0, 0.0, 0.1, 0.0, 0.0, 0.0]],
-         "t_onset": 0.0, "t_pregrasp": 0.0, "t_contact": 0.1, "t_release": 0.1}
+         "t_onset": 0.0, "t_pregrasp": 0.0, "t_contact": 0.1, "t_liftoff": 0.1, "t_release": 0.1}
     e = {"target_pose_L": [0.3, 0.1, 0.2], "target_pose_source": "vision"}
     D = demo_path(p, e)
     np.testing.assert_allclose(D.T[0][:3, :3], R.as_matrix(), atol=1e-12)

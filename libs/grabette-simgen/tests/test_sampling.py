@@ -220,7 +220,9 @@ def _solve(seed0: int, n: int = 20):
 # slips during the demo's slow pre-lift drift; fallback carry lifts it). See task-10f report.
 # Task 10f fix round 1 (warped carry from the demo lift-off): 1000 is 18/20 (1002, 1017
 # table_penetration at frame 0), 2000 is 20/20. Fix round 2 (lift-off at 3 mm / 1 deg):
-# same, 1000 18/20 (1002, 1017 frame 0), 2000 20/20.
+# same, 1000 18/20 (1002, 1017 frame 0), 2000 20/20. Task 10g (eased warped phase ends,
+# 0.1 s hold at the squeeze, pool regenerated 156/163): same, 1000 18/20 (1002, 1017 frame
+# 0), 2000 20/20.
 @pytest.mark.parametrize("seed0", [2000, 1000])
 def test_solve_grounded(seed0):
     res = _solve(seed0)

@@ -73,13 +73,12 @@ def carry_start(T: np.ndarray, kc: int, kr: int) -> int:
 
 def demo_paths(g: Grounding, clean_root: Path | None = None) -> dict[int, dict]:
     """{episode id: {"t", "pose", "t_onset", "t_pregrasp", "t_contact", "t_liftoff",
-    "t_release"}} of
-    every grounding episode (Task 10f, sampling.demo_path): its root poses in L (read as
-    grounding / replay read them) at PATH_HZ from frame 0 to its last frame, the key
-    frames always included (motion onset and pre-grasp frame of `reach_window`, finger
-    contact, lift-off (`carry_start`), release onset); "t": sample times (s), "pose": rows (x, y, z, rotvec),
-    rounded to 1e-6. clean_root: the clean dataset (None = the grounding's
-    meta["clean_root"])."""
+    "t_release"}} of every grounding episode (Task 10f, sampling.demo_path): its root
+    poses in L (read as grounding / replay read them) at PATH_HZ from frame 0 to its last
+    frame, the key frames always included (motion onset and pre-grasp frame of
+    `reach_window`, finger contact, lift-off (`carry_start`), release onset); "t": sample
+    times (s), "pose": rows (x, y, z, rotvec), rounded to 1e-6. clean_root: the clean
+    dataset (None = the grounding's meta["clean_root"])."""
     from .replay import _clean
     actions, fps = _clean(Path(clean_root or g.meta["clean_root"]))
     step = round(fps / PATH_HZ)
@@ -159,8 +158,8 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "demo_paths": f"per kept episode: the demo's root poses in L at {PATH_HZ} Hz from frame 0 "
                       f"to its end (t (s), pose = x y z rotvec), with its key frame times: motion "
                       f"onset (> {ONSET_DIST} m or {ONSET_ANGLE_DEG} deg from frame 0), pre-grasp, "
-                      f"contact, lift-off (> {LIFTOFF_DIST} m or {LIFTOFF_ANGLE_DEG} deg from the contact pose; the carry's "
-                      f"start), release onset (style_pool.demo_paths)",
+                      f"contact, lift-off (> {LIFTOFF_DIST} m or {LIFTOFF_ANGLE_DEG} deg from the "
+                      f"contact pose; the carry's start), release onset (style_pool.demo_paths)",
     }
     # the kept styles' own hand paths (see demo_paths)
     paths = {str(r["episode"]): r["path"] for r in rows if r["episode"] in keep}

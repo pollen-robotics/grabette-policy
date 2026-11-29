@@ -34,14 +34,17 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
     after contact where the hand has left its contact pose), not at contact: the sim's
     own close (pause, ramp, settle at rest) replaces the demo's contact -> lift-off
     segment, where the hand drifts while the fingers close (dragging the weakly held sim
-    cube over the table there lost it: Task 10f fix round 1). The sim tray (tray yaw representative closest to the demo's), raised if the held cube
-    would end below the `z_release` rule; a start correction (sim grasp vs the mapped
-    demo lift-off pose) fades to 0 at the release.
+    cube over the table there lost it: Task 10f fix round 1). The path is mapped onto
+    the sim tray (its yaw representative closest to the demo's) and raised if the held
+    cube would end below the `z_release` rule; a start correction (sim grasp vs the
+    mapped demo lift-off pose) fades to 0 at the release.
   - retreat (release -> demo end): the same tray-frame path, rigidly attached.
   Corrections are translation + scaled rotation vector (`_corrected`). Each moving
   part keeps the demo's time stamps, scaled by the warped / demo path length ratio
   bounded to WARP_TIME_SCALE, never faster than the segment-time rule (`_seg_time`
-  of its chord). The warped phases are emitted as one waypoint per demo sample.
+  of its chord). The warped phases are emitted as one waypoint per demo sample,
+  except near their ends that adjoin a still hand (Task 10g, `_eased`): there the
+  timing is eased so the hand starts / stops from rest on the same path.
 * Fallback (A): a phase uses the straight waypoints (reach: start -> pre-grasp along
   `approach_dir_L` -> grasp; carry: lift, transit, release; retreat: back out, up),
   each segment with quintic minimum-jerk timing (rest at every waypoint), emitted
@@ -57,7 +60,8 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
   PRE_CLOSE_PAUSE_S, then the fingers ("track") go from 0 to the demo's angles at its
   closing onset over OPEN_TO_ONSET_S and follow the demo's own closing ramp to its
   contact frame, then move to the demo's squeeze (its last `grip_traj_real` angles,
-  contact + 0.6 s) over GRIP_SETTLE_S, hand still; the carry starts after. (Ending at
+  contact + 0.6 s) over GRIP_SETTLE_S, hand still, and hold it GRIP_HOLD_S (Task 10g);
+  the carry starts after. (Ending at
   the hold median `grasp_q_real` instead loses low-distal grasps: in sim the finger
   reaches that command unblocked, so nothing squeezes the cube.) The real human closes while
   still moving in (onset ~0.8 s before contact); the sim closes at rest (accepted
@@ -70,6 +74,7 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
+from scipy.optimize import brentq
 from scipy.spatial.transform import Rotation, Slerp
 
 from .frames import mesh_points_in_root
@@ -96,10 +101,12 @@ MIN_SEGMENT_S = 0.2
 PRE_CLOSE_PAUSE_S = 0.3
 OPEN_TO_ONSET_S = 0.4
 GRIP_SETTLE_S = 0.2
+# Still hold at the squeeze before the lift (Task 10g; the design's hold after the ramp).
+GRIP_HOLD_S = 0.1
 # Warp fallback thresholds (Task 10f): translation correction > WARP_MAX_TRANS_FRAC x
 # the phase chord, or rotation correction > WARP_MAX_ROT_DEG. Design start values 0.4 /
 # 45 deg; set from the measured distribution (task-10f report, 400 mixed draws, plans
-# only): reach translation p50 / p90 / p95 0.26 / 0.55 / 0.66, rotation p95 31 deg;
+# only): reach translation p50 / p90 / p95 0.26 / 0.55 / 0.66, rotation p95 30 deg;
 # carry 0.16 / 0.35 / 0.43, p95 34 deg. 0.4 -> reach fallback 32%; 0.6 -> 13% (carry 6%).
 WARP_MAX_TRANS_FRAC = 0.6
 WARP_MAX_ROT_DEG = 45.0
@@ -111,6 +118,11 @@ WARP_MAX_RAISE = 0.005
 WARP_TIME_SCALE = (0.7, 1.5)
 # Waypoint spacing of the minimum-jerk fallback (s); the demo paths are 15 Hz too.
 SAMPLE_DT = 1.0 / 15.0
+# Ease of a warped phase's end that adjoins a still hand (Task 10g, `_eased`): the last /
+# first EASE_S of demo time is retimed so the hand speed goes to 0 there; waypoints every
+# EASE_DT inside the eased windows.
+EASE_S = 0.2
+EASE_DT = 0.01
 
 
 @dataclass
@@ -587,6 +599,75 @@ def _scaled_dur(W: np.ndarray, demo: np.ndarray, demo_s: float, floor_s: float) 
     return max(float(scale) * demo_s, floor_s)
 
 
+def _fallback_reason(dp: float, chord: float, dr: float, lift: float) -> str | None:
+    """The warp fallback criterion shared by the reach and the carry: "correction" (translation
+    dp > WARP_MAX_TRANS_FRAC x the chord, or rotation dr (deg) > WARP_MAX_ROT_DEG), else
+    "clearance" (z raise lift > WARP_MAX_RAISE), else None."""
+    if dp > WARP_MAX_TRANS_FRAC * chord or dr > WARP_MAX_ROT_DEG:
+        return "correction"
+    return "clearance" if lift > WARP_MAX_RAISE else None
+
+
+def _ease_g(s):
+    """Normalized ease time map g(s) = s^3 - s^4 / 2 on [0, 1]: g(0) = g'(0) = g''(0) = 0,
+    g(1) = 1/2, g'(1) = 1, g''(1) = 0 (g' = 3 s^2 - 2 s^3, a smoothstep)."""
+    return s ** 3 - 0.5 * s ** 4
+
+
+def _eased(T0: np.ndarray, d: np.ndarray, off: np.ndarray, W: np.ndarray,
+           ease_in: bool, ease_out: bool):
+    """Retime a warped phase so it starts (ease_in) and / or ends (ease_out) at rest, on the
+    same path (Task 10g). The phase: poses [T0, *W] at plan offsets [0, *off] (n+1,), whose
+    demo sample times are d (n+1,).
+
+    Math: u = old phase time, tau = new one. The path P(u) is the lerp + slerp between the
+    samples (as Plan.sample) and the new plan visits P(h(tau)). The eased start window is the
+    first w of demo time (w = EASE_S, or half the phase's demo time if that is shorter), U of
+    old time. There h(tau) = 2U g(tau / 2U) for tau in [0, 2U] (`_ease_g`):
+      h(0) = 0, h'(0) = 0: speed 0 at the boundary, linear and angular alike (only time changes);
+      h(2U) = U, h'(2U) = 1, h''(2U) = 0: the old timing continues with continuous velocity
+      (and acceleration).
+    The window lasts 2U instead of U. The end window mirrors it; in between tau = u + U_in.
+    The duration grows by exactly U_in + U_out (each = w x the plan / demo time rate there).
+
+    Returns (offsets (m,), poses (m,4,4)) from T0's time: the old samples (exact poses), plus
+    one pose on the path every EASE_DT inside the windows."""
+    u = np.r_[0.0, np.asarray(off, dtype=float)]
+    P = np.concatenate([np.asarray(T0, dtype=float)[None], np.asarray(W, dtype=float)])
+    d = np.asarray(d, dtype=float)
+    L = float(u[-1])
+    w = min(EASE_S, (d[-1] - d[0]) / 2)
+    Ui = float(np.interp(d[0] + w, d, u)) if ease_in else 0.0
+    Uo = L - float(np.interp(d[-1] - w, d, u)) if ease_out else 0.0
+    end = L + Ui + Uo                              # new duration
+
+    def old_t(tau):                                # h: new time -> old time
+        if tau < 2 * Ui:
+            return 2 * Ui * _ease_g(tau / (2 * Ui))
+        if tau > end - 2 * Uo:
+            return L - 2 * Uo * _ease_g((end - tau) / (2 * Uo))
+        return tau - Ui
+
+    def new_t(x):                                  # its inverse (h is increasing)
+        if x < Ui:
+            return 2 * Ui * brentq(lambda s: _ease_g(s) - x / (2 * Ui), 0.0, 1.0)
+        if x > L - Uo:
+            return end - 2 * Uo * brentq(lambda s: _ease_g(s) - (L - x) / (2 * Uo), 0.0, 1.0)
+        return x + Ui
+
+    taus = np.array([new_t(x) for x in u[1:]])
+    poses = list(P[1:])
+    dense = np.r_[np.arange(EASE_DT, 2 * Ui, EASE_DT), end - np.arange(EASE_DT, 2 * Uo, EASE_DT)]
+    dense = [tau for tau in dense if np.abs(taus - tau).min() > 1e-6]     # old samples kept as is
+    for tau in dense:
+        x = old_t(tau)
+        i = min(int(np.searchsorted(u, x, side="right")) - 1, len(u) - 2)
+        poses.append(_interp(P[i], P[i + 1], (x - u[i]) / (u[i + 1] - u[i])))
+    taus = np.r_[taus, dense]
+    order = np.argsort(taus)
+    return taus[order], np.array(poses)[order]
+
+
 def _reach_warp(state: SceneState, style: SkillStyle, T_grasp: np.ndarray):
     """Warped reach + push (module doc): ((offsets from state.t (n,), poses (n,4,4))
     of the demo samples after its frame 0 up to its contact, the last = T_grasp) or
@@ -613,8 +694,7 @@ def _reach_warp(state: SceneState, style: SkillStyle, T_grasp: np.ndarray):
     info = {"trans_frac": dp / chord, "rot_deg": dr, "clearance_raise_m": lift}
     # fallback: correction too large, or the open gripper would need more than
     # WARP_MAX_RAISE of z raise to stay clear of the table
-    info["reason"] = ("correction" if dp > WARP_MAX_TRANS_FRAC * chord or dr > WARP_MAX_ROT_DEG
-                      else "clearance" if lift > WARP_MAX_RAISE else None)
+    info["reason"] = _fallback_reason(dp, chord, dr, lift)
     if info["reason"] is not None:
         return None, info
     # timing: the idle (frame 0 -> onset) as the demo's; the motion (onset -> contact) scaled
@@ -676,8 +756,7 @@ def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_r
     W[k, 2, 3] = max(Wc[-1, 2, 3], Wr[0, 2, 3])    # the release pose: clear with both
     lift = float((W[:, 2, 3] - z0).max())
     info = {"trans_frac": dp / chord, "rot_deg": dr, "clearance_raise_m": lift, "release_raise_m": raise_h}
-    reason = ("correction" if dp > WARP_MAX_TRANS_FRAC * chord or dr > WARP_MAX_ROT_DEG
-              else "clearance" if lift > WARP_MAX_RAISE else None)
+    reason = _fallback_reason(dp, chord, dr, lift)
     if reason is None and ospec.shape == "box":   # the held box vs the tray walls (carry)
         C = np.linalg.inv(_pose_T(*state.poses[target])) @ W[:k + 1] @ O @ corners.T   # (k+1,4,8)
         reason = "tray_wall" if _in_tray_walls(np.swapaxes(C[:, :3], 1, 2), tspec) else None
@@ -704,7 +783,10 @@ def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoi
     ch = _Chain(scene_state.T_L, scene_state.t, style)
     warped, _ = _reach_warp(scene_state, style, T_grasp)
     if warped is not None:
-        ch.follow(*warped, "open")
+        # ends at rest at the grasp: eased (Task 10g). Its start is not: the demo hand is
+        # ~still at frame 0 (step there p50 0.014 m/s over 100 mixed draws, under 0.02)
+        D = style.demo
+        ch.follow(*_eased(ch.T, D.t[:D.index(D.t_contact) + 1], *warped, False, True), "open")
     else:                                        # fallback (A)
         if style.reach_idle_s:
             ch.wait(style.reach_idle_s, "open")
@@ -718,7 +800,8 @@ def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoi
     for t, *q in rows:
         ch.wps.append(Waypoint(t_contact + t, T_grasp.copy(), "track", q_real=np.array(q)))
     ch.wps.append(Waypoint(t_contact + GRIP_SETTLE_S, T_grasp.copy(), "track", q_real=traj[-1, 1:].copy()))
-    ch.t = ch.wps[-1].t
+    ch.t, ch.T = ch.wps[-1].t, T_grasp.copy()
+    ch.wait(GRIP_HOLD_S)                         # still hold at the squeeze before the lift
     return ch.wps
 
 
@@ -743,8 +826,10 @@ def place(scene_state: SceneState, object: str, target: str, style: SkillStyle) 
 
     ch = _Chain(T, scene_state.t, style)
     warped, _ = _carry_warp(scene_state, object, target, style, z_release)
-    if warped is not None:
-        ch.follow(*warped[0], "hold")
+    if warped is not None:                       # from rest at the grasp to rest at the release:
+        D = style.demo                           # both ends eased (Task 10g)
+        ic, ir = D.index(D.t_carry), D.index(D.t_release)
+        ch.follow(*_eased(ch.T, D.t[ic:ir + 1], *warped[0], True, True), "hold")
     else:                                        # fallback (A)
         ch.minjerk_moves([_moved(T, [0.0, 0.0, style.lift_h]), gripper_for([tx, ty, style.transit_h]),
                           gripper_for([tx, ty, z_release])], "hold", style.carry_s)
@@ -752,7 +837,9 @@ def place(scene_state: SceneState, object: str, target: str, style: SkillStyle) 
     ch.wait(style.settle_s, "open")              # release
     ch.wait(style.grip_s, "hold")
     if warped is not None and warped[1] is not None:
-        ch.follow(*warped[1], "hold")
+        # from rest at the release to rest at the episode end (the demo end still moves:
+        # step p50 0.030 m/s over 100 mixed draws): both ends eased
+        ch.follow(*_eased(ch.T, D.t[ir:], *warped[1], True, True), "hold")
     else:                                        # fallback (A), also after a warped carry with no retreat
         back = _moved(T_release, -style.pregrasp_dist * a)
         ch.minjerk_moves([back, _moved(back, [0.0, 0.0, style.lift_h])], "hold", style.retreat_s)

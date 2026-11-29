@@ -237,7 +237,7 @@ def demo_path(p: dict, e: dict) -> DemoPath:
     return DemoPath(t=np.asarray(p["t"], dtype=float), T=T, t_onset=float(p["t_onset"]),
                     t_pregrasp=float(p["t_pregrasp"]), t_contact=float(p["t_contact"]),
                     t_release=float(p["t_release"]), tray_pose=tray,
-                    t_liftoff=float(p["t_liftoff"]) if "t_liftoff" in p else None)
+                    t_liftoff=float(p["t_liftoff"]))
 
 
 def episode_style(e: dict, J: np.ndarray | None = None, dq=None, path: dict | None = None) -> SkillStyle:

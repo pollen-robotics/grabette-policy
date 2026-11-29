@@ -775,4 +775,7 @@ def load_grounding(task: Path, spec, pool: bool = True) -> Grounding | None:
                              f"{sorted(ids - {e['episode'] for e in g.episodes})}")
         # the styles' own hand paths (Task 10f; absent = minimum-jerk fallback motion)
         g.demo_paths = {int(k): v for k, v in d.get("demo_paths", {}).items()}
+        if ids and not g.demo_paths:               # a pre-Task-10f pool file: say so
+            warnings.warn(f"{pool_file} has no demo paths: every style will use the "
+                          f"minimum-jerk fallback motion; rerun `simgen style-pool`", stacklevel=2)
     return g

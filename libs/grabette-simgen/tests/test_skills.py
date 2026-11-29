@@ -9,9 +9,10 @@ import grabette_simgen
 from grabette_simgen.rig import default_rig
 from grabette_simgen.grounding import Grounding
 from grabette_simgen.registry import SKILLS
-from grabette_simgen.skills import (GRIP_SETTLE_S, OPEN_TO_ONSET_S, PRE_CLOSE_PAUSE_S, SAMPLE_DT,
-                                    TABLE_CLEARANCE, DemoPath, Plan, SceneState, Waypoint, _minjerk,
-                                    _seg_time, default_style, pick, place)
+from grabette_simgen.skills import (EASE_S, GRIP_HOLD_S, GRIP_SETTLE_S, OPEN_TO_ONSET_S,
+                                    PRE_CLOSE_PAUSE_S, SAMPLE_DT, TABLE_CLEARANCE, DemoPath, Plan,
+                                    SceneState, Waypoint, _eased, _interp, _minjerk, _seg_time,
+                                    default_style, pick, place)
 from grabette_simgen.spec import load_task
 from grabette_simgen.writer import sim_grip_to_real
 
@@ -267,13 +268,21 @@ def _plan(style, cube=CUBE, tray=TRAY, start=None):
     return picked, place(state, "cube", "tray", style)
 
 
+@pytest.fixture
+def no_ease(monkeypatch):
+    """The warped phases at their Task 10f timing (one waypoint per demo sample): the Task
+    10g ease (`_eased`) is disabled, to check the warp itself."""
+    import grabette_simgen.skills as sk
+    monkeypatch.setattr(sk, "_eased", lambda T0, d, off, W, ease_in, ease_out: (off, W))
+
+
 def _pose_err(A, B):
     """(position error (m), rotation error (deg)) between two poses."""
     ang = np.degrees(np.linalg.norm(Rotation.from_matrix(A[:3, :3].T @ B[:3, :3]).as_rotvec()))
     return float(np.linalg.norm(A[:3, 3] - B[:3, 3])), float(ang)
 
 
-def test_identity_warp_reproduces_demo():
+def test_identity_warp_reproduces_demo(no_ease):
     """Sim scene == demo scene: every reach / carry / retreat waypoint is the demo sample
     (1 mm / 0.5 deg), at the demo's own times within each part (scale 1 here)."""
     style = default_style()
@@ -331,7 +340,7 @@ def test_identity_warp_real_demos():
             assert -1e-3 <= T[2, 3] - D.T[k][2, 3] <= max(dz, 0.0) + 1e-3, (e["episode"], k)
 
 
-def test_warp_endpoints_and_weights():
+def test_warp_endpoints_and_weights(no_ease):
     """Another scene (cube, tray and start moved): the reach ends exactly at the sim grasp
     and is the anchored demo path (no correction) from the pre-grasp on; the carry starts
     at the grasp, ends at the mapped demo release pose (no correction there), the retreat
@@ -421,7 +430,7 @@ def test_fallback_on_clearance():
     assert out is None and info["reason"] == "clearance" and info["clearance_raise_m"] > WARP_MAX_RAISE
 
 
-def test_carry_starts_at_liftoff():
+def test_carry_starts_at_liftoff(no_ease):
     """Fix round 1: the warped carry starts at the demo's lift-off, not its contact: its
     waypoints are the (here unchanged: same scene) demo samples after t_liftoff, and its
     start correction is the sim grasp vs the demo lift-off pose."""
@@ -446,10 +455,114 @@ def test_carry_starts_at_liftoff():
     assert carry[0].t - picked[-1].t == pytest.approx((D.t[il + 1] - D.t[il]), rel=0.5)
 
 
+# --- easing the warped phases' ends (Task 10g) ---------------------------------
+
+V, OMEGA, RATE = 0.2, np.radians(30.0), 1.25       # m/s, rad/s (demo); plan / demo time
+
+
+def _const_phase(demo_s):
+    """A constant-speed demo phase (V along x, OMEGA about z) at 15 Hz over demo_s, timed at
+    RATE x the demo time: (T0, demo times d, offsets, poses after T0)."""
+    d = np.r_[np.arange(0.0, demo_s - 1e-9, 1 / 15), demo_s] + 1.0      # demo times from 1 s
+    T = np.tile(np.eye(4), (len(d), 1, 1))
+    T[:, 0, 3] = V * (d - d[0])
+    T[:, :3, :3] = Rotation.from_euler("z", OMEGA * (d - d[0])[:, None]).as_matrix()
+    return T[0], d, RATE * (d[1:] - d[0]), T[1:]
+
+
+def _speeds(T0, off, W):
+    """Per segment (linear m/s, angular deg/s) of the phase [T0, *W] at [0, *off]."""
+    P, t = np.concatenate([T0[None], W]), np.r_[0.0, off]
+    dt = np.diff(t)
+    lin = np.linalg.norm(np.diff(P[:, :3, 3], axis=0), axis=1) / dt
+    ang = np.array([_pose_err(a, b)[1] for a, b in zip(P[:-1], P[1:])]) / dt
+    return lin, ang
+
+
+def _on_path(T0, off, W, Ts):
+    """Each pose of Ts lies on the phase's lerp + slerp path (its x gives its parameter)."""
+    P, u = np.concatenate([T0[None], W]), np.r_[0.0, off]
+    for T in Ts:
+        x = T[0, 3] / V * RATE                       # old phase time of that position
+        i = min(int(np.searchsorted(u, x, side="right")) - 1, len(u) - 2)
+        np.testing.assert_allclose(T, _interp(P[i], P[i + 1], (x - u[i]) / (u[i + 1] - u[i])), atol=1e-9)
+
+
+def test_ease_constant_speed_phase():
+    """Both ends eased: speed < 1 mm/s and < 0.1 deg/s at each boundary; velocity continuous
+    where the windows meet the demo timing; same path (every old sample kept exactly, every
+    new pose on the path); the duration grows by exactly EASE_S x RATE per eased end (the
+    bound: each window lasts twice its old time)."""
+    T0, d, off, W = _const_phase(1.0)
+    t, P = _eased(T0, d, off, W, True, True)
+    assert np.all(np.diff(t) > 0) and np.diff(t).max() <= SAMPLE_DT * RATE + 1e-9
+    lin, ang = _speeds(T0, t, P)
+    for k in (0, -1):                                # at the boundaries
+        assert lin[k] < 1e-3 and ang[k] < 0.1, (k, lin[k], ang[k])
+    assert t[-1] == pytest.approx(off[-1] + 2 * EASE_S * RATE)
+    for T in W:                                      # old samples kept, exactly
+        assert min(np.abs(P - T).max(axis=(1, 2))) < 1e-12
+    _on_path(T0, off, W, P)
+    # C1 at the windows' inner ends (2 x EASE_S x RATE in, and as far from the end): the
+    # plan speed (Plan.sample, 1 ms) just inside matches the old speed V / RATE just outside
+    plan = Plan([Waypoint(0.0, T0, "hold")] + [Waypoint(float(a), T, "hold") for a, T in zip(t, P)])
+    for te in (2 * EASE_S * RATE, t[-1] - 2 * EASE_S * RATE):
+        v = [np.linalg.norm(plan.sample(a + 1e-3)[0][:3, 3] - plan.sample(a)[0][:3, 3]) / 1e-3
+             for a in (te - 2e-3, te + 1e-3)]
+        np.testing.assert_allclose(v, V / RATE, rtol=0.02)
+    # the speed rises monotonically through the start window (smoothstep, no overshoot)
+    n_in = int(np.searchsorted(t, 2 * EASE_S * RATE))
+    assert np.all(np.diff(lin[:n_in]) > -1e-9) and lin[:n_in].max() <= V / RATE * (1 + 1e-6)
+
+
+def test_ease_one_end_and_short_phase():
+    """Only the start eased: the end keeps its old speed and the duration grows by EASE_S x
+    RATE. A phase shorter than 2 x EASE_S of demo time: both windows shrink to half of it,
+    the boundaries are still at rest and the poses on the path."""
+    T0, d, off, W = _const_phase(1.0)
+    t, P = _eased(T0, d, off, W, True, False)
+    lin, _ = _speeds(T0, t, P)
+    assert lin[0] < 1e-3 and lin[-1] == pytest.approx(V / RATE)
+    assert t[-1] == pytest.approx(off[-1] + EASE_S * RATE)
+    T0, d, off, W = _const_phase(0.3)
+    t, P = _eased(T0, d, off, W, True, True)
+    assert t[-1] == pytest.approx(off[-1] + 2 * 0.15 * RATE)       # windows 0.15 s each
+    lin, ang = _speeds(T0, t, P)
+    assert lin[0] < 1e-3 and lin[-1] < 1e-3 and max(ang[0], ang[-1]) < 0.1
+    np.testing.assert_allclose(P[-1], W[-1], atol=1e-12)
+    _on_path(T0, off, W, P)
+
+
+def test_warped_plan_starts_and_stops_at_rest():
+    """Synthetic demo through pick + place: the plan (Plan.sample, 5 ms) is at rest (< 1 mm/s)
+    at the reach end, the carry start and end, the retreat start and end; the reach start
+    keeps the demo's first step (not eased); the warped poses stay on the warp's path."""
+    style = default_style()
+    style.demo = D = _synthetic_demo(style)
+    picked, placed = _plan(style)
+    plan = Plan([Waypoint(0.0, D.T[0], "open"), *picked, *placed])
+    i_tr = next(i for i, w in enumerate(picked) if w.grip == "track")
+    i_open = next(i for i, w in enumerate(placed) if w.grip == "open")
+    t_reach_end, t_carry0 = picked[i_tr - 1].t, picked[-1].t
+    t_rel = placed[i_open - 1].t                     # the carry's last waypoint
+    t_ret0, t_end = placed[i_open + 1].t, placed[-1].t
+
+    def speed(t0, t1):
+        return np.linalg.norm(plan.sample(t1)[0][:3, 3] - plan.sample(t0)[0][:3, 3]) / (t1 - t0)
+
+    for t0 in (t_carry0, t_ret0):                    # starts from rest
+        assert speed(t0, t0 + 0.005) < 1e-3, t0
+    for t1 in (t_reach_end, t_rel, t_end):           # stops at rest
+        assert speed(t1 - 0.005, t1) < 1e-3, t1
+    assert picked[0].t == pytest.approx(D.t[1])      # reach start: the demo's first step
+    assert len(placed) > len(D.t) - D.index(D.t_contact) + 2   # dense windows added
+
+
 def test_sequential_close_order():
     """The hand rests at the grasp pose (fingers open) for PRE_CLOSE_PAUSE_S, then closes
     ("track": 0 -> the demo onset angles over OPEN_TO_ONSET_S, the demo's ramp to contact,
-    its squeeze GRIP_SETTLE_S later) with the hand still; the carry starts only after."""
+    its squeeze GRIP_SETTLE_S later) with the hand still, holds it GRIP_HOLD_S; the carry
+    starts only after."""
     style = default_style()
     style.demo = _synthetic_demo(style)
     picked, placed = _plan(style)
@@ -471,9 +584,10 @@ def test_sequential_close_order():
     for w in picked[i_arr:]:
         np.testing.assert_allclose(w.T_L, T_grasp, atol=1e-12)        # hand still
     plan = Plan([Waypoint(0.0, _state().T_L, "open"), *picked, *placed])
-    for t in np.arange(arrive.t, track[-1].t, 0.01):
+    assert picked[-1].t - track[-1].t == pytest.approx(GRIP_HOLD_S) and picked[-1].grip == "hold"
+    for t in np.arange(arrive.t, picked[-1].t, 0.01):
         np.testing.assert_allclose(plan.sample(t)[0], T_grasp, atol=1e-12)
-    assert placed[0].t > track[-1].t
+    assert placed[0].t > picked[-1].t
 
 
 def test_default_style_is_grounding_medoid():
