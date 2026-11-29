@@ -152,7 +152,7 @@ def test_real_vision_grounding():
     from grabette_simgen.spec import DetectSpec, load_task
     spec = load_task(RED_CUBE)
     assert spec.objects["cube"].detect == DetectSpec(method="color")      # on in task.yaml (10a-fix)
-    gr = extract_grounding(CLEAN, RAW_REPO, CLEAN.parent, orig_root=ORIG, spec=spec, workers=8)
+    gr = extract_grounding(CLEAN, RAW_REPO, CLEAN.parent, orig_root=ORIG, spec=spec, workers=4)
     E = gr.episodes
     vis = [e for e in E if e["object_pose_source"] == "vision"]
     print("\n" + gr.summary())

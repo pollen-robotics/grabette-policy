@@ -47,8 +47,8 @@ def test_inside_centre_true(world):
 
 
 def test_inside_outside_wall_false(world):
-    # tray top is 0.18 x 0.12 -> half 0.09 in x; 1 cm beyond the wall
-    put_cube(world, TRAY_XY[0] + 0.09 + 0.01, TRAY_XY[1], 0.002)
+    # 1 cm beyond the wall along the tray's x (half the top size)
+    put_cube(world, TRAY_XY[0] + world[0].objects["tray"].top[0] / 2 + 0.01, TRAY_XY[1], 0.002)
     assert not call(world, "inside", object="cube", container="tray")
 
 
@@ -168,14 +168,20 @@ def test_unknown_predicate_error(world):
 
 def test_inside_yawed_container(tmp_path):
     spec = load_task(RED_CUBE)
-    yaw = np.pi / 2          # tray rotated 90 deg: its x half-extent (0.09) now lies along L y
+    # a rectangular tray (the task's is square, Task 10d), so the yaw matters
+    spec.objects["tray"] = spec.objects["tray"].model_copy(
+        update={"base": [0.165, 0.100], "top": [0.180, 0.120], "height": 0.030, "wall": 0.002})
+    yaw = np.pi / 2          # tray rotated 90 deg: its x half-extent now lies along L y
     scene = SceneSample(poses={"cube": (0.2, 0.0, 0.0), "tray": (*TRAY_XY, yaw)},
                         start_T_L=np.eye(4), table_h0=0.2)
     model, idx = build_scene(spec, DummyEmbodiment(tmp_path), scene, None)
     w = (spec, model, mujoco.MjData(model), idx)
-    put_cube(w, TRAY_XY[0], TRAY_XY[1] + 0.07, 0.002)     # inside only because of the yaw
+    hx, hy = (s / 2 for s in spec.objects["tray"].top)
+    assert hx - hy > 0.004                                # a non-square tray
+    d = (hx + hy) / 2                                     # between the two half-extents
+    put_cube(w, TRAY_XY[0], TRAY_XY[1] + d, 0.002)        # inside only because of the yaw
     assert call(w, "inside", object="cube", container="tray")
-    put_cube(w, TRAY_XY[0] + 0.07, TRAY_XY[1], 0.002)     # outside (local y half is 0.06)
+    put_cube(w, TRAY_XY[0] + d, TRAY_XY[1], 0.002)        # outside (local y half is hy)
     assert not call(w, "inside", object="cube", container="tray")
 
 

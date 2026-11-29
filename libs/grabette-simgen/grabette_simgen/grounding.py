@@ -26,6 +26,16 @@ normal, origin = table point below the frame-0 root, table top at z = 0):
   fingertip estimate, the detection spread and `grasp_T_obj` (root at the finger
   contact frame `grip_contact_frame` in the object frame: box centre, object yaw)
   are recorded;
+* release (Task 10d) = the release onset, when the fingers start opening
+  (`release_onset`), not the THR_FRAC crossing (`release_cross_frame`), which can
+  come seconds later with the fingers resting half open after the drop;
+* with a spec whose grounded target (placement `from_grounding: target_pose`) is
+  a tray with a `detect:` block, its pose is localized in the wrist images of
+  [release - TRAY_FROM_S, release + TRAY_TO_S] (localize.detect_tray_frames, yaw
+  mod 180 deg; same cam0 pairing and mount as the object), falling back to the
+  release point when poorly observed (localize.combine_tray);
+  `target_pose_source`, the release point `target_pose_release_L`, the detection
+  count / spread and `target_yaw_flip_frac` are recorded;
 * grasp-style and motion-style samples (see `_episode`), incl. the real finger
   angles around the grasp (`grip_traj_real`, from the closing onset, times relative
   to the contact frame; Task 10c).
@@ -71,6 +81,9 @@ ONSET_FRAC = 0.05        # closing onset: last pre-grasp frame within this x ran
 GRIP_PRE_S = 0.2         # grip_traj_real window: [onset - 0.2 s, grasp + 0.6 s]
 GRIP_POST_S = 0.6
 CONTACT_RISE = 0.005    # contact frame: no later than the hand rising this far above its low point
+RELEASE_FRAC = 0.10     # release onset: last carry frame within this x range of the carry max (Task 10d)
+TRAY_FROM_S = 1.0       # tray localization window: [release - 1.0 s, release + 1.5 s] (Task 10d)
+TRAY_TO_S = 1.5
 
 
 @dataclass(frozen=True)
@@ -240,6 +253,19 @@ def contact_frame(proximal, g: int, r: int, q_hold: float, z=None) -> int:
     return k
 
 
+def release_onset(proximal, kc: int, r: int) -> int:
+    """Release (Task 10d): the moment the fingers start opening, the last frame in
+    [kc, r] where the proximal angle is within RELEASE_FRAC of the episode's proximal
+    range of its maximum over [kc, r] (the hold before the release). The event
+    detector's release r (the THR_FRAC downward crossing) can be much later: the
+    cube drops as soon as the fingers part (episode 35: opening at ~f125, cube in the
+    tray at f149, 35% crossing at f179, the fingers resting half open in between)."""
+    x = np.asarray(proximal, dtype=float).ravel()
+    seg = x[kc:r + 1]
+    near = np.nonzero(seg >= seg.max() - RELEASE_FRAC * (x.max() - x.min()))[0]
+    return kc + int(near[-1])
+
+
 def grip_traj(q_real: np.ndarray, onset: int, ref: int, fps: int) -> list[list[float]]:
     """Rows (t - t_ref (s), proximal, distal) of the real finger angles over
     [onset - GRIP_PRE_S, ref + GRIP_POST_S] (clamped to the episode); ref = the frame
@@ -258,7 +284,7 @@ def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
     from .writer import real_grip_to_sim
     start = root_from_pose(np.linalg.inv(level_frame_from(n, h0)), *corr)
     T_L = root_poses_L(a, start, *corr)                             # root in L, per frame
-    g, r = ev.grasp, ev.release
+    g, r_cross = ev.grasp, ev.release
     F = fingertip_point_in_root(*real_grip_to_sim(a[g:g + 1, 6:8])[0], scene_xml)
     P = (T_L @ F)[:, :3, 3]                                         # hand-fixed grasp point in L
 
@@ -269,23 +295,28 @@ def _episode(a: np.ndarray, ev: Events, n, h0: float, fps: int, scene_xml=None,
     def back(s):
         return max(0, g - round(s * fps))
 
+    # hold window and contact frame on the event detector's release crossing (as before
+    # Task 10d: the grasp-side fields are unchanged); everything after the grasp on the
+    # release onset r (the fingers start opening, `release_onset`)
     m = round(HOLD_MARGIN_S * fps)
-    lo, hi = (g + m, r - m) if r - m > g + m else (g, r)
+    lo, hi = (g + m, r_cross - m) if r_cross - m > g + m else (g, r_cross)
+    q_hold = np.median(a[lo:hi + 1, 6:8], axis=0)
+    onset, kc = closing_onset(a[:, 6], g), contact_frame(a[:, 6], g, r_cross, float(q_hold[0]), T_L[:, 2, 3])
+    r = release_onset(a[:, 6], kc, r_cross)
     approach = P[g] - P[back(APPROACH_S)]
     na = float(np.linalg.norm(approach))
     side = np.linalg.norm(P[g + 1:r + 1, :2] - P[g, :2], axis=1)
     k_lift = g + 1 + int(np.argmax(side > LIFT_XY)) if (side > LIFT_XY).any() else None
     z_lift = P[k_lift, 2] if k_lift is not None else P[g:r + 1, 2].max()
     R_g = T_L[g, :3, :3]
-    q_hold = np.median(a[lo:hi + 1, 6:8], axis=0)
-    onset, kc = closing_onset(a[:, 6], g), contact_frame(a[:, 6], g, r, float(q_hold[0]), T_L[:, 2, 3])
     return _jsonable({
         "start_T_L": T_L[0],
         "table_h0": float(h0),
         "object_pose_L": pose_xy_yaw(g),
-        "target_pose_L": pose_xy_yaw(r),
+        "target_pose_L": pose_xy_yaw(r),           # the release point; the tray pose with a detect: spec
         "grasp_frame": g,
         "release_frame": r,
+        "release_cross_frame": r_cross,             # the THR_FRAC downward crossing (pre-10d release)
         "grasp_R_L": R_g,
         # angle between the optical axis and straight down (-n = -z in L)
         "grasp_tilt_deg": math.degrees(math.acos(float(np.clip(-R_g[2, 2], -1.0, 1.0)))),
@@ -347,9 +378,11 @@ def vision_detections(clean_root: Path, jobs, rgba, size, workers: int = 1,
     args = [(str(clean_root), ep, lo, hi, T, tuple(mount), list(rgba), list(size), rig)
             for ep, lo, hi, T, mount in jobs]
     if workers <= 1:
+        from .pool import limit_process
+        limit_process(1)                       # serial: same caps as a worker
         return dict(map(_detect_job, args))
-    from multiprocessing import get_context
-    with get_context("spawn").Pool(workers) as pool:
+    from .pool import single_thread_pool
+    with single_thread_pool(workers) as pool:
         return dict(pool.map(_detect_job, args, chunksize=1))
 
 
@@ -368,6 +401,77 @@ def _set_object_pose(e: dict, T_grasp: np.ndarray, det: dict | None, half_h: flo
     T_L_obj[:3, :3] = Rotation.from_euler("z", yaw).as_matrix()
     T_L_obj[:3, 3] = [x, y, half_h]
     e["grasp_T_obj"] = _jsonable(np.linalg.inv(T_L_obj) @ T_grasp)
+
+
+def grounded_target(spec):
+    """(name, TraySpec) of the spec object placed at the grounded `target_pose` if it
+    has a `detect:` block (localized in the wrist images, Task 10d), else (None, None)."""
+    if spec is None:
+        return None, None
+    names = [n for n, p in spec.placement.items() if p.from_grounding == "target_pose"]
+    if len(names) > 1:
+        raise ValueError(f"grounding: several objects placed at the grounded target_pose: {names}")
+    if not names or spec.objects[names[0]].detect is None:
+        return None, None
+    tspec = spec.objects[names[0]]
+    if tspec.shape != "tray":
+        raise NotImplementedError(f"detect: only trays are localized as targets, '{names[0]}' is a {tspec.shape}")
+    return names[0], tspec
+
+
+def tray_window(r: int, n: int, fps: int) -> tuple[int, int]:
+    """(k_lo, k_hi) frames of the tray localization window around release frame r
+    (episode of n frames): close views as the cube is brought in (mostly hidden by
+    the gripper) and the full views of the retreat."""
+    return max(0, r - round(TRAY_FROM_S * fps)), min(n - 1, r + round(TRAY_TO_S * fps))
+
+
+def _tray_job(args) -> tuple[int, list]:
+    """(clean root, episode, k_lo, k_hi, {k: T_L_root}, cam0 mount, tray spec, cube rgba,
+    rig) -> (episode, tray detections)."""
+    from .localize import decode_frames, detect_tray_frames
+    root, ep, k_lo, k_hi, T, mount, tspec, cube_rgba, rig = args
+    frames = decode_frames(Path(root), ep, k_lo, k_hi)
+    excl = [] if cube_rgba is None else [cube_rgba]
+    return ep, detect_tray_frames(frames, T, tspec, k_lo, k_hi, excl, rig, mount)
+
+
+def tray_detections(clean_root: Path, jobs, tspec, cube_rgba=None, workers: int = 1,
+                    rig: Rig | None = None) -> dict[int, list]:
+    """{episode: per-frame tray detections (x, y, yaw, visible, misfit, k)}, jobs as
+    `vision_detections`; cube_rgba: the carried object's colour (unknown pixels)."""
+    args = [(str(clean_root), ep, lo, hi, T, tuple(mount), tspec, cube_rgba, rig)
+            for ep, lo, hi, T, mount in jobs]
+    if workers <= 1:
+        from .pool import limit_process
+        limit_process(1)                       # serial: same caps as a worker
+        return dict(map(_tray_job, args))
+    from .pool import single_thread_pool
+    with single_thread_pool(workers) as pool:
+        return dict(pool.map(_tray_job, args, chunksize=1))
+
+
+def _set_target_pose(e: dict, dets: list, tspec) -> None:
+    """Tray pose from its detections (localize.combine_tray), else the release point;
+    the release point is kept as `target_pose_release_L`, with provenance and spread."""
+    from .localize import combine, combine_tray, tray_period
+    e["target_pose_release_L"] = list(e["target_pose_L"])
+    c = combine_tray(dets, tspec)
+    per = tray_period(tspec)
+    raw = combine(dets, period=per)                         # spread reported even when rejected
+    if c is not None:
+        e["target_pose_L"] = [c["x"], c["y"], c["yaw"]]
+    e["target_pose_source"] = "release_point" if c is None else "vision"
+    e["target_detect_n"] = len(dets)
+    e["target_spread_xy"] = None if raw is None else raw["spread_xy"]
+    e["target_spread_xy_robust"] = None if raw is None else raw["spread_xy_robust"]
+    # the vision pose even when rejected (thresholds can be revisited without decoding)
+    e["target_pose_vision_L"] = None if raw is None else [raw["x"], raw["y"], raw["yaw"]]
+    e["target_spread_yaw_deg"] = None if raw is None else raw["spread_yaw_deg"]
+    # yaw ambiguity of a rectangular tray: share of the frames whose yaw is closer to the
+    # combined yaw + 90 deg than to the combined yaw (mod 180); none for a square tray
+    e["target_yaw_flip_frac"] = None if raw is None or per < math.pi else float(np.mean(
+        [abs((d[2] - raw["yaw"] + math.pi / 2) % math.pi - math.pi / 2) > math.pi / 4 for d in dets]))
 
 
 def _mid_in_thumb(m, d, q_real_or_sim) -> np.ndarray:
@@ -462,6 +566,17 @@ class Grounding:
             lines.append(f"  vision spread xy (mm): p50 {sp[0]:.1f}  p90 {sp[1]:.1f};  "
                          f"yaw (deg): p50 {sy[0]:.1f}  p90 {sy[1]:.1f}")
             lines.append(f"  |vision - fingertip| xy (mm): p50 {off[0]:.1f}  p90 {off[1]:.1f}")
+        tvis = [e for e in E if e.get("target_pose_source") == "vision"]
+        if any("target_pose_source" in e for e in E):
+            lines.append(f"target pose: vision {len(tvis)}/{len(E)}, release-point fallback {len(E) - len(tvis)}")
+        if tvis:
+            sp = np.percentile([e["target_spread_xy_robust"] * 1e3 for e in tvis], [50, 90])
+            sy = np.percentile([e["target_spread_yaw_deg"] for e in tvis], [50, 90])
+            off = np.percentile([math.dist(e["target_pose_L"][:2], e["target_pose_release_L"][:2]) * 1e3
+                                 for e in tvis], [50, 90])
+            lines.append(f"  tray robust spread xy (mm): p50 {sp[0]:.1f}  p90 {sp[1]:.1f};  "
+                         f"yaw (deg): p50 {sy[0]:.1f}  p90 {sy[1]:.1f}")
+            lines.append(f"  |tray - release point| xy (mm): p50 {off[0]:.1f}  p90 {off[1]:.1f}")
         col = {
             "table_h0 (m)": [e["table_h0"] for e in E],
             "start tilt (deg)": [math.degrees(math.acos(-e["start_T_L"][2][2])) for e in E],
@@ -562,6 +677,20 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
             _set_object_pose(e, T_eps[e["episode"]][e["grip_contact_frame"]],
                              combine(dets.get(e["episode"], [])), _half_height(ospec))
 
+    tgt_name, tspec = grounded_target(spec)
+    if tspec is not None:
+        jobs = []
+        for e in episodes:
+            a = actions[e["episode"]]
+            lo, hi = tray_window(e["release_frame"], len(a), fps)
+            T_ep = root_poses_L(a, np.asarray(e["start_T_L"]), *corr)
+            jobs.append((e["episode"], lo, hi, cam0_poses(T_ep, range(lo, hi + 1), rig.cam0_time_offset_s, fps),
+                         rig.cam0_mount(e["device_id"])))
+        tdets = tray_detections(clean_root, jobs, tspec, None if ospec is None else list(ospec.rgba),
+                                workers, rig)
+        for e in episodes:
+            _set_target_pose(e, tdets.get(e["episode"], []), tspec)
+
     qs = [(0.0, 0.0)] + ([tuple(np.median([e["grasp_q_real"] for e in episodes], axis=0))]
                          if episodes else [])
     xc = fingertip_crosscheck(qs, scene_xml)
@@ -581,6 +710,12 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         "object_pose": (None if ospec is None else
                         f"{'vision (localize.py), fingertip fallback' if ospec.detect else 'fingertip'}; "
                         f"window [grasp - {VISION_FROM_S} s, grasp - {VISION_TO_S} s]"),
+        "release": f"release onset (fingers start opening, RELEASE_FRAC {RELEASE_FRAC}); "
+                   f"release_cross_frame = the {thr_frac} threshold crossing",
+        "target": tgt_name,
+        "target_pose": (None if tspec is None else
+                        f"tray vision (localize.py), release-point fallback; "
+                        f"window [release - {TRAY_FROM_S} s, release + {TRAY_TO_S} s]"),
     })
     return Grounding(episodes=episodes, excluded=excluded, meta=meta)
 

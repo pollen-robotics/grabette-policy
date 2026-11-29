@@ -13,16 +13,25 @@ objects:
     # (21-episode drift: slope p50 -0.005, spread p50 3.3 mm)
     detect: {method: color}
   tray:
+    # ESTIMATED from the real wrist videos (2026-11-29, Task 10d; not measured): joint
+    # silhouette fit `simgen tray-shape <task> <clean> --episodes 40` -> near-square,
+    # ~120 x 116 rim, ~48 mm tall (L/W not resolved to 5 mm), adopted as a square:
+    # OUTER rim 122 x 122, OUTER base 110 x 110 (top / base below are wall centre lines
+    # = outer - wall), H 48 mm; uncertainty +-5 mm L/W, +-3 mm H; wall 3 mm assumed
+    # (not observable). Replace these four lines with measured values when available.
+    # (The previous 180x120x30 tray was the blue tray of another dataset.)
     shape: tray
-    base: [0.165, 0.100]
-    top: [0.180, 0.120]
-    height: 0.030
-    wall: 0.002
+    base: [0.107, 0.107]
+    top: [0.119, 0.119]
+    height: 0.048
+    wall: 0.003
     rgba: [0.1, 0.7, 0.2, 1]
     fixed: true
+    # grounded pose measured in the wrist images around the release (Task 10d)
+    detect: {method: color}
 placement:
   # Bootstrapped from the demos (grounding.json): one real episode per scene, its
-  # grasp / release point as cube / tray pose, + jitter of 0.2 x the demo std.
+  # cube / tray pose (vision; fallbacks fingertip / release point), + jitter of 0.2 x the demo std.
   cube: {from_grounding: object_pose, inflate: 1.2}
   tray: {from_grounding: target_pose, inflate: 1.2, min_distance: {cube: 0.15}}
 environment:

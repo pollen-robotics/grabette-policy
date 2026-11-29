@@ -142,7 +142,7 @@ def test_cli_replay_real_exit_code_and_csv(tmp_path, monkeypatch, fail_below, co
     monkeypatch.setattr(replay, "replay_episode", _fake_replay(fail_below))
     out = tmp_path / "replay.csv"
     res = CliRunner().invoke(main, ["replay-real", str(RED_CUBE), str(tmp_path), "--episodes", "5",
-                                    "--min-rate", "0.8", "--out-csv", str(out)])
+                                    "--min-rate", "0.8", "--out-csv", str(out), "--workers", "1"])   # monkeypatch: in-process
     assert res.exit_code == code, res.output + repr(res.exception)
     rows = list(csv.DictReader(out.open()))
     assert len(rows) == 5
@@ -205,8 +205,9 @@ def test_track_lead_matches_constant():
 # 163 unchanged at 125 (77%). At the contact frame the failures' thumb pad is 3.8 mm off
 # the cube (p50; successes -1.4), consistent with the per-device vision residual
 # (gap-check report), not with the old 27 mm definitional gap.
-@pytest.mark.xfail(strict=True, reason="real replay 14/20 = 70% < 0.8: geometry residual "
-                                       "(task-10c report)")
+# Task 10d (tray localized in the wrist images, estimated green-tray shape, release onset):
+# 16/20 = 0.8, all 163: 143 (88%); the 4 remaining failures are not_grasped (50, 110, 145,
+# 156). The xfail is removed: it passes at the gate exactly, with no margin.
 def test_replay_real_rate():
     from grabette_simgen.replay import evenly_spaced, replay_episode
     spec, emb = load_task(RED_CUBE), get_embodiment("floating")

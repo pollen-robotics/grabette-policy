@@ -190,9 +190,18 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     tip_xyz, obj_xyz, lift, gap, in_rect, T_root = [], [], [], [], [], []
     hx, hy, _ = _container_rect(idx, target)
     pads = {}                                    # soft-tip collision geom -> distance at kc
+    # gripper-target contacts (Task 10d: a misplaced sim tray shows up as the real path hitting it)
+    grip_geoms = set(np.nonzero(np.isin(model.geom_bodyid, idx.gripper_bodies))[0].tolist())
+    target_geoms = set(idx.geoms[target])
+    tray_hit = []
 
     def track(k, s):
         d = s.data
+        for c in d.contact[:d.ncon]:
+            g1, g2 = int(c.geom1), int(c.geom2)
+            if (g1 in grip_geoms and g2 in target_geoms) or (g2 in grip_geoms and g1 in target_geoms):
+                tray_hit.append(k)
+                break
         if k == kc:                              # each pad's signed distance to the cube
             for t in idx.finger_tip_geoms:
                 pads[t] = min(mujoco.mj_geomDistance(s.model, d, t, c, 0.1, None)
@@ -254,6 +263,8 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     diag = {
         "failure_type": ftype,
         "device_id": e.get("device_id") or "",
+        "gripper_target_contact": bool(tray_hit),
+        "target_pose_source": e.get("target_pose_source", ""),
         "hold_err_contact_mm": round(float(np.linalg.norm(hold_err)) * 1e3, 3),
         "pad_thumb_mm": round(float(pad_th) * 1e3, 3),
         "pad_finger_mm": round(float(pad_fi) * 1e3, 3),
@@ -347,9 +358,11 @@ def replay_many(task: Path, clean_root: Path, episode_ids, embodiment: str = "fl
     """CSV rows of the given clean episode ids, in order."""
     jobs = [(Path(task), Path(clean_root), int(i), embodiment) for i in episode_ids]
     if workers <= 1:
+        from .pool import limit_process
+        limit_process(1)                       # serial: same caps as a worker
         return [_replay_one(j) for j in jobs]
-    from multiprocessing import get_context
-    with get_context("spawn").Pool(workers) as pool:
+    from .pool import single_thread_pool
+    with single_thread_pool(workers) as pool:
         return pool.map(_replay_one, jobs, chunksize=1)
 
 
@@ -389,6 +402,10 @@ def summary(rows: list[dict]) -> str:
         lines.append(f"device {dev}: {k}/{len(sub)} = {k / len(sub):.0%}"
                      + "".join(f", {t} {c}" for t, c in ft.most_common()))
     fails = [r for r in rows if not r["success"]]
+    if any("gripper_target_contact" in r for r in rows):
+        hit = [r["episode"] for r in rows if r.get("gripper_target_contact")]
+        hit_f = [r["episode"] for r in fails if r.get("gripper_target_contact")]
+        lines.append(f"gripper-target contact: {len(hit)}/{n} replays, {len(hit_f)} of the failures {hit_f}")
     if fails:
         lines.append(f"{'episode':>8}  {'hold err (mm)':>13}  {'tip gap (mm)':>12}  {'tilt':>6}  "
                      f"type / reason / device")

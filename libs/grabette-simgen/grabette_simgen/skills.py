@@ -190,7 +190,9 @@ PREGRASP_DIST = 0.0928398388529768
 # makes the opening finger hit the tray wall. (Regrounded in dcam_left, Task 10a,
 # the medoid's release point is 70.0 mm; the value is kept, see the 10a report.
 # With the pose-origin offset, Task 10a-fix, it is 52.1 mm; still kept. Task
-# 10a-fix2's medoid, episode 155, releases at 18.0 mm; still kept.)
+# 10a-fix2's medoid, episode 155, releases at 18.0 mm; still kept. Task 10d's estimated
+# green tray, 48 mm rim and 3 mm floor: the cube's bottom is let go ~1 mm above the rim;
+# kept, the solve tests pass.)
 PLACE_RELEASE_H = 0.0602 - 0.0125 - 0.002
 # Minimum height of the whole gripper (every mesh vertex) above the table at the
 # grasp (m). The runner fails an episode whose gripper geometry goes more than

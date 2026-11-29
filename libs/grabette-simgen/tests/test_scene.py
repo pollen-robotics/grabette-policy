@@ -69,8 +69,9 @@ def test_tray_compiles_and_holds_cube(tmp_path):
     c, s = np.cos(-tyaw), np.sin(-tyaw)
     dx, dy = p_L[0] - tx, p_L[1] - ty
     lx, ly = c * dx - s * dy, s * dx + c * dy
-    assert 0.0 < p_L[2] < 0.030                   # inside the wall height band
-    assert abs(lx) < 0.090 and abs(ly) < 0.060    # inside the tray top rectangle
+    tray = load_task(RED_CUBE).objects["tray"]
+    assert 0.0 < p_L[2] < tray.height             # inside the wall height band
+    assert abs(lx) < tray.top[0] / 2 and abs(ly) < tray.top[1] / 2   # inside the tray top rectangle
 
 
 def test_build_deterministic(tmp_path):
@@ -101,13 +102,17 @@ def test_generate_mesh_not_implemented():
 
 
 def test_tray_matches_reference_xml(tmp_path):
-    """Parametric tray with the red-cube dims reproduces the hand-written XML."""
+    """Parametric tray with the reference XML's dims (the blue tray of another dataset:
+    base 165x100, top 180x120, 30 mm, 2 mm walls; the green tray's are estimated, Task 10d)
+    reproduces the hand-written XML."""
     ref_path = Path(__file__).parent / "data" / "table_cube_tray_reference.xml"
     ref_xml = ref_path.read_text().replace(
         '<include file="../../openarm_gripette_model/openarm_gripette_model/openarm_right/robot.xml" />',
         "")
     ref = mujoco.MjModel.from_xml_string(ref_xml)
     spec = load_task(RED_CUBE)
+    spec.objects["tray"] = spec.objects["tray"].model_copy(
+        update={"base": [0.165, 0.100], "top": [0.180, 0.120], "height": 0.030, "wall": 0.002})
     model, idx = build_scene(spec, DummyEmbodiment(tmp_path),
                              SceneSample(poses={"cube": (0, 0, 0), "tray": (0, 0, 0)}), None)
     # tray body at L origin: compare tray geoms in the tray body frame

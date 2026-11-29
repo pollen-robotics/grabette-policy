@@ -180,6 +180,8 @@ def _red_cube_spec(detect: bool):
     from grabette_simgen.spec import DetectSpec
     spec.objects["cube"] = spec.objects["cube"].model_copy(
         update={"detect": DetectSpec(method="color") if detect else None})
+    # the tray's vision pose (Task 10d) needs real videos: off in these synthetic tests
+    spec.objects["tray"] = spec.objects["tray"].model_copy(update={"detect": None})
     return spec
 
 

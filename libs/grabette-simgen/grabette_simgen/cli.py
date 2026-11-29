@@ -7,6 +7,8 @@ import click
 import mujoco
 import numpy as np
 
+from .pool import WORKERS_DEFAULT, limit_process
+
 # Default `solve --min-rate` per embodiment (design doc 5.6).
 MIN_RATE = {"floating": 0.9, "openarm": 0.7}
 CHECK_SETTLE_S = 1.0          # check: free-object settle time
@@ -23,6 +25,7 @@ def _rig_kw(grounding) -> dict:
 @click.group()
 def main():
     """Synthetic task/data generation from Grabette datasets."""
+    limit_process()                     # every command: nice, few OpenCV threads (pool.py)
 
 
 def _spawn_problems(model, data, idx) -> list[str]:
@@ -171,7 +174,7 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
 @click.option("--task", type=click.Path(exists=True, path_type=Path), default=None,
               help="Task (dir or task.yaml): its grounded object gets grasp_T_obj, and its "
                    "pose is localized in the wrist images if the object has a `detect:` block.")
-@click.option("--workers", default=1, show_default=True, help="Processes for the image localization.")
+@click.option("--workers", default=WORKERS_DEFAULT, show_default=True, help="Processes for the image localization.")
 def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_dir: Path | None,
            task: Path | None, workers: int):
     """Extract grounding.json from a clean-stage dataset; print a summary.
@@ -200,7 +203,7 @@ def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_di
               help="Keep a style with at least this many successes [default: all SEEDS].")
 @click.option("--embodiment", type=click.Choice(sorted(MIN_RATE)), default="floating",
               show_default=True)
-@click.option("--workers", default=1, show_default=True, help="Parallel processes.")
+@click.option("--workers", default=WORKERS_DEFAULT, show_default=True, help="Parallel processes.")
 def style_pool(task: Path, seeds: int, min_success: int | None, embodiment: str, workers: int):
     """Sweep every real style of the task's grounding in sim; write style_pool.json
     (the styles sample_style may use) next to the grounding file."""
@@ -213,6 +216,30 @@ def style_pool(task: Path, seeds: int, min_success: int | None, embodiment: str,
                f"(low distal {prov['kept_low_distal']}/{prov['total_low_distal']})")
 
 
+@main.command("tray-shape")
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.argument("clean_root", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--episodes", default=40, show_default=True, help="Evenly spaced kept grounding episodes.")
+@click.option("--out-json", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Write the fits (shapes, misfits, subsets) as JSON.")
+def tray_shape(task: Path, clean_root: Path, episodes: int, out_json: Path | None):
+    """Estimate the task tray's outer shape (rim L x W, base L x W, height) from the
+    real wrist videos of CLEAN_ROOT, jointly over episodes (tray_shape.py); also per
+    recording unit and per half of the episodes, with a held-out check."""
+    import json
+
+    from .tray_shape import estimate
+    res = estimate(task, clean_root, episodes, log=click.echo)
+    for name, f in res["fits"].items():
+        s = np.asarray(f["shape_outer_m"]) * 1e3
+        click.echo(f"{name:28s} rim {s[0]:6.1f} x {s[1]:6.1f}  base {s[2]:6.1f} x {s[3]:6.1f}  H {s[4]:5.1f} mm"
+                   f"  ({f['n_views']} views, misfit p50 {f['misfit_p50']:.3f})")
+    click.echo("subset range (mm): " + ", ".join(f"{v:.1f}" for v in res["subset_range_mm"]))
+    if out_json is not None:
+        out_json.write_text(json.dumps(res, indent=1) + "\n")
+        click.echo(f"-> {out_json}")
+
+
 @main.command("replay-real")
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.argument("clean_root", type=click.Path(exists=True, file_okay=False, path_type=Path))
@@ -223,7 +250,7 @@ def style_pool(task: Path, seeds: int, min_success: int | None, embodiment: str,
 @click.option("--out-csv", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="Per-episode diagnostics CSV.")
 @click.option("--embodiment", type=click.Choice(["floating"]), default="floating", show_default=True)
-@click.option("--workers", default=1, show_default=True, help="Parallel processes.")
+@click.option("--workers", default=WORKERS_DEFAULT, show_default=True, help="Parallel processes.")
 def replay_real(task: Path, clean_root: Path, episodes: str, min_rate: float, out_csv: Path | None,
                 embodiment: str, workers: int):
     """Replay the real demos of CLEAN_ROOT (the task grounding's clean dataset) in

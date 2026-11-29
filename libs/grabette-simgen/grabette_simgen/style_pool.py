@@ -43,9 +43,11 @@ def sweep(task: Path, seeds: int, embodiment: str = "floating", workers: int = 1
     g = Grounding.from_json(grounding_path(task, load_task(task)))
     jobs = [(Path(task), embodiment, i, list(range(seeds))) for i in range(len(g.episodes))]
     if workers <= 1:
+        from .pool import limit_process
+        limit_process(1)                       # serial: same caps as a worker
         return [_sweep_one(j) for j in jobs]
-    from multiprocessing import get_context
-    with get_context("spawn").Pool(workers) as pool:
+    from .pool import single_thread_pool
+    with single_thread_pool(workers) as pool:
         return pool.map(_sweep_one, jobs, chunksize=1)
 
 
