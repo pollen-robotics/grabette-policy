@@ -140,6 +140,6 @@ def test_committed_pool_has_reach_profiles():
     d = json.loads((RED_CUBE / STYLE_POOL).read_text())
     assert sorted(map(int, d["reach_profiles"])) == sorted(d["episodes"])
     for p in d["reach_profiles"].values():
-        assert 0.0 <= p["reach_idle"] < 1.0
+        assert p["reach_idle_s"] >= 0.0 and p["reach_motion_s"] > 0.0 and p["push_s"] >= 0.0
         for v in (np.asarray(p["reach_rot"]), np.asarray(p["reach_trans"])):
             assert len(v) == REACH_KNOTS and v[0] == 0.0 and v[-1] == 1.0 and np.all(np.diff(v) >= 0)

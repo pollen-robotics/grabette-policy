@@ -180,8 +180,8 @@ def sample_style(grounding, rng: np.random.Generator) -> SkillStyle:
 def episode_style(e: dict, J: np.ndarray | None = None, dq=None, reach: dict | None = None) -> SkillStyle:
     """The style of grounding episode `e`; J (3,3) rotation jitter applied in the
     object yaw frame and dq (2,) finger jitter (None = no jitter). reach: the episode's
-    reach {"reach_idle", "reach_rot", "reach_trans"} (style_pool.reach_profiles;
-    None = no wait, linear)."""
+    reach timing and profiles {"reach_idle_s", "reach_motion_s", "push_s", "reach_rot",
+    "reach_trans"} (style_pool.reach_profiles; None = no wait, linear, approach_s timing)."""
     J = np.eye(3) if J is None else J
     yaw = float(e["object_pose_L"][2])
     Ry = _rz(-yaw)                                               # L -> object yaw frame
@@ -213,7 +213,10 @@ def episode_style(e: dict, J: np.ndarray | None = None, dq=None, reach: dict | N
         carry_s=float(e["t_carry_s"]) - (float(e["t_contact_s"]) - float(e["t_grasp_s"]))
         - traj[-1, 0] - s.settle_s,
         retreat_s=float(e["t_retreat_s"]) - s.grip_s,
-        reach_idle=s.reach_idle if reach is None else float(reach["reach_idle"]),
+        # the demo's own reach timing (Task 10e fix 1); None = approach_s timing
+        reach_idle_s=None if reach is None else float(reach["reach_idle_s"]),
+        reach_motion_s=None if reach is None else float(reach["reach_motion_s"]),
+        push_s=None if reach is None else float(reach["push_s"]),
         reach_rot=s.reach_rot if reach is None else np.asarray(reach["reach_rot"], dtype=float),
         reach_trans=s.reach_trans if reach is None else np.asarray(reach["reach_trans"], dtype=float),
     )

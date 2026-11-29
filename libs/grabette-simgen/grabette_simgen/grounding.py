@@ -519,7 +519,7 @@ class Grounding:
 
     style_pool: positions in `episodes` that `sampling.sample_style` may draw
     from (None = all); set by `load_grounding` from a STYLE_POOL file, not saved
-    by `to_json`. reach_profiles: {episode id: {"reach_idle", "reach_rot", "reach_trans"}} of
+    by `to_json`. reach_profiles: {episode id: {"reach_idle_s", ...}} of
     the pool's styles (Task 10e, style_pool.reach_profiles), from the same file."""
     episodes: list[dict]
     excluded: list[dict]

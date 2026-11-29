@@ -29,7 +29,7 @@ REACH_MIN_TRANS = 0.02   # (m) below this demo reach translation, the translatio
 # Motion onset of a demo reach: the hand has left its frame-0 pose by more than this
 # (position OR rotation). The demos start with the hand ~still (pose noise well below
 # these) for a large part of the reach (task-10e report); that wait is kept as a wait
-# (`reach_idle`) and the profiles describe only the motion after it.
+# (`reach_idle_s`) and the profiles describe only the motion after it.
 ONSET_DIST = 0.01        # m
 ONSET_ANGLE_DEG = 3.0
 
@@ -88,21 +88,22 @@ def reach_window(T: np.ndarray, e: dict) -> tuple[int, int]:
 
 
 def reach_profiles(g: Grounding, clean_root: Path | None = None) -> dict[int, dict]:
-    """{episode id: {"reach_idle", "reach_rot", "reach_trans"}} of every grounding
-    episode, from its real reach (`reach_window`; root poses in L read as grounding /
-    replay read them): the idle fraction onset / pre-grasp frame, and the progress
-    profiles of the motion [onset, pre-grasp]. clean_root: the clean dataset (None =
-    the grounding's meta["clean_root"])."""
+    """{episode id: {"reach_idle_s", "reach_motion_s", "push_s", "reach_rot",
+    "reach_trans"}} of every grounding episode, from its real reach (`reach_window`;
+    root poses in L read as grounding / replay read them): its timing (s): frame 0 ->
+    motion onset, onset -> pre-grasp frame, pre-grasp frame -> contact frame; and the
+    progress profiles of the motion [onset, pre-grasp]. clean_root: the clean dataset
+    (None = the grounding's meta["clean_root"])."""
     from .replay import _clean
-    actions, _ = _clean(Path(clean_root or g.meta["clean_root"]))
+    actions, fps = _clean(Path(clean_root or g.meta["clean_root"]))
     out = {}
     for e in g.episodes:
         T = root_poses_L(actions[e["episode"]], np.asarray(e["start_T_L"], dtype=float),
                          *g.rig.pose_correction)
         k0, k1 = reach_window(T, e)
         rot, trans = progress_profiles(T[k0:k1 + 1])
-        # no motion before the pre-grasp (k0 = k1): no wait, linear profiles
-        out[e["episode"]] = {"reach_idle": k0 / k1 if k0 < k1 else 0.0,
+        out[e["episode"]] = {"reach_idle_s": k0 / fps, "reach_motion_s": (k1 - k0) / fps,
+                             "push_s": (int(e["grip_contact_frame"]) - k1) / fps,
                              "reach_rot": rot.tolist(), "reach_trans": trans.tolist()}
     return out
 
@@ -165,8 +166,9 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "kept": len(keep), "total": len(rows),
         "kept_low_distal": sum(e in low for e in keep), "total_low_distal": len(low),
         "per_style_ok": {str(ep): f"{k}/{len(seeds)}" for ep, k in n_ok.items()},
-        "reach_profiles": f"per kept episode: the demo reach's idle fraction (motion onset > "
-                          f"{ONSET_DIST} m or {ONSET_ANGLE_DEG} deg) and its motion's rotation / "
+        "reach_profiles": f"per kept episode: the demo reach's timing (s: idle until the motion "
+                          f"onset > {ONSET_DIST} m or {ONSET_ANGLE_DEG} deg, onset -> pre-grasp, "
+                          f"pre-grasp -> contact) and its motion's rotation / "
                           f"translation progress at {REACH_KNOTS} evenly spaced normalized times "
                           f"(style_pool.reach_profiles)",
     }

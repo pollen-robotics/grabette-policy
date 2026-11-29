@@ -232,24 +232,40 @@ def test_pick_reach_follows_profiles():
         np.testing.assert_allclose(w.T_L, T, atol=1e-9)
 
 
-def test_pick_reach_idle_wait():
-    """reach_idle: the start pose is held for that fraction of the (unchanged) reach
-    duration, the knots run over the rest; the pre-grasp arrival time is unchanged."""
+def test_pick_reach_demo_timing():
+    """Demo reach timing (Task 10e fix 1): the start pose is held reach_idle_s, the knots
+    run over reach_motion_s, the push takes push_s; approach_s is not used; then settle_s
+    and the track window as before."""
     state = _state()
     linear = pick(state, "cube", default_style())
     style = default_style()
-    style.reach_idle = 0.4
+    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.7, 1.1, 0.9
+    style.approach_s = 50.0                                    # ignored with demo timing
     wps = pick(state, "cube", style)
-    dur = linear[IPRE].t - state.t
     assert len(wps) == len(linear) + 1
     np.testing.assert_allclose(wps[0].T_L, state.T_L, atol=1e-12)            # the wait
-    assert wps[0].t == pytest.approx(0.4 * dur) and wps[0].grip == "open"
+    assert wps[0].t == pytest.approx(0.7) and wps[0].grip == "open"
     tau = np.linspace(0.0, 1.0, REACH_KNOTS)
     for k in range(1, REACH_KNOTS):
-        assert wps[k].t == pytest.approx((0.4 + 0.6 * tau[k]) * dur)
+        assert wps[k].t == pytest.approx(0.7 + 1.1 * tau[k])
     np.testing.assert_allclose(wps[IPRE + 1].T_L, linear[IPRE].T_L, atol=1e-12)   # pre-grasp
-    assert wps[IPRE + 1].t == pytest.approx(linear[IPRE].t)
-    assert [w.t for w in wps[IGRASP + 1:]] == pytest.approx([w.t for w in linear[IGRASP:]])
+    np.testing.assert_allclose(wps[IGRASP + 1].T_L, linear[IGRASP].T_L, atol=1e-12)  # grasp
+    assert wps[IGRASP + 1].t == pytest.approx(0.7 + 1.1 + 0.9)
+    # settle + track unchanged relative to the grasp arrival
+    np.testing.assert_allclose(np.subtract([w.t for w in wps[IGRASP + 1:]], wps[IGRASP + 1].t),
+                               np.subtract([w.t for w in linear[IGRASP:]], linear[IGRASP].t), atol=1e-9)
+
+
+def test_pick_push_floored_at_segment_time():
+    """A demo push faster than the segment-time rule (speed, MIN_SEGMENT_S) is slowed to it."""
+    state = _state()
+    linear = pick(state, "cube", default_style())
+    rule = linear[IGRASP].t - linear[IPRE].t                   # the push segment time
+    style = default_style()
+    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.0, 1.0, 0.01
+    wps = pick(state, "cube", style)
+    assert wps[IGRASP].t - wps[IPRE].t == pytest.approx(rule)
+    assert rule >= 0.2                                         # MIN_SEGMENT_S at least
 
 
 def test_pick_reach_knots_clear_the_table():
