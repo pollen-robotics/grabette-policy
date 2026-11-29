@@ -9,13 +9,17 @@ import grabette_simgen
 from grabette_simgen.rig import default_rig
 from grabette_simgen.grounding import Grounding
 from grabette_simgen.registry import SKILLS
-from grabette_simgen.skills import TABLE_CLEARANCE, SceneState, default_style, pick, place
+from grabette_simgen.skills import (REACH_KNOTS, TABLE_CLEARANCE, Plan, SceneState, Waypoint, _seg_time,
+                                    default_style, pick, place)
 from grabette_simgen.spec import load_task
 from grabette_simgen.writer import sim_grip_to_real
 
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 CUBE_HALF = 0.0125
 CLEAN = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean")   # as test_replay
+# pick waypoints (Task 10e): the reach's REACH_KNOTS - 1 knots, the last one the pre-grasp,
+# then the grasp
+IPRE, IGRASP = REACH_KNOTS - 2, REACH_KNOTS - 1
 
 
 def _state(cube=(0.20, 0.05, 0.3), tray=(0.25, 0.22, -0.2)):
@@ -174,7 +178,7 @@ def test_pick_approaches_along_approach_dir():
     wps = pick(state, "cube", style)
     psi = _obj_yaw(wps[-1].T_L, style)
     a = _rz(psi) @ np.asarray(style.approach_dir_L)
-    d = wps[1].T_L[:3, 3] - wps[0].T_L[:3, 3]
+    d = wps[IGRASP].T_L[:3, 3] - wps[IPRE].T_L[:3, 3]
     np.testing.assert_allclose(d, style.pregrasp_dist * a / np.linalg.norm(a), atol=1e-9)
 
 
@@ -182,16 +186,101 @@ def test_phase_timing_slows_moves_only():
     """approach_s stretches the pick approach to the demo duration; never speeds it up."""
     state = _state()
     nominal = pick(state, "cube", default_style())
-    t_arrive = nominal[1].t
+    t_arrive = nominal[IGRASP].t
     slow = default_style()
     slow.approach_s = t_arrive + 2.0
     wps = pick(state, "cube", slow)
-    assert wps[1].t == pytest.approx(t_arrive + 2.0)
-    assert wps[0].t / wps[1].t == pytest.approx(nominal[0].t / t_arrive)   # uniform
-    np.testing.assert_allclose(wps[-1].t - wps[1].t, nominal[-1].t - t_arrive)  # pauses kept
+    assert wps[IGRASP].t == pytest.approx(t_arrive + 2.0)
+    assert wps[IPRE].t / wps[IGRASP].t == pytest.approx(nominal[IPRE].t / t_arrive)   # uniform
+    np.testing.assert_allclose(wps[-1].t - wps[IGRASP].t, nominal[-1].t - t_arrive)  # pauses kept
     fast = default_style()
     fast.approach_s = 0.1
     assert [w.t for w in pick(state, "cube", fast)] == [w.t for w in nominal]
+
+
+def test_pick_reach_follows_profiles():
+    """The reach knots follow (reach_trans, reach_rot): knot k at tau_k x the reach
+    duration, position lerp(start, pre-grasp, p_k), rotation slerp(start, pre-grasp, r_k);
+    the reach still ends at the pre-grasp, then the push in to the grasp."""
+    state = _state()
+    start = state.T_L.copy()
+    start[:3, :3] = Rotation.from_euler("xyz", [170, 10, -30], degrees=True).as_matrix()
+    state.T_L = start
+    style = default_style()
+    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
+    style.reach_rot = np.minimum(1.0, tau / 0.3)               # turn early
+    style.reach_trans = tau ** 2                               # translate late
+    wps = pick(state, "cube", style)
+    linear = pick(state, "cube", default_style())
+    T_pre, T_grasp = linear[IPRE].T_L, linear[IGRASP].T_L        # same poses, linear reach
+    np.testing.assert_allclose(wps[IPRE].T_L, T_pre, atol=1e-12)
+    np.testing.assert_allclose(wps[IGRASP].T_L, T_grasp, atol=1e-12)
+    assert wps[IGRASP].grip == "track" and all(w.grip == "open" for w in wps[:IGRASP])
+    dur = _seg_time(start, T_pre, style)
+    ang0 = np.linalg.norm(Rotation.from_matrix(start[:3, :3].T @ T_pre[:3, :3]).as_rotvec())
+    for k in range(1, REACH_KNOTS):
+        w = wps[k - 1]
+        assert w.t == pytest.approx(tau[k] * dur)
+        p = (w.T_L[:3, 3] - start[:3, 3]) @ (T_pre[:3, 3] - start[:3, 3]) / np.sum(
+            (T_pre[:3, 3] - start[:3, 3]) ** 2)
+        assert p == pytest.approx(style.reach_trans[k], abs=1e-9)
+        r = np.linalg.norm(Rotation.from_matrix(start[:3, :3].T @ w.T_L[:3, :3]).as_rotvec()) / ang0
+        assert r == pytest.approx(style.reach_rot[k], abs=1e-9)
+    # with linear profiles the knots lie on the single-segment lerp + slerp
+    for w in linear[:IPRE]:
+        T, _ = Plan([Waypoint(0.0, start, "open"), linear[IPRE]]).sample(w.t)
+        np.testing.assert_allclose(w.T_L, T, atol=1e-9)
+
+
+def test_pick_reach_idle_wait():
+    """reach_idle: the start pose is held for that fraction of the (unchanged) reach
+    duration, the knots run over the rest; the pre-grasp arrival time is unchanged."""
+    state = _state()
+    linear = pick(state, "cube", default_style())
+    style = default_style()
+    style.reach_idle = 0.4
+    wps = pick(state, "cube", style)
+    dur = linear[IPRE].t - state.t
+    assert len(wps) == len(linear) + 1
+    np.testing.assert_allclose(wps[0].T_L, state.T_L, atol=1e-12)            # the wait
+    assert wps[0].t == pytest.approx(0.4 * dur) and wps[0].grip == "open"
+    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
+    for k in range(1, REACH_KNOTS):
+        assert wps[k].t == pytest.approx((0.4 + 0.6 * tau[k]) * dur)
+    np.testing.assert_allclose(wps[IPRE + 1].T_L, linear[IPRE].T_L, atol=1e-12)   # pre-grasp
+    assert wps[IPRE + 1].t == pytest.approx(linear[IPRE].t)
+    assert [w.t for w in wps[IGRASP + 1:]] == pytest.approx([w.t for w in linear[IGRASP:]])
+
+
+def test_pick_reach_knots_clear_the_table():
+    """A reach that translates before it turns (as episode 24's demo) would carry the
+    unturned open gripper into the table: those knots are raised (z only) to
+    TABLE_CLEARANCE, as the grasp is; the others are unchanged."""
+    from scipy.spatial.transform import Slerp
+    from grabette_simgen.skills import gripper_R, table_points_in_root
+    state = _state()
+    start = np.eye(4)
+    start[:3, :3], start[2, 3] = gripper_R(np.pi, np.radians(150.0)), 0.2
+    state.T_L = start
+    style = default_style()
+    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
+    style.reach_trans, style.reach_rot = np.minimum(1.0, tau / 0.3), tau ** 3
+    wps = pick(state, "cube", style)
+    P = table_points_in_root(0.0, 0.0, None)
+    T_pre = wps[IPRE].T_L
+    slerp = Slerp([0.0, 1.0], Rotation.from_matrix(np.stack([start[:3, :3], T_pre[:3, :3]])))
+    raised = 0
+    for k in range(1, REACH_KNOTS - 1):
+        R = slerp(style.reach_rot[k]).as_matrix()
+        x = (1 - style.reach_trans[k]) * start[:3, 3] + style.reach_trans[k] * T_pre[:3, 3]
+        low = float((x + P @ R.T)[:, 2].min())
+        T = wps[k - 1].T_L
+        np.testing.assert_allclose(T[:3, :3], R, atol=1e-9)
+        np.testing.assert_allclose(T[:2, 3], x[:2], atol=1e-12)
+        assert T[2, 3] - x[2] == pytest.approx(max(0.0, TABLE_CLEARANCE - low), abs=1e-12)
+        assert float((T[:3, 3] + P @ R.T)[:, 2].min()) >= TABLE_CLEARANCE - 1e-9
+        raised += low < TABLE_CLEARANCE
+    assert raised > 0                                       # the case is exercised
 
 
 def test_default_style_is_grounding_medoid():

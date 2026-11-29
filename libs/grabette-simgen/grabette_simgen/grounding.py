@@ -32,7 +32,8 @@ normal, origin = table point below the frame-0 root, table top at z = 0):
 * with a spec whose grounded target (placement `from_grounding: target_pose`) is
   a tray with a `detect:` block, its pose is localized in the wrist images of
   [release - TRAY_FROM_S, release + TRAY_TO_S] (localize.detect_tray_frames, yaw
-  mod 180 deg; same cam0 pairing and mount as the object), falling back to the
+  mod localize.tray_period: 90 deg for a square tray, 180 deg for a rectangle; same
+  cam0 pairing and mount as the object), falling back to the
   release point when poorly observed (localize.combine_tray);
   `target_pose_source`, the release point `target_pose_release_L`, the detection
   count / spread and `target_yaw_flip_frac` are recorded;
@@ -518,11 +519,13 @@ class Grounding:
 
     style_pool: positions in `episodes` that `sampling.sample_style` may draw
     from (None = all); set by `load_grounding` from a STYLE_POOL file, not saved
-    by `to_json`."""
+    by `to_json`. reach_profiles: {episode id: {"reach_idle", "reach_rot", "reach_trans"}} of
+    the pool's styles (Task 10e, style_pool.reach_profiles), from the same file."""
     episodes: list[dict]
     excluded: list[dict]
     meta: dict = field(default_factory=dict)
     style_pool: list[int] | None = None
+    reach_profiles: dict[int, dict] | None = None
 
     @property
     def rig(self) -> Rig:
@@ -770,4 +773,6 @@ def load_grounding(task: Path, spec, pool: bool = True) -> Grounding | None:
         if len(g.style_pool) != len(ids):
             raise ValueError(f"{pool_file}: episode ids not in {path.name}: "
                              f"{sorted(ids - {e['episode'] for e in g.episodes})}")
+        # the styles' reach progress profiles (Task 10e; absent = linear reach)
+        g.reach_profiles = {int(k): v for k, v in d.get("reach_profiles", {}).items()}
     return g

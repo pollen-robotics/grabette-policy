@@ -103,6 +103,21 @@ def _source(g, style):
                        <= STYLE_JITTER_Q + 1e-9)]
 
 
+def test_fallback_tray_yaw_wrapped_for_statistics():
+    """A release-point fallback tray yaw (the hand heading) enters the jitter statistics
+    wrapped into the tray's yaw period, as the vision yaws are (Task 10e)."""
+    from grabette_simgen.localize import tray_period
+    from grabette_simgen.sampling import _stat_pose
+    spec, _ = _task()
+    per = tray_period(spec.objects["tray"])
+    e = {"target_pose_L": [0.1, 0.2, math.radians(64.0)], "target_pose_source": "release_point"}
+    yaw = _stat_pose(e, "target_pose_L", spec)[2]
+    assert -per / 2 <= yaw < per / 2
+    assert math.degrees(yaw) == pytest.approx(64.0 - math.degrees(per))
+    e["target_pose_source"] = "vision"                         # already wrapped by localize
+    assert _stat_pose(e, "target_pose_L", spec) == e["target_pose_L"]
+
+
 def test_style_is_one_real_episode():
     """Every sampled style is ONE real episode's style (never mixed across demos): its
     (tilt, grasp_q_real) matches some episode within the jitter, and that same episode

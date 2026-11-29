@@ -20,6 +20,12 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
   `grasp_q_real`), less than TABLE_CLEARANCE above the table, it is raised along
   L's z just enough: the real pads are compliant, the sim gripper must not
   visibly go through the table.
+* Reach (Task 10e): start -> pre-grasp as the style demo's: a wait at the start
+  pose (`reach_idle`, the demo's idle start), then REACH_KNOTS - 1 segments that
+  follow the demo's rotation and translation progress over its motion
+  (`reach_rot`, `reach_trans`, see style_pool.reach_profiles). Each knot is
+  raised, like the grasp, if the open gripper would come within TABLE_CLEARANCE
+  of the table (a demo translating before it turns carries the unturned gripper low).
 * Approach: straight along `approach_dir_L` (also in the object yaw frame)
   from `pregrasp_dist` back.
 * Fingers (Task 10c): around the grasp the plan commands the demo's own real
@@ -50,6 +56,9 @@ Grip = Literal["open", "close", "hold", "track"]
 ROT_SPEED = 1.5
 # Shortest segment (s): keeps tiny moves from becoming velocity spikes.
 MIN_SEGMENT_S = 0.2
+# Knots of the reach progress profiles (Task 10e), at evenly spaced normalized times
+# tau = linspace(0, 1, REACH_KNOTS) of the start -> pre-grasp move.
+REACH_KNOTS = 16
 
 
 @dataclass
@@ -232,6 +241,12 @@ class SkillStyle:
         transit -> release pose) and of the retreat. The phase's moves are
         slowed down uniformly to fill it, never sped up past `speed` /
         ROT_SPEED. None = moves at `speed` only.
+    reach_idle: fraction of the start -> pre-grasp move spent holding the start pose
+        (the style demo's idle start before its motion onset; 0 = none).
+    reach_rot, reach_trans: (REACH_KNOTS,) rotation / translation progress (0 -> 1,
+        non-decreasing) of the motion after that wait, at the normalized motion times
+        linspace(0, 1, REACH_KNOTS): the style demo's own (style_pool.reach_profiles);
+        linear (the default) = the plain lerp + slerp of a single segment.
     """
     grasp_T_obj: np.ndarray = field(default_factory=lambda: np.array(GRASP_T_OBJ))
     obj_yaw_demo: float = OBJ_YAW_DEMO
@@ -248,6 +263,9 @@ class SkillStyle:
     approach_s: float | None = None
     carry_s: float | None = None
     retreat_s: float | None = None
+    reach_idle: float = 0.0
+    reach_rot: np.ndarray = field(default_factory=lambda: np.linspace(0.0, 1.0, REACH_KNOTS))
+    reach_trans: np.ndarray = field(default_factory=lambda: np.linspace(0.0, 1.0, REACH_KNOTS))
 
 
 def default_style() -> SkillStyle:
@@ -337,13 +355,18 @@ def _grasp(state: SceneState, obj: str, style: SkillStyle):
     T_L_obj = np.eye(4)
     T_L_obj[:3, :3], T_L_obj[:3, 3] = Rpsi, centre
     T = T_L_obj @ np.asarray(style.grasp_T_obj, dtype=float)
-    R = T[:3, :3]
     # raise if any gripper geometry, visual meshes included (open, or at the close
     # target) would come within TABLE_CLEARANCE of the table
-    low = min(float((T[:3, 3] + table_points_in_root(*q, state.scene_xml) @ R.T)[:, 2].min())
-              for q in ((0.0, 0.0), q_sim))
-    T[2, 3] += max(0.0, TABLE_CLEARANCE - low)
+    _clear_table(T, [table_points_in_root(*q, state.scene_xml) for q in ((0.0, 0.0), q_sim)])
     return T, centre, a / np.linalg.norm(a)
+
+
+def _clear_table(T: np.ndarray, point_sets) -> None:
+    """Raise root pose T (in place, along L's z) just enough that every point of each
+    (N,3) root-frame set (gripper mesh vertices, `table_points_in_root`) is
+    TABLE_CLEARANCE above the table."""
+    low = min(float((T[:3, 3] + P @ T[:3, :3].T)[:, 2].min()) for P in point_sets)
+    T[2, 3] += max(0.0, TABLE_CLEARANCE - low)
 
 
 def _moved(T: np.ndarray, d) -> np.ndarray:
@@ -369,6 +392,29 @@ class _Chain:
         self.T = np.array(T, dtype=float)
         self.wps.append(Waypoint(self.t, self.T.copy(), grip))
 
+    def profiled_move(self, T: np.ndarray, rot, trans, idle: float = 0.0, grip: Grip = "hold",
+                      clear=None) -> None:
+        """`move` to T (same total duration d): hold the current pose for idle x d (a
+        waypoint, if idle > 0), then one waypoint per profile knot k >= 1 over the rest:
+        at time (idle + (1 - idle) tau_k) x d (tau = linspace(0, 1, len(rot))), position
+        = lerp(start, T, trans[k]), rotation = slerp(start, T, rot[k]). `clear` (optional)
+        is applied to each intermediate knot pose (in place). Linear, idle 0 = `move`."""
+        T0, t0 = self.T, self.t
+        dur = _seg_time(T0, T, self.style)
+        if idle > 0:
+            self.wps.append(Waypoint(t0 + idle * dur, T0.copy(), grip))
+        slerp = Slerp([0.0, 1.0], Rotation.from_matrix(np.stack([T0[:3, :3], T[:3, :3]])))
+        tau = np.linspace(0.0, 1.0, len(rot))
+        for k in range(1, len(tau)):
+            Tk = np.array(T, dtype=float)          # last knot: exactly T (profiles end at 1)
+            if k < len(tau) - 1:
+                Tk[:3, :3] = slerp(rot[k]).as_matrix()
+                Tk[:3, 3] = (1 - trans[k]) * T0[:3, 3] + trans[k] * Tk[:3, 3]
+                if clear is not None:
+                    clear(Tk)
+            self.wps.append(Waypoint(t0 + (idle + (1 - idle) * tau[k]) * dur, Tk, grip))
+        self.t, self.T = t0 + dur, np.array(T, dtype=float)
+
     def wait(self, dt: float, grip: Grip = "hold") -> None:
         self.t += dt
         self.wps.append(Waypoint(self.t, self.T.copy(), grip))
@@ -389,13 +435,19 @@ class _Chain:
 
 @register_skill("pick")
 def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoint]:
-    """Move to the pre-grasp (open), push in along the approach direction, then, hand
+    """Move to the pre-grasp (open) along the style demo's reach progress profiles,
+    push in along the approach direction, then, hand
     still at the grasp pose, "track": over settle_s the fingers go from open to the first
     `grip_traj_real` angles, then follow the demo's own angles to contact + 0.6 s. Ends at
     the grasp pose holding the last demo angles (a later "hold" keeps them)."""
     T_grasp, _, a = _grasp(scene_state, object, style)
     ch = _Chain(scene_state.T_L, scene_state.t, style)
-    ch.move(_moved(T_grasp, -style.pregrasp_dist * a), "open")
+    # reach (Task 10e): start -> pre-grasp as the style demo's: its idle wait, then its
+    # rotation and translation progress (REACH_KNOTS - 1 waypoints), each knot kept
+    # TABLE_CLEARANCE above the table with the fingers open
+    open_pts = [table_points_in_root(0.0, 0.0, scene_state.scene_xml)]
+    ch.profiled_move(_moved(T_grasp, -style.pregrasp_dist * a), style.reach_rot, style.reach_trans,
+                     style.reach_idle, "open", clear=lambda Tk: _clear_table(Tk, open_pts))
     ch.move(T_grasp, "open")
     ch.stretch(0, scene_state.t, style.approach_s)
     # "track" from here: the fingers are open (command 0) on arrival and move, over

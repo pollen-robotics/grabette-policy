@@ -84,13 +84,6 @@ def collect_views(clean_root: Path, e: dict, rig, tray_rgba, cube_rgba, fps: int
     return out
 
 
-def _collect_job(args):
-    from .replay import _clean
-    clean_root, e, rig, tray_rgba, cube_rgba = args
-    actions, fps = _clean(Path(clean_root))
-    return collect_views(Path(clean_root), e, rig, tray_rgba, cube_rgba, fps, actions)
-
-
 def view_misfit(v: dict, pose, d, rig) -> float:
     """Disagreeing known pixels / observed known area of view v, tray `pose` and shape d."""
     sil = LZ.tray_silhouette(pose, v["T"], shape_spec(d), rig, v["obs"].shape, v["off"])

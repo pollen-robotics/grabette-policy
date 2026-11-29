@@ -92,6 +92,20 @@ def _violated(spec, poses) -> tuple[str, str] | None:
     return None
 
 
+def _stat_pose(e: dict, key: str, spec) -> list[float]:
+    """Episode pose `key` as used for the jitter statistics. A release-point fallback
+    target pose (no tray localization) keeps the hand heading as its yaw, unbounded:
+    wrapped, as the vision tray yaws are, into [-period/2, period/2) of the tray's yaw
+    symmetry (localize.tray_period)."""
+    x, y, yaw = e[key]
+    if key == "target_pose_L" and e.get("target_pose_source") == "release_point":
+        from .grounding import grounded_target
+        from .localize import tray_period
+        per = tray_period(grounded_target(spec)[1])
+        yaw = (yaw + per / 2) % per - per / 2
+    return [x, y, yaw]
+
+
 def sample_scene(spec, grounding, rng: np.random.Generator,
                  feasible: Callable[[SceneSample], bool] = lambda s: True,
                  max_attempts: int = 200) -> SceneSample:
@@ -105,7 +119,7 @@ def sample_scene(spec, grounding, rng: np.random.Generator,
     if grounding is None and any(p.from_grounding for p in spec.placement.values()):
         raise ValueError("from_grounding placements need a grounding (spec `grounding:` file)")
     E = grounding.episodes if grounding is not None else None
-    std = {k: np.std([e[k] for e in E], axis=0) for k in _POSE_KEY.values()} if E else {}
+    std = {k: np.std([_stat_pose(e, k, spec) for e in E], axis=0) for k in _POSE_KEY.values()} if E else {}
     failed = None
     for _ in range(max_attempts):
         ep = E[int(rng.integers(len(E)))] if E else None
@@ -158,13 +172,16 @@ def sample_style(grounding, rng: np.random.Generator) -> SkillStyle:
     pool = grounding.style_pool
     idx = pool if pool is not None else range(len(grounding.episodes))
     e = grounding.episodes[idx[int(rng.integers(len(idx)))]]
+    reach = (grounding.reach_profiles or {}).get(e["episode"])     # Task 10e, from the pool file
     return episode_style(e, J=_small_rotation(rng, STYLE_JITTER_DEG),
-                         dq=rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2))
+                         dq=rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2), reach=reach)
 
 
-def episode_style(e: dict, J: np.ndarray | None = None, dq=None) -> SkillStyle:
+def episode_style(e: dict, J: np.ndarray | None = None, dq=None, reach: dict | None = None) -> SkillStyle:
     """The style of grounding episode `e`; J (3,3) rotation jitter applied in the
-    object yaw frame and dq (2,) finger jitter (None = no jitter)."""
+    object yaw frame and dq (2,) finger jitter (None = no jitter). reach: the episode's
+    reach {"reach_idle", "reach_rot", "reach_trans"} (style_pool.reach_profiles;
+    None = no wait, linear)."""
     J = np.eye(3) if J is None else J
     yaw = float(e["object_pose_L"][2])
     Ry = _rz(-yaw)                                               # L -> object yaw frame
@@ -196,4 +213,7 @@ def episode_style(e: dict, J: np.ndarray | None = None, dq=None) -> SkillStyle:
         carry_s=float(e["t_carry_s"]) - (float(e["t_contact_s"]) - float(e["t_grasp_s"]))
         - traj[-1, 0] - s.settle_s,
         retreat_s=float(e["t_retreat_s"]) - s.grip_s,
+        reach_idle=s.reach_idle if reach is None else float(reach["reach_idle"]),
+        reach_rot=s.reach_rot if reach is None else np.asarray(reach["reach_rot"], dtype=float),
+        reach_trans=s.reach_trans if reach is None else np.asarray(reach["reach_trans"], dtype=float),
     )
