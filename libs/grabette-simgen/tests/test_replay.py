@@ -43,7 +43,12 @@ def roundtrip(tmp_path_factory):
     # the sim table plane in the frame-0 POSE frame (depth camera): L's z axis, h0 above it
     P0 = pose_from_root(rec.T_L_root[0], rig.pose_origin_offset_m, rig.pose_origin_rotvec_deg)
     planes = {0: (P0[:3, :3].T @ np.array([0.0, 0.0, 1.0]), float(P0[2, 3]))}
-    gr = extract_grounding(ds, None, tmp, planes=planes, rig=rig)
+    # grounded WITH the task spec, as the real pipeline does (simgen ground): the object
+    # pose is localized in the (sim) wrist images. Without the spec it is the fingertip
+    # midpoint at the grasp-FRAME angles, which the sequential close (Task 10f: fingers
+    # ramp from sim open 0 at rest) puts 45 mm from the cube for the seed-0 episode, so
+    # the replayed fingers closed beside it (task-10f report, fix round 3).
+    gr = extract_grounding(ds, None, tmp, planes=planes, rig=rig, spec=spec)
     assert len(gr.episodes) == 1, gr.excluded
     return spec, emb, rec, info, gr, ds
 
@@ -122,12 +127,12 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # through the compliant weld sags ~1.2 mm more. Strict xfail on that 1 mm check.
 # Task 10c fix round 2 (grasp_T_obj taken at the finger contact frame, new style pool):
 # XPASSes (not isolated: the seed-0 draw now comes from the 156-style pool), marker removed.
-# Task 10f (warped demo paths, scene-paired styles, sequential close): fails again,
-# not_lifted, on the seed-0 draw (the generated episode itself succeeds); replay code
-# unchanged, cause NOT isolated (suspected: the replay commands the RECORDED finger
-# angles, i.e. where the cube stopped them, so it loses generation's squeeze command).
-# Non-strict xfail with that reason; see task-10f report.
-@pytest.mark.xfail(strict=False, reason="Task 10f: replay of the seed-0 generated episode not_lifted, cause not isolated")
+# Task 10f: failed (not_lifted) with the sequential close. Cause (fix round 3, verified):
+# the fixture grounded without the spec, so the replay cube sat at the fingertip midpoint
+# at the grasp-frame angles, 45 mm from the generated cube. Replaying the generation's
+# finger COMMAND instead of the recorded angles still failed (command - achieved at the
+# hold ~ -0.04 rad: no lost squeeze), so the recorded actions are not the cause. With the
+# fixture grounded with the spec (vision object pose, 13 mm off): passes. Marker removed.
 def test_replay_roundtrip_synthetic(roundtrip):
     """Replaying a successful scripted episode from its own grounding succeeds."""
     from grabette_simgen.replay import replay_episode
