@@ -29,10 +29,14 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
     applied fully until the demo motion onset (the idle keeps the demo's own drift),
     then fades with a minimum-jerk weight to 0 at the demo pre-grasp frame: the final
     approach is the exact object-relative human approach.
-  - carry (contact -> release onset): the path in the demo tray frame mapped onto the
-    sim tray (tray yaw representative closest to the demo's), raised if the held cube
+  - carry (lift-off -> release onset): the path in the demo tray frame mapped onto the
+    sim tray. It starts at the demo's lift-off (`DemoPath.t_liftoff`, the first frame
+    after contact where the hand has left its contact pose), not at contact: the sim's
+    own close (pause, ramp, settle at rest) replaces the demo's contact -> lift-off
+    segment, where the hand drifts while the fingers close (dragging the weakly held sim
+    cube over the table there lost it: Task 10f fix round 1). The sim tray (tray yaw representative closest to the demo's), raised if the held cube
     would end below the `z_release` rule; a start correction (sim grasp vs the mapped
-    demo contact pose) fades to 0 at the release.
+    demo lift-off pose) fades to 0 at the release.
   - retreat (release -> demo end): the same tray-frame path, rigidly attached.
   Corrections are translation + scaled rotation vector (`_corrected`). Each moving
   part keeps the demo's time stamps, scaled by the warped / demo path length ratio
@@ -270,6 +274,8 @@ class DemoPath:
     t_onset, t_pregrasp, t_contact, t_release: times (each one of t) of its motion
         onset (style_pool.motion_onset), pre-grasp frame (style_pool.reach_end),
         finger contact frame and release onset (grounding).
+    t_liftoff: time (one of t) the carry starts from (style_pool.carry_start: the hand
+        leaves its contact pose); None = t_contact.
     tray_pose: the demo's tray (x, y, yaw) in L when localized in its images
         (target_pose_source "vision"), else None (carry and retreat fall back).
     """
@@ -280,6 +286,12 @@ class DemoPath:
     t_contact: float
     t_release: float
     tray_pose: tuple[float, float, float] | None = None
+    t_liftoff: float | None = None
+
+    @property
+    def t_carry(self) -> float:
+        """Start of the warped carry: the lift-off, else the contact."""
+        return self.t_contact if self.t_liftoff is None else self.t_liftoff
 
     def index(self, t: float) -> int:
         """Index of the sample at time t (a key frame time)."""
@@ -626,24 +638,24 @@ def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_r
         return None, {"reason": "no_demo"}
     if D.tray_pose is None:
         return None, {"reason": "no_vision"}
-    if D.t_release <= D.t_contact:
+    if D.t_release <= D.t_carry:
         return None, {"reason": "no_motion"}
     ospec, tspec = state.objects[obj], state.objects[target]
     T0 = np.asarray(state.T_L, dtype=float)
-    ic, ir = D.index(D.t_contact), D.index(D.t_release)
+    ic, ir = D.index(D.t_carry), D.index(D.t_release)     # ic: the lift-off sample
     k = ir - ic                                    # release index in the carry + retreat samples
     t = np.asarray(D.t[ic:], dtype=float)
     P = _tray_map(state.poses[target], D.tray_pose, tray_period(tspec)) @ D.T[ic:]
     # held object in the root frame, as `pick` grasped it (it rests on the table there)
     O = np.linalg.inv(T0) @ _pose_T(*state.poses[obj], z=_half_height(ospec))
-    # scene mismatch (the fallback criterion): the grasp vs the mapped demo contact pose,
+    # scene mismatch (the fallback criterion): the grasp vs the mapped demo lift-off pose,
     # before the release raise (a rule, not a mismatch)
     dp = float(np.linalg.norm(T0[:3, 3] - P[0, :3, 3]))
     # never release the object lower than the z_release rule: raise the tray-frame path
     # (the start correction then fades the raise in along the carry)
     raise_h = max(0.0, z_release - float((P[k] @ O)[2, 3]))
     P[:, 2, 3] += raise_h
-    w = 1.0 - _minjerk((t - D.t_contact) / (D.t_release - D.t_contact))   # 0 from the release on
+    w = 1.0 - _minjerk((t - D.t_carry) / (D.t_release - D.t_carry))   # 0 from the release on
     W, _, dr = _corrected(P, T0, w)
     chord = max(float(np.linalg.norm(P[k, :3, 3] - T0[:3, 3])), 1e-9)
     q_sim = real_grip_to_sim(np.asarray(style.grasp_q_real, dtype=float)[None])[0]
@@ -672,8 +684,8 @@ def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_r
     info["reason"] = reason
     if reason is not None:
         return None, info
-    dur = _scaled_dur(W[:k + 1], D.T[ic:ir + 1], D.t_release - D.t_contact, _seg_time(T0, W[k], style))
-    carry = ((t[1:k + 1] - t[0]) * dur / (D.t_release - D.t_contact), W[1:k + 1])
+    dur = _scaled_dur(W[:k + 1], D.T[ic:ir + 1], D.t_release - D.t_carry, _seg_time(T0, W[k], style))
+    carry = ((t[1:k + 1] - t[0]) * dur / (D.t_release - D.t_carry), W[1:k + 1])
     retreat = (t[k + 1:] - t[k], W[k + 1:]) if len(t) > k + 1 else None
     return (carry, retreat), info
 

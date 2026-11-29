@@ -421,6 +421,31 @@ def test_fallback_on_clearance():
     assert out is None and info["reason"] == "clearance" and info["clearance_raise_m"] > WARP_MAX_RAISE
 
 
+def test_carry_starts_at_liftoff():
+    """Fix round 1: the warped carry starts at the demo's lift-off, not its contact: its
+    waypoints are the (here unchanged: same scene) demo samples after t_liftoff, and its
+    start correction is the sim grasp vs the demo lift-off pose."""
+    from grabette_simgen.skills import _carry_warp
+    style = default_style()
+    style.demo = D = _synthetic_demo(style)
+    ic, ir = D.index(D.t_contact), D.index(D.t_release)
+    il = ic + 3
+    D.T[ic + 1:il + 1, :2, 3] += np.linspace(0.002, 0.006, il - ic)[:, None]   # on-table drift
+    D.t_liftoff = float(D.t[il])
+    assert D.t_carry == D.t_liftoff
+    picked, placed = _plan(style)
+    carry = placed[:ir - il]
+    assert len(carry) == ir - il
+    np.testing.assert_allclose(carry[-1].T_L, D.T[ir], atol=1e-9)                 # release
+    state = _state(CUBE, TRAY)
+    state.T_L = picked[-1].T_L
+    _, info = _carry_warp(state, "cube", "tray", style, 0.0)
+    dp = np.linalg.norm(D.T[il][:3, 3] - picked[-1].T_L[:3, 3])
+    chord = np.linalg.norm(D.T[ir][:3, 3] - picked[-1].T_L[:3, 3])
+    assert info["trans_frac"] == pytest.approx(dp / chord)
+    assert carry[0].t - picked[-1].t == pytest.approx((D.t[il + 1] - D.t[il]), rel=0.5)
+
+
 def test_sequential_close_order():
     """The hand rests at the grasp pose (fingers open) for PRE_CLOSE_PAUSE_S, then closes
     ("track": 0 -> the demo onset angles over OPEN_TO_ONSET_S, the demo's ramp to contact,

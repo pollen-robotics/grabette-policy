@@ -80,6 +80,19 @@ def test_reach_window():
     assert reach_window(T2, {"grip_contact_frame": 100, "pregrasp_dist": 0.04}) == (49, 49)
 
 
+def test_carry_start():
+    """Demo lift-off: the first frame after contact more than ONSET_DIST / ONSET_ANGLE_DEG
+    from the contact pose; the contact frame if the hand never leaves it before release."""
+    from grabette_simgen.style_pool import carry_start
+    # still until tau 0.3 (contact at frame 10), then up along z
+    T = _reach(lambda t: 0.0, lambda t: np.array([0.0, 0.0, 0.3 * max(0.0, t - 0.3)]), n=101)
+    assert carry_start(T, 10, 90) == 34                       # 0.3 * 0.04 = 1.2 cm > 1 cm
+    T = _reach(lambda t: math.radians(20) * max(0.0, t - 0.5), lambda t: np.zeros(3), n=101)
+    assert carry_start(T, 20, 90) == 66                       # 20 deg * 0.16 = 3.2 deg > 3 deg
+    still = _reach(lambda t: 0.0, lambda t: np.zeros(3), n=101)
+    assert carry_start(still, 10, 90) == 10                   # never leaves: the contact
+
+
 def test_reach_end():
     """Demo pre-grasp frame: the last frame before contact still >= pregrasp_dist away."""
     x = np.zeros((10, 3))

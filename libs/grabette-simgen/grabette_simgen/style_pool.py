@@ -56,12 +56,22 @@ def reach_window(T: np.ndarray, e: dict) -> tuple[int, int]:
     return motion_onset(T[:k1 + 1]), k1
 
 
+def carry_start(T: np.ndarray, kc: int, kr: int) -> int:
+    """Demo lift-off (Task 10f fix round 1): the first frame after the contact frame kc
+    where the hand (poses T (N,4,4)) has moved more than ONSET_DIST or turned more than
+    ONSET_ANGLE_DEG from its contact pose (`motion_onset` on T[kc:kr + 1]); kc if it
+    never does before the release onset kr (the carry then starts at contact)."""
+    k = kc + motion_onset(T[kc:kr + 1])
+    return k if k < kr else kc
+
+
 def demo_paths(g: Grounding, clean_root: Path | None = None) -> dict[int, dict]:
-    """{episode id: {"t", "pose", "t_onset", "t_pregrasp", "t_contact", "t_release"}} of
+    """{episode id: {"t", "pose", "t_onset", "t_pregrasp", "t_contact", "t_liftoff",
+    "t_release"}} of
     every grounding episode (Task 10f, sampling.demo_path): its root poses in L (read as
     grounding / replay read them) at PATH_HZ from frame 0 to its last frame, the key
     frames always included (motion onset and pre-grasp frame of `reach_window`, finger
-    contact, release onset); "t": sample times (s), "pose": rows (x, y, z, rotvec),
+    contact, lift-off (`carry_start`), release onset); "t": sample times (s), "pose": rows (x, y, z, rotvec),
     rounded to 1e-6. clean_root: the clean dataset (None = the grounding's
     meta["clean_root"])."""
     from .replay import _clean
@@ -73,11 +83,12 @@ def demo_paths(g: Grounding, clean_root: Path | None = None) -> dict[int, dict]:
                          *g.rig.pose_correction)
         k0, k1 = reach_window(T, e)
         kc, kr = int(e["grip_contact_frame"]), int(e["release_frame"])
-        ks = sorted(set(range(0, len(T), step)) | {k0, k1, kc, kr, len(T) - 1})
+        kl = carry_start(T, kc, kr)
+        ks = sorted(set(range(0, len(T), step)) | {k0, k1, kc, kl, kr, len(T) - 1})
         pose = np.c_[T[ks, :3, 3], Rotation.from_matrix(T[ks, :3, :3]).as_rotvec()]
         out[e["episode"]] = {"t": [k / fps for k in ks], "pose": np.round(pose, 6).tolist(),
                              "t_onset": k0 / fps, "t_pregrasp": k1 / fps,
-                             "t_contact": kc / fps, "t_release": kr / fps}
+                             "t_contact": kc / fps, "t_liftoff": kl / fps, "t_release": kr / fps}
     return out
 
 
@@ -142,7 +153,8 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "demo_paths": f"per kept episode: the demo's root poses in L at {PATH_HZ} Hz from frame 0 "
                       f"to its end (t (s), pose = x y z rotvec), with its key frame times: motion "
                       f"onset (> {ONSET_DIST} m or {ONSET_ANGLE_DEG} deg from frame 0), pre-grasp, "
-                      f"contact, release onset (style_pool.demo_paths)",
+                      f"contact, lift-off (same thresholds from the contact pose; the carry's "
+                      f"start), release onset (style_pool.demo_paths)",
     }
     # the kept styles' own hand paths (see demo_paths)
     paths = {str(r["episode"]): r["path"] for r in rows if r["episode"] in keep}

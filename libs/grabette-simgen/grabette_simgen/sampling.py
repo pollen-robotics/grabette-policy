@@ -229,14 +229,15 @@ def sample_style(grounding, rng: np.random.Generator, scene: SceneSample | None 
 def demo_path(p: dict, e: dict) -> DemoPath:
     """DemoPath of grounding episode e from its pool entry p (style_pool.demo_paths:
     {"t", "pose": rows (x, y, z, rotvec), "t_onset", "t_pregrasp", "t_contact",
-    "t_release"}); its tray pose only when localized in the images (vision)."""
+    "t_liftoff", "t_release"}); its tray pose only when localized in the images (vision)."""
     X = np.asarray(p["pose"], dtype=float)
     T = np.tile(np.eye(4), (len(X), 1, 1))
     T[:, :3, 3], T[:, :3, :3] = X[:, :3], Rotation.from_rotvec(X[:, 3:]).as_matrix()
     tray = tuple(e["target_pose_L"]) if e.get("target_pose_source") == "vision" else None
     return DemoPath(t=np.asarray(p["t"], dtype=float), T=T, t_onset=float(p["t_onset"]),
                     t_pregrasp=float(p["t_pregrasp"]), t_contact=float(p["t_contact"]),
-                    t_release=float(p["t_release"]), tray_pose=tray)
+                    t_release=float(p["t_release"]), tray_pose=tray,
+                    t_liftoff=float(p["t_liftoff"]) if "t_liftoff" in p else None)
 
 
 def episode_style(e: dict, J: np.ndarray | None = None, dq=None, path: dict | None = None) -> SkillStyle:
