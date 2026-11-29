@@ -29,6 +29,12 @@ PATH_HZ = 15            # demo path sampling rate in the pool file (keeps it a f
 # idle with its start correction fully applied (skills module doc).
 ONSET_DIST = 0.01        # m
 ONSET_ANGLE_DEG = 3.0
+# Lift-off (Task 10f fix round 2): the warped carry starts where the demo hand has left
+# its contact pose by more than this. Much tighter than the reach onset: the hand must be
+# nearly at rest where the warped carry starts (the sim starts it from rest). At 1 cm /
+# 3 deg the demo hand already moves at p50 0.18 m/s there; at 3 mm / 1 deg, p50 0.04 m/s.
+LIFTOFF_DIST = 0.003     # m
+LIFTOFF_ANGLE_DEG = 1.0
 
 
 def reach_end(x: np.ndarray, kc: int, pregrasp_dist: float) -> int:
@@ -39,12 +45,12 @@ def reach_end(x: np.ndarray, kc: int, pregrasp_dist: float) -> int:
     return int(far[-1]) if len(far) else kc
 
 
-def motion_onset(T: np.ndarray) -> int:
-    """First frame of poses T (N,4,4) more than ONSET_DIST or ONSET_ANGLE_DEG away from
+def motion_onset(T: np.ndarray, dist: float = ONSET_DIST, angle_deg: float = ONSET_ANGLE_DEG) -> int:
+    """First frame of poses T (N,4,4) more than `dist` (m) or `angle_deg` away from
     frame 0; the last frame if none."""
     R = Rotation.from_matrix(T[:, :3, :3])
-    moved = (np.linalg.norm(T[:, :3, 3] - T[0, :3, 3], axis=1) > ONSET_DIST) | \
-        (np.degrees((R[0].inv() * R).magnitude()) > ONSET_ANGLE_DEG)
+    moved = (np.linalg.norm(T[:, :3, 3] - T[0, :3, 3], axis=1) > dist) | \
+        (np.degrees((R[0].inv() * R).magnitude()) > angle_deg)
     return int(np.argmax(moved)) if moved.any() else len(T) - 1
 
 
@@ -57,11 +63,11 @@ def reach_window(T: np.ndarray, e: dict) -> tuple[int, int]:
 
 
 def carry_start(T: np.ndarray, kc: int, kr: int) -> int:
-    """Demo lift-off (Task 10f fix round 1): the first frame after the contact frame kc
-    where the hand (poses T (N,4,4)) has moved more than ONSET_DIST or turned more than
-    ONSET_ANGLE_DEG from its contact pose (`motion_onset` on T[kc:kr + 1]); kc if it
+    """Demo lift-off (Task 10f fix rounds 1-2): the first frame after the contact frame kc
+    where the hand (poses T (N,4,4)) has moved more than LIFTOFF_DIST or turned more than
+    LIFTOFF_ANGLE_DEG from its contact pose (`motion_onset` on T[kc:kr + 1]); kc if it
     never does before the release onset kr (the carry then starts at contact)."""
-    k = kc + motion_onset(T[kc:kr + 1])
+    k = kc + motion_onset(T[kc:kr + 1], LIFTOFF_DIST, LIFTOFF_ANGLE_DEG)
     return k if k < kr else kc
 
 
@@ -153,7 +159,7 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "demo_paths": f"per kept episode: the demo's root poses in L at {PATH_HZ} Hz from frame 0 "
                       f"to its end (t (s), pose = x y z rotvec), with its key frame times: motion "
                       f"onset (> {ONSET_DIST} m or {ONSET_ANGLE_DEG} deg from frame 0), pre-grasp, "
-                      f"contact, lift-off (same thresholds from the contact pose; the carry's "
+                      f"contact, lift-off (> {LIFTOFF_DIST} m or {LIFTOFF_ANGLE_DEG} deg from the contact pose; the carry's "
                       f"start), release onset (style_pool.demo_paths)",
     }
     # the kept styles' own hand paths (see demo_paths)
