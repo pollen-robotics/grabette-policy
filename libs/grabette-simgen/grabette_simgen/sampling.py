@@ -12,7 +12,9 @@ orientation, finger angles, approach, pre-grasp distance, lift / transit
 heights, phase timing). The pieces are never mixed across episodes: the grasp
 only works in a narrow window and the distal angle is bimodal (34/163 red-cube
 demos grasp with the distal near 0), so independently drawn pieces would
-create grasps no human made.
+create grasps no human made. The style episode also gives its own hand path
+(Task 10f, warped by the skills), and is drawn among the demos whose scene
+geometry is nearest the sampled scene's (`nearest_styles`).
 """
 import math
 from dataclasses import dataclass, field
@@ -21,7 +23,7 @@ from typing import Callable
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .skills import SkillStyle, _rz, default_style, gripper_R
+from .skills import DemoPath, SkillStyle, _rz, default_style, gripper_R
 
 # Default start (no grounding): root (pose frame) above the L origin (L's origin is the
 # table point below the start camera), looking along +x, pitched 45 deg down.
@@ -40,6 +42,11 @@ STYLE_JITTER_Q = 0.02
 # straight non-positive "lift" would push the held cube into the table. The
 # clamp applies to 59/163 red-cube episodes (demo lift_h < 2 cm).
 MIN_LIFT_H = 0.02
+# Style-scene pairing (Task 10f): the style is drawn among the PAIR_K pool demos whose
+# geometry is nearest the scene's (`nearest_styles`); relative yaws weigh PAIR_YAW_M
+# metres per radian (10 deg ~ 1.7 cm).
+PAIR_K = 5
+PAIR_YAW_M = 0.1
 
 
 class PlacementError(RuntimeError):
@@ -158,30 +165,85 @@ def _small_rotation(rng: np.random.Generator, max_deg: float) -> np.ndarray:
     return Rotation.from_rotvec(axis * math.radians(rng.uniform(0.0, max_deg))).as_matrix()
 
 
-def sample_style(grounding, rng: np.random.Generator) -> SkillStyle:
+def _wrap(a: float, period: float) -> float:
+    return (a + period / 2) % period - period / 2
+
+
+def _geometry(start_T_L, obj_pose, tgt_pose, obj_period: float | None, tgt_period: float):
+    """Scene geometry used to pair a style with a scene (Task 10f): (start -> object
+    vector (3,), object -> target xy vector (2,), object yaw and target yaw relative to
+    the start heading (rad; the object's taken modulo its yaw period, None = any))."""
+    S = np.asarray(start_T_L, dtype=float)
+    heading = math.atan2(S[1, 2], S[0, 2])                      # optical axis on the table
+    v1 = np.array([obj_pose[0], obj_pose[1], 0.0]) - S[:3, 3]
+    v2 = np.subtract(tgt_pose[:2], obj_pose[:2])
+    return v1, v2, None if obj_period is None else obj_pose[2] - heading, tgt_pose[2] - heading
+
+
+def nearest_styles(grounding, idx, scene, spec, k: int = PAIR_K) -> list[int]:
+    """The k positions of `idx` (grounding episodes) whose demo geometry (`_geometry`:
+    start -> object, object -> target, relative yaws, the yaws weighted PAIR_YAW_M m per
+    rad, wrapped modulo the object / target yaw periods) is nearest the scene's."""
+    from .grounding import grounded_object, grounded_target
+    from .localize import tray_period
+    from .skills import _yaw_symmetry
+    oname, ospec = grounded_object(spec)
+    tname, tspec = grounded_target(spec)
+    if oname is None or tname is None:             # nothing grounded to compare
+        return list(idx)
+    op, tp =_yaw_symmetry(ospec), tray_period(tspec)
+    ref = _geometry(scene.start_T_L, scene.poses[oname], scene.poses[tname], op, tp)
+
+    def dist(e):
+        g = _geometry(e["start_T_L"], e["object_pose_L"], e["target_pose_L"], op, tp)
+        d2 = np.sum((g[0] - ref[0]) ** 2) + np.sum((g[1] - ref[1]) ** 2)
+        if op is not None:
+            d2 += (PAIR_YAW_M * _wrap(g[2] - ref[2], op)) ** 2
+        return d2 + (PAIR_YAW_M * _wrap(g[3] - ref[3], tp)) ** 2
+
+    return sorted(idx, key=lambda i: dist(grounding.episodes[i]))[:k]
+
+
+def sample_style(grounding, rng: np.random.Generator, scene: SceneSample | None = None,
+                 spec=None) -> SkillStyle:
     """The style of ONE bootstrapped real episode (+ tiny jitter, see STYLE_JITTER_*).
 
     Draws from `grounding.style_pool` (episode indices whose style succeeds in
-    sim, see grounding.load_grounding) when set, else from all episodes.
-    Orientation and approach are re-expressed in the episode's object yaw frame
-    (as skills.default_style). Phase timing: the move-time budgets of the pick
-    approach, the carry and the retreat are the episode's grasp / carry /
-    retreat durations minus the sim's fixed pauses (settle, grip), see
-    SkillStyle.
+    sim, see grounding.load_grounding) when set, else from all episodes; with a
+    `scene` (and its spec), only among the PAIR_K of them whose demo geometry is
+    nearest the scene's (`nearest_styles`, Task 10f: keeps the warp corrections
+    small). Orientation and approach are re-expressed in the episode's object yaw
+    frame (as skills.default_style). The episode's hand path comes from the pool
+    file (`grounding.demo_paths`), see episode_style.
     """
     pool = grounding.style_pool
-    idx = pool if pool is not None else range(len(grounding.episodes))
+    idx = list(pool if pool is not None else range(len(grounding.episodes)))
+    if scene is not None and spec is not None:
+        idx = nearest_styles(grounding, idx, scene, spec)
     e = grounding.episodes[idx[int(rng.integers(len(idx)))]]
-    reach = (grounding.reach_profiles or {}).get(e["episode"])     # Task 10e, from the pool file
+    path = (grounding.demo_paths or {}).get(e["episode"])          # Task 10f, from the pool file
     return episode_style(e, J=_small_rotation(rng, STYLE_JITTER_DEG),
-                         dq=rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2), reach=reach)
+                         dq=rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2), path=path)
 
 
-def episode_style(e: dict, J: np.ndarray | None = None, dq=None, reach: dict | None = None) -> SkillStyle:
+def demo_path(p: dict, e: dict) -> DemoPath:
+    """DemoPath of grounding episode e from its pool entry p (style_pool.demo_paths:
+    {"t", "pose": rows (x, y, z, rotvec), "t_onset", "t_pregrasp", "t_contact",
+    "t_release"}); its tray pose only when localized in the images (vision)."""
+    X = np.asarray(p["pose"], dtype=float)
+    T = np.tile(np.eye(4), (len(X), 1, 1))
+    T[:, :3, 3], T[:, :3, :3] = X[:, :3], Rotation.from_rotvec(X[:, 3:]).as_matrix()
+    tray = tuple(e["target_pose_L"]) if e.get("target_pose_source") == "vision" else None
+    return DemoPath(t=np.asarray(p["t"], dtype=float), T=T, t_onset=float(p["t_onset"]),
+                    t_pregrasp=float(p["t_pregrasp"]), t_contact=float(p["t_contact"]),
+                    t_release=float(p["t_release"]), tray_pose=tray)
+
+
+def episode_style(e: dict, J: np.ndarray | None = None, dq=None, path: dict | None = None) -> SkillStyle:
     """The style of grounding episode `e`; J (3,3) rotation jitter applied in the
-    object yaw frame and dq (2,) finger jitter (None = no jitter). reach: the episode's
-    reach timing and profiles {"reach_idle_s", "reach_motion_s", "push_s", "reach_rot",
-    "reach_trans"} (style_pool.reach_profiles; None = no wait, linear, approach_s timing)."""
+    object yaw frame and dq (2,) finger jitter (None = no jitter). path: the episode's
+    hand path entry of the pool file (style_pool.demo_paths; None = no DemoPath, every
+    phase uses the minimum-jerk fallback)."""
     J = np.eye(3) if J is None else J
     yaw = float(e["object_pose_L"][2])
     Ry = _rz(-yaw)                                               # L -> object yaw frame
@@ -193,10 +255,17 @@ def episode_style(e: dict, J: np.ndarray | None = None, dq=None, reach: dict | N
     traj = np.asarray(e["grip_traj_real"], dtype=float).copy()
     traj[:, 1:] += dq                                            # same finger jitter
     s = default_style()                                          # place_release_h, speed, pauses
+    D = None if path is None else demo_path(path, e)
+    # the closing onset relative to the contact, in traj rows (1 / fps apart)
+    onset_s = (int(e["grip_onset_frame"]) - int(e["grip_contact_frame"])) * (traj[1, 0] - traj[0, 0])
+    # fallback phase budgets: the demo's motion onset -> contact (else frame 0 -> contact),
+    # contact -> release onset, release onset -> end
+    t_contact = float(e["t_contact_s"])
     return SkillStyle(
         grasp_T_obj=T_obj,
         obj_yaw_demo=yaw,
         grip_traj_real=traj,
+        grip_onset_s=float(onset_s),
         grasp_q_real=q,
         approach_dir_L=J @ Ry @ np.asarray(e["approach_dir_L"], dtype=float),
         pregrasp_dist=float(e["pregrasp_dist"]),
@@ -206,17 +275,10 @@ def episode_style(e: dict, J: np.ndarray | None = None, dq=None, reach: dict | N
         speed=s.speed,
         settle_s=s.settle_s,
         grip_s=s.grip_s,
-        # demo durations minus the sim's fixed parts: the pick's track starts settle_s
-        # after arriving, -traj[0, 0] before the demo contact frame, and ends traj[-1, 0]
-        # after it; the demo carry runs from the grasp frame, before the contact
-        approach_s=float(e["t_contact_s"]) + traj[0, 0] - s.settle_s,
-        carry_s=float(e["t_carry_s"]) - (float(e["t_contact_s"]) - float(e["t_grasp_s"]))
-        - traj[-1, 0] - s.settle_s,
-        retreat_s=float(e["t_retreat_s"]) - s.grip_s,
-        # the demo's own reach timing (Task 10e fix 1); None = approach_s timing
-        reach_idle_s=None if reach is None else float(reach["reach_idle_s"]),
-        reach_motion_s=None if reach is None else float(reach["reach_motion_s"]),
-        push_s=None if reach is None else float(reach["push_s"]),
-        reach_rot=s.reach_rot if reach is None else np.asarray(reach["reach_rot"], dtype=float),
-        reach_trans=s.reach_trans if reach is None else np.asarray(reach["reach_trans"], dtype=float),
+        approach_s=t_contact if D is None else D.t_contact - D.t_onset,
+        # the demo carry (t_carry_s) runs from the grasp frame, before the contact
+        carry_s=float(e["t_carry_s"]) - (t_contact - float(e["t_grasp_s"])),
+        retreat_s=float(e["t_retreat_s"]),
+        reach_idle_s=None if D is None else D.t_onset,
+        demo=D,
     )

@@ -9,17 +9,15 @@ import grabette_simgen
 from grabette_simgen.rig import default_rig
 from grabette_simgen.grounding import Grounding
 from grabette_simgen.registry import SKILLS
-from grabette_simgen.skills import (REACH_KNOTS, TABLE_CLEARANCE, Plan, SceneState, Waypoint, _seg_time,
-                                    default_style, pick, place)
+from grabette_simgen.skills import (GRIP_SETTLE_S, OPEN_TO_ONSET_S, PRE_CLOSE_PAUSE_S, SAMPLE_DT,
+                                    TABLE_CLEARANCE, DemoPath, Plan, SceneState, Waypoint, _minjerk,
+                                    _seg_time, default_style, pick, place)
 from grabette_simgen.spec import load_task
 from grabette_simgen.writer import sim_grip_to_real
 
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 CUBE_HALF = 0.0125
 CLEAN = Path("/home/steve/grabette-work/put_red_cube_green_box/pipeline/clean")   # as test_replay
-# pick waypoints (Task 10e): the reach's REACH_KNOTS - 1 knots, the last one the pre-grasp,
-# then the grasp
-IPRE, IGRASP = REACH_KNOTS - 2, REACH_KNOTS - 1
 
 
 def _state(cube=(0.20, 0.05, 0.3), tray=(0.25, 0.22, -0.2)):
@@ -103,7 +101,7 @@ def _check_grasp_pose(T, expected, style, scene_xml=None):
 def test_pick_uses_grasp_T_obj(yaw):
     """Last pick waypoint: root = T_L_obj(psi) @ grasp_T_obj, psi = the cube yaw modulo
     its 90 deg symmetry closest to the style demo's object yaw; only raised, if at all,
-    to keep the gripper above the table. The fingers follow grip_traj_real ("track")."""
+    to keep the gripper above the table. The fingers close at rest ("track")."""
     state = _state(cube=(0.20, 0.05, yaw))
     style = default_style()
     wps = pick(state, "cube", style)
@@ -114,15 +112,14 @@ def test_pick_uses_grasp_T_obj(yaw):
     assert abs(k - round(k)) < 1e-6
     assert abs(psi - style.obj_yaw_demo) <= np.pi / 4 + 1e-9
     _check_grasp_pose(last, _T_L_obj(0.20, 0.05, psi) @ style.grasp_T_obj, style)
-    # track waypoints: open (0) on arrival, then the demo angles at their demo times,
-    # all at the grasp pose
+    # track waypoints (sequential close, see test_sequential_close_order): open (0), the
+    # demo angles from its closing onset to contact, its squeeze; all at the grasp pose
     track = [w for w in wps if w.grip == "track"]
     traj = np.asarray(style.grip_traj_real)
-    assert len(track) == len(traj) + 1 and not any(w.grip == "close" for w in wps)
+    n_rows = int(np.sum((traj[:, 0] >= style.grip_onset_s - 1e-6) & (traj[:, 0] <= 1e-6)))
+    assert len(track) == n_rows + 2 and not any(w.grip == "close" for w in wps)
     np.testing.assert_allclose(track[0].q_real, [0.0, 0.0])
-    np.testing.assert_allclose([w.q_real for w in track[1:]], traj[:, 1:])
-    np.testing.assert_allclose(np.diff([w.t for w in track[1:]]), np.diff(traj[:, 0]), atol=1e-9)
-    assert track[1].t - track[0].t == pytest.approx(style.settle_s)
+    np.testing.assert_allclose(track[-1].q_real, traj[-1, 1:])
     for w in track:
         np.testing.assert_allclose(w.T_L, last, atol=1e-12)
 
@@ -170,149 +167,288 @@ def test_grasp_pose_reproduces_demo():
     assert raised < 10                            # most demo grasps are reproduced as is
 
 
+def _target_index(wps, T):
+    """Index of the waypoint whose pose is exactly T (a fallback segment target)."""
+    hits = [i for i, w in enumerate(wps) if np.allclose(w.T_L, T, atol=1e-12)]
+    assert hits, "target pose not among the waypoints"
+    return hits[0]
+
+
 def test_pick_approaches_along_approach_dir():
-    """The pre-grasp sits pregrasp_dist back along the (re-yawed) approach direction."""
+    """Fallback reach (no demo path): the pre-grasp sits pregrasp_dist back along the
+    (re-yawed) approach direction, a waypoint before the grasp."""
     yaw = 0.4
     state = _state(cube=(0.20, 0.05, yaw))
     style = default_style()
     wps = pick(state, "cube", style)
-    psi = _obj_yaw(wps[-1].T_L, style)
+    T_grasp = wps[-1].T_L
+    psi = _obj_yaw(T_grasp, style)
     a = _rz(psi) @ np.asarray(style.approach_dir_L)
-    d = wps[IGRASP].T_L[:3, 3] - wps[IPRE].T_L[:3, 3]
-    np.testing.assert_allclose(d, style.pregrasp_dist * a / np.linalg.norm(a), atol=1e-9)
+    T_pre = T_grasp.copy()
+    T_pre[:3, 3] -= style.pregrasp_dist * a / np.linalg.norm(a)
+    assert _target_index(wps, T_pre) < _target_index(wps, T_grasp)
 
 
-def test_phase_timing_slows_moves_only():
-    """approach_s stretches the pick approach to the demo duration; never speeds it up."""
+def test_fallback_moves_are_minimum_jerk():
+    """Fallback moves: dense waypoints on the straight lerp + slerp, quintic minimum-jerk
+    progress (rest at each target), each segment never faster than the segment-time rule,
+    slowed to the approach_s budget."""
     state = _state()
-    nominal = pick(state, "cube", default_style())
-    t_arrive = nominal[IGRASP].t
-    slow = default_style()
-    slow.approach_s = t_arrive + 2.0
-    wps = pick(state, "cube", slow)
-    assert wps[IGRASP].t == pytest.approx(t_arrive + 2.0)
-    assert wps[IPRE].t / wps[IGRASP].t == pytest.approx(nominal[IPRE].t / t_arrive)   # uniform
-    np.testing.assert_allclose(wps[-1].t - wps[IGRASP].t, nominal[-1].t - t_arrive)  # pauses kept
-    fast = default_style()
-    fast.approach_s = 0.1
-    assert [w.t for w in pick(state, "cube", fast)] == [w.t for w in nominal]
-
-
-def test_pick_reach_follows_profiles():
-    """The reach knots follow (reach_trans, reach_rot): knot k at tau_k x the reach
-    duration, position lerp(start, pre-grasp, p_k), rotation slerp(start, pre-grasp, r_k);
-    the reach still ends at the pre-grasp, then the push in to the grasp."""
-    state = _state()
-    start = state.T_L.copy()
-    start[:3, :3] = Rotation.from_euler("xyz", [170, 10, -30], degrees=True).as_matrix()
-    state.T_L = start
     style = default_style()
-    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
-    style.reach_rot = np.minimum(1.0, tau / 0.3)               # turn early
-    style.reach_trans = tau ** 2                               # translate late
+    style.approach_s = 3.0
     wps = pick(state, "cube", style)
-    linear = pick(state, "cube", default_style())
-    T_pre, T_grasp = linear[IPRE].T_L, linear[IGRASP].T_L        # same poses, linear reach
-    np.testing.assert_allclose(wps[IPRE].T_L, T_pre, atol=1e-12)
-    np.testing.assert_allclose(wps[IGRASP].T_L, T_grasp, atol=1e-12)
-    assert wps[IGRASP].grip == "track" and all(w.grip == "open" for w in wps[:IGRASP])
-    dur = _seg_time(start, T_pre, style)
-    ang0 = np.linalg.norm(Rotation.from_matrix(start[:3, :3].T @ T_pre[:3, :3]).as_rotvec())
-    for k in range(1, REACH_KNOTS):
-        w = wps[k - 1]
-        assert w.t == pytest.approx(tau[k] * dur)
-        p = (w.T_L[:3, 3] - start[:3, 3]) @ (T_pre[:3, 3] - start[:3, 3]) / np.sum(
-            (T_pre[:3, 3] - start[:3, 3]) ** 2)
-        assert p == pytest.approx(style.reach_trans[k], abs=1e-9)
-        r = np.linalg.norm(Rotation.from_matrix(start[:3, :3].T @ w.T_L[:3, :3]).as_rotvec()) / ang0
-        assert r == pytest.approx(style.reach_rot[k], abs=1e-9)
-    # with linear profiles the knots lie on the single-segment lerp + slerp
-    for w in linear[:IPRE]:
-        T, _ = Plan([Waypoint(0.0, start, "open"), linear[IPRE]]).sample(w.t)
-        np.testing.assert_allclose(w.T_L, T, atol=1e-9)
+    T_grasp = wps[-1].T_L
+    i_pre = _target_index(wps, _moved(T_grasp, -style.pregrasp_dist * _approach(T_grasp, style)))
+    i_g = _target_index(wps, T_grasp)
+    assert wps[i_g].t == pytest.approx(3.0)                          # stretched to the budget
+    seg = [(Waypoint(0.0, state.T_L, "open"), wps[:i_pre + 1]), (wps[i_pre], wps[i_pre + 1:i_g + 1])]
+    for w0, part in seg:
+        T0, T1, t0, t1 = w0.T_L, part[-1].T_L, w0.t, part[-1].t
+        assert t1 - t0 >= _seg_time(T0, T1, style) - 1e-9
+        assert max(np.diff([t0] + [w.t for w in part])) <= SAMPLE_DT + 1e-9
+        for w in part:
+            s = _minjerk((w.t - t0) / (t1 - t0))
+            np.testing.assert_allclose(w.T_L[:3, 3], (1 - s) * T0[:3, 3] + s * T1[:3, 3], atol=1e-9)
 
 
-def test_pick_reach_demo_timing():
-    """Demo reach timing (Task 10e fix 1): the start pose is held reach_idle_s, the knots
-    run over reach_motion_s, the push takes push_s; approach_s is not used; then settle_s
-    and the track window as before."""
-    state = _state()
-    linear = pick(state, "cube", default_style())
-    motion = linear[IPRE].t + 0.5                              # slower than the segment time
+def _approach(T_grasp, style):
+    a = _rz(_obj_yaw(T_grasp, style)) @ np.asarray(style.approach_dir_L)
+    return a / np.linalg.norm(a)
+
+
+def _moved(T, d):
+    out = np.array(T, dtype=float)
+    out[:3, 3] += d
+    return out
+
+
+# --- warping the style demo's path (Task 10f) ----------------------------------
+
+CUBE, TRAY = (0.20, 0.05, -0.4), (0.25, 0.22, -0.2)
+
+
+def _synthetic_demo(style, cube=CUBE, tray=TRAY):
+    """A smooth fake demo in the scene (cube, tray) whose contact pose is the style's grasp
+    there: 0.6 s idle, a curved reach to a pre-grasp, a push, a carry arc over the tray
+    (turning 20 deg), a retreat up. 15 Hz samples; key frames on the grid."""
+    state = _state(cube, tray)
+    T_c = pick(state, "cube", style)[-1].T_L                      # the grasp = demo contact
+    state.T_L = np.array(T_c)                                     # start: grasp orientation, 25 cm up
+    state.T_L[:3, 3] = [0.0, 0.0, 0.25]
+    T_pre = _moved(T_c, [-0.05, 0.0, 0.06])
+    T_rel = np.array(T_c)
+    T_rel[:3, :3] = _rz(np.radians(20.0)) @ T_c[:3, :3]
+    T_rel[:3, 3] = [tray[0] - 0.03, tray[1] + 0.02, T_c[2, 3] + 0.09]   # cube well above the rim
+    T_end = _moved(T_rel, [0.0, 0.0, 0.10])
+    legs = [(state.T_L, state.T_L, 0.0, 0.6, 0.0), (state.T_L, T_pre, 0.6, 1.6, 0.04),
+            (T_pre, T_c, 1.6, 2.0, 0.0), (T_c, T_rel, 2.0, 3.4, 0.08), (T_rel, T_end, 3.4, 4.4, 0.0)]
+    from grabette_simgen.skills import _interp
+    t = np.arange(0, 67) / 15.0
+    T = []
+    for ti in t:
+        Ta, Tb, t0, t1, bump = next(l for l in legs if l[2] <= ti + 1e-9 <= l[3] + 1e-9)
+        s = float(_minjerk((ti - t0) / (t1 - t0)))
+        P = _interp(Ta, Tb, s)
+        P[2, 3] += bump * np.sin(np.pi * s)                       # curved path
+        T.append(P)
+    return DemoPath(t=t, T=np.array(T), t_onset=0.6, t_pregrasp=1.6, t_contact=2.0, t_release=3.4,
+                    tray_pose=tray)
+
+
+def _plan(style, cube=CUBE, tray=TRAY, start=None):
+    """(pick waypoints, place waypoints) chained from the scene's start pose."""
+    state = _state(cube, tray)
+    if start is None and style.demo is not None:
+        start = style.demo.T[0]                     # the demo's own start
+    if start is not None:
+        state.T_L = start
+    picked = pick(state, "cube", style)
+    state.T_L, state.t = picked[-1].T_L, picked[-1].t
+    return picked, place(state, "cube", "tray", style)
+
+
+def _pose_err(A, B):
+    """(position error (m), rotation error (deg)) between two poses."""
+    ang = np.degrees(np.linalg.norm(Rotation.from_matrix(A[:3, :3].T @ B[:3, :3]).as_rotvec()))
+    return float(np.linalg.norm(A[:3, 3] - B[:3, 3])), float(ang)
+
+
+def test_identity_warp_reproduces_demo():
+    """Sim scene == demo scene: every reach / carry / retreat waypoint is the demo sample
+    (1 mm / 0.5 deg), at the demo's own times within each part (scale 1 here)."""
     style = default_style()
-    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.7, motion, 0.9
-    style.approach_s = 50.0                                    # ignored with demo timing
-    wps = pick(state, "cube", style)
-    assert len(wps) == len(linear) + 1
-    np.testing.assert_allclose(wps[0].T_L, state.T_L, atol=1e-12)            # the wait
-    assert wps[0].t == pytest.approx(0.7) and wps[0].grip == "open"
-    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
-    for k in range(1, REACH_KNOTS):
-        assert wps[k].t == pytest.approx(0.7 + motion * tau[k])
-    np.testing.assert_allclose(wps[IPRE + 1].T_L, linear[IPRE].T_L, atol=1e-12)   # pre-grasp
-    np.testing.assert_allclose(wps[IGRASP + 1].T_L, linear[IGRASP].T_L, atol=1e-12)  # grasp
-    assert wps[IGRASP + 1].t == pytest.approx(0.7 + motion + 0.9)
-    # settle + track unchanged relative to the grasp arrival
-    np.testing.assert_allclose(np.subtract([w.t for w in wps[IGRASP + 1:]], wps[IGRASP + 1].t),
-                               np.subtract([w.t for w in linear[IGRASP:]], linear[IGRASP].t), atol=1e-9)
+    style.demo = D = _synthetic_demo(style)
+    picked, placed = _plan(style)
+    ic, ir = D.index(D.t_contact), D.index(D.t_release)
+    reach = picked[:ic]
+    assert len(reach) == ic
+    for k, w in enumerate(reach, start=1):
+        p, a = _pose_err(w.T_L, D.T[k])
+        assert p < 1e-3 and a < 0.5, (k, p, a)
+        assert w.t == pytest.approx(D.t[k])
+    carry, retreat = placed[:ir - ic], placed[ir - ic + 2:]
+    for k, w in enumerate(carry, start=ic + 1):
+        p, a = _pose_err(w.T_L, D.T[k])
+        assert p < 1e-3 and a < 0.5, (k, p, a)
+        assert w.t - picked[-1].t == pytest.approx(D.t[k] - D.t[ic])
+    assert len(retreat) == len(D.t) - ir - 1
+    for k, w in enumerate(retreat, start=ir + 1):
+        p, a = _pose_err(w.T_L, D.T[k])
+        assert p < 1e-3 and a < 0.5, (k, p, a)
 
 
-def test_pick_reach_motion_floored_at_segment_time():
-    """A demo motion time far too short for this scene's start -> pre-grasp distance and
-    angle (style and scene drawn independently) is slowed to the segment time."""
-    state = _state()
-    linear = pick(state, "cube", default_style())
-    rule = linear[IPRE].t - state.t                            # start -> pre-grasp segment time
+def test_identity_warp_real_demos():
+    """10 real demos in their own grounded scene (replay.scene_from_episode): the warped
+    reach is the demo path at its samples, xy within 1 mm and rotation within 0.5 deg;
+    z within 1 mm except the grasp's table-clearance raise dz (Task 10c), which lifts the
+    anchored path by dz and fades out toward the start: demo z - 1 mm <= z <= demo z + dz
+    + 1 mm (exact, 1 mm, when the grasp is not raised)."""
+    from grabette_simgen.grounding import load_grounding
+    from grabette_simgen.replay import evenly_spaced, scene_from_episode
+    from grabette_simgen.sampling import episode_style
+    from grabette_simgen.skills import _grasp, _reach_warp
+    from grabette_simgen.style_pool import demo_paths
+    if not CLEAN.is_dir():
+        pytest.skip("red-cube clean data absent")
+    spec = load_task(RED_CUBE)
+    g = load_grounding(RED_CUBE, spec, pool=False)
+    paths = demo_paths(g, CLEAN)
+    for i in evenly_spaced(len(g.episodes), 10):
+        e = g.episodes[i]
+        style = episode_style(e, path=paths[e["episode"]])
+        D = style.demo
+        scene = scene_from_episode(spec, e, g.rig)
+        state = SceneState(poses=dict(scene.poses), objects=dict(spec.objects),
+                           T_L=scene.start_T_L, scene_xml=g.rig.scene_xml)
+        T_grasp = _grasp(state, "cube", style)[0]
+        out, info = _reach_warp(state, style, T_grasp)
+        assert out is not None, (e["episode"], info)
+        dz = T_grasp[2, 3] - D.T[D.index(D.t_contact)][2, 3]           # the grasp raise
+        assert dz > -1e-3
+        for k, T in enumerate(out[1], start=1):
+            assert np.linalg.norm(T[:2, 3] - D.T[k][:2, 3]) < 1e-3, (e["episode"], k)
+            assert _pose_err(T, D.T[k])[1] < 0.5, (e["episode"], k)
+            assert -1e-3 <= T[2, 3] - D.T[k][2, 3] <= max(dz, 0.0) + 1e-3, (e["episode"], k)
+
+
+def test_warp_endpoints_and_weights():
+    """Another scene (cube, tray and start moved): the reach ends exactly at the sim grasp
+    and is the anchored demo path (no correction) from the pre-grasp on; the carry starts
+    at the grasp, ends at the mapped demo release pose (no correction there), the retreat
+    is that mapped path, rigid."""
+    from grabette_simgen.localize import tray_period
+    from grabette_simgen.skills import _tray_map
     style = default_style()
-    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.3, 0.05, 0.0
-    wps = pick(state, "cube", style)
-    assert rule > 10 * 0.05
-    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
-    for k in range(1, REACH_KNOTS):
-        assert wps[k].t == pytest.approx(0.3 + rule * tau[k])
+    style.demo = D = _synthetic_demo(style)
+    cube, tray = (0.23, 0.02, -0.25), (0.30, 0.25, 0.1)
+    start = _moved(D.T[0], [0.03, -0.02, 0.02])
+    picked, placed = _plan(style, cube, tray, start)
+    ic, ip, ir = D.index(D.t_contact), D.index(D.t_pregrasp), D.index(D.t_release)
+    T_grasp = picked[-1].T_L
+    assert np.allclose(picked[ic - 1].T_L, T_grasp, atol=1e-12)    # reach end = grasp
+    anchored = T_grasp @ np.linalg.inv(D.T[ic]) @ D.T
+    for k in range(ip, ic + 1):                                    # weight 0 from the pre-grasp
+        np.testing.assert_allclose(picked[k - 1].T_L, anchored[k], atol=1e-9)
+    M = _tray_map(tray, D.tray_pose, tray_period(_state().objects["tray"]))
+    mapped = M @ D.T
+    release = placed[ir - ic - 1].T_L
+    np.testing.assert_allclose(release[:3, :3], mapped[ir][:3, :3], atol=1e-9)
+    np.testing.assert_allclose(release[:2, 3], mapped[ir][:2, 3], atol=1e-9)
+    dz = release[2, 3] - mapped[ir][2, 3]                          # only the release raise
+    assert dz >= -1e-12
+    for k, w in enumerate(placed[ir - ic + 2:], start=ir + 1):     # rigid retreat
+        np.testing.assert_allclose(w.T_L[:3, :3], mapped[k][:3, :3], atol=1e-9)
+        np.testing.assert_allclose(w.T_L[:3, 3], mapped[k][:3, 3] + [0, 0, dz], atol=1e-9)
 
 
-def test_pick_push_floored_at_segment_time():
-    """A demo push faster than the segment-time rule (speed, MIN_SEGMENT_S) is slowed to it."""
-    state = _state()
-    linear = pick(state, "cube", default_style())
-    rule = linear[IGRASP].t - linear[IPRE].t                   # the push segment time
+def test_warp_release_raised_to_rule():
+    """A demo releasing the cube lower than the z_release rule: the warped release pose
+    is raised so the held cube centre is exactly at it."""
+    from grabette_simgen.skills import _carry_warp
     style = default_style()
-    style.reach_idle_s, style.reach_motion_s, style.push_s = 0.0, 1.0, 0.01
-    wps = pick(state, "cube", style)
-    assert wps[IGRASP].t - wps[IPRE].t == pytest.approx(rule)
-    assert rule >= 0.2                                         # MIN_SEGMENT_S at least
+    style.demo = D = _synthetic_demo(style)
+    ic, ir = D.index(D.t_contact), D.index(D.t_release)
+    D.T[ir:, 2, 3] -= 0.07                                          # release (and retreat) lower
+    state = _state(CUBE, TRAY)
+    state.T_L = D.T[0]
+    state.T_L = pick(state, "cube", style)[-1].T_L
+    tspec = state.objects["tray"]
+    z_rule = tspec.wall + CUBE_HALF + style.place_release_h
+    out, info = _carry_warp(state, "cube", "tray", style, z_rule)
+    assert out is not None and info["release_raise_m"] > 0
+    T_rel = out[0][1][-1]
+    c_root = np.linalg.inv(state.T_L) @ _T_L_obj(CUBE[0], CUBE[1], CUBE[2])
+    assert (T_rel @ c_root)[2, 3] == pytest.approx(z_rule, abs=1e-9)
 
 
-def test_pick_reach_knots_clear_the_table():
-    """A reach that translates before it turns (as episode 24's demo) would carry the
-    unturned open gripper into the table: those knots are raised (z only) to
-    TABLE_CLEARANCE, as the grasp is; the others are unchanged."""
-    from scipy.spatial.transform import Slerp
-    from grabette_simgen.skills import gripper_R, table_points_in_root
-    state = _state()
-    start = np.eye(4)
-    start[:3, :3], start[2, 3] = gripper_R(np.pi, np.radians(150.0)), 0.2
-    state.T_L = start
+def test_fallback_on_large_correction_and_no_vision():
+    """A start far off the demo's (correction > WARP_MAX_TRANS_FRAC of the chord) -> the
+    reach falls back; a demo without a vision tray pose -> carry (and retreat) fall back."""
+    from grabette_simgen.skills import WARP_MAX_TRANS_FRAC, _carry_warp, _grasp, _reach_warp
     style = default_style()
-    tau = np.linspace(0.0, 1.0, REACH_KNOTS)
-    style.reach_trans, style.reach_rot = np.minimum(1.0, tau / 0.3), tau ** 3
-    wps = pick(state, "cube", style)
-    P = table_points_in_root(0.0, 0.0, None)
-    T_pre = wps[IPRE].T_L
-    slerp = Slerp([0.0, 1.0], Rotation.from_matrix(np.stack([start[:3, :3], T_pre[:3, :3]])))
-    raised = 0
-    for k in range(1, REACH_KNOTS - 1):
-        R = slerp(style.reach_rot[k]).as_matrix()
-        x = (1 - style.reach_trans[k]) * start[:3, 3] + style.reach_trans[k] * T_pre[:3, 3]
-        low = float((x + P @ R.T)[:, 2].min())
-        T = wps[k - 1].T_L
-        np.testing.assert_allclose(T[:3, :3], R, atol=1e-9)
-        np.testing.assert_allclose(T[:2, 3], x[:2], atol=1e-12)
-        assert T[2, 3] - x[2] == pytest.approx(max(0.0, TABLE_CLEARANCE - low), abs=1e-12)
-        assert float((T[:3, 3] + P @ R.T)[:, 2].min()) >= TABLE_CLEARANCE - 1e-9
-        raised += low < TABLE_CLEARANCE
-    assert raised > 0                                       # the case is exercised
+    style.demo = D = _synthetic_demo(style)
+    state = _state(CUBE, TRAY)
+    state.T_L = D.T[0]
+    T_grasp = _grasp(state, "cube", style)[0]
+    assert _reach_warp(state, style, T_grasp)[1]["reason"] is None
+    far = _moved(D.T[0], [-0.35, -0.4, 0.1])
+    state.T_L = far
+    out, info = _reach_warp(state, style, T_grasp)
+    assert out is None and info["reason"] == "correction" and info["trans_frac"] > WARP_MAX_TRANS_FRAC
+    wps = pick(state, "cube", style)                                 # fallback: segment targets
+    _target_index(wps, _moved(T_grasp, -style.pregrasp_dist * _approach(T_grasp, style)))
+    D.tray_pose = None
+    state.T_L = T_grasp
+    assert _carry_warp(state, "cube", "tray", style, 0.06) == (None, {"reason": "no_vision"})
+    placed = place(state, "cube", "tray", style)                     # today's release pose
+    release = next(w for w in placed if w.grip == "open")
+    cube_now = np.array(CUBE[:2]) + release.T_L[:2, 3] - T_grasp[:2, 3]
+    np.testing.assert_allclose(cube_now, TRAY[:2], atol=1e-3)
+
+
+def test_fallback_on_clearance():
+    """A demo reach dipping well below the table (more than WARP_MAX_RAISE of raise) falls
+    back; small dips are raised (z only) to TABLE_CLEARANCE."""
+    from grabette_simgen.skills import WARP_MAX_RAISE, _grasp, _reach_warp
+    style = default_style()
+    style.demo = D = _synthetic_demo(style)
+    state = _state(CUBE, TRAY)
+    state.T_L = D.T[0]
+    T_grasp = _grasp(state, "cube", style)[0]
+    ip = D.index(D.t_pregrasp)
+    D.T[ip - 6:ip - 3, 2, 3] -= 0.30                                 # mid-reach, into the table
+    out, info = _reach_warp(state, style, T_grasp)
+    assert out is None and info["reason"] == "clearance" and info["clearance_raise_m"] > WARP_MAX_RAISE
+
+
+def test_sequential_close_order():
+    """The hand rests at the grasp pose (fingers open) for PRE_CLOSE_PAUSE_S, then closes
+    ("track": 0 -> the demo onset angles over OPEN_TO_ONSET_S, the demo's ramp to contact,
+    its squeeze GRIP_SETTLE_S later) with the hand still; the carry starts only after."""
+    style = default_style()
+    style.demo = _synthetic_demo(style)
+    picked, placed = _plan(style)
+    track = [w for w in picked if w.grip == "track"]
+    i_arr = picked.index(track[0]) - 1
+    arrive = picked[i_arr]
+    T_grasp = picked[-1].T_L
+    np.testing.assert_allclose(arrive.T_L, T_grasp, atol=1e-12)
+    assert arrive.grip == "open"
+    assert track[0].t - arrive.t == pytest.approx(PRE_CLOSE_PAUSE_S)
+    np.testing.assert_allclose(track[0].q_real, [0.0, 0.0])
+    traj = np.asarray(style.grip_traj_real)
+    rows = traj[(traj[:, 0] >= style.grip_onset_s - 1e-6) & (traj[:, 0] <= 1e-6)]
+    np.testing.assert_allclose([w.q_real for w in track[1:-1]], rows[:, 1:])
+    assert track[1].t - track[0].t == pytest.approx(OPEN_TO_ONSET_S)
+    np.testing.assert_allclose(np.diff([w.t for w in track[1:-1]]), np.diff(rows[:, 0]), atol=1e-9)
+    assert track[-1].t - track[-2].t == pytest.approx(GRIP_SETTLE_S)
+    np.testing.assert_allclose(track[-1].q_real, traj[-1, 1:])
+    for w in picked[i_arr:]:
+        np.testing.assert_allclose(w.T_L, T_grasp, atol=1e-12)        # hand still
+    plan = Plan([Waypoint(0.0, _state().T_L, "open"), *picked, *placed])
+    for t in np.arange(arrive.t, track[-1].t, 0.01):
+        np.testing.assert_allclose(plan.sample(t)[0], T_grasp, atol=1e-12)
+    assert placed[0].t > track[-1].t
 
 
 def test_default_style_is_grounding_medoid():
@@ -331,6 +467,7 @@ def test_default_style_is_grounding_medoid():
     np.testing.assert_allclose(style.approach_dir_L, _rz(-yaw) @ np.array(e["approach_dir_L"]),
                                atol=1e-6)
     assert abs(style.pregrasp_dist - e["pregrasp_dist"]) < 1e-6
+    assert style.grip_onset_s == pytest.approx((e["grip_onset_frame"] - e["grip_contact_frame"]) / 30, abs=1e-6)
     tilt = np.degrees(np.arccos(-style.grasp_T_obj[2, 2]))
     assert 45 < tilt < 62                          # demo p10-p90: 46.5-60.3 deg
 

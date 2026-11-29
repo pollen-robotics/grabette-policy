@@ -20,21 +20,45 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
   `grasp_q_real`), less than TABLE_CLEARANCE above the table, it is raised along
   L's z just enough: the real pads are compliant, the sim gripper must not
   visibly go through the table.
-* Reach (Task 10e): start -> pre-grasp as the style demo's: a wait at the start
-  pose (`reach_idle_s`, the demo's idle start), then REACH_KNOTS - 1 segments that
-  follow the demo's rotation and translation progress over its motion
-  (`reach_rot`, `reach_trans`, see style_pool.reach_profiles), in the demo's own
-  motion time (`reach_motion_s`), then the push in the demo's pre-grasp -> contact
-  time (`push_s`, never faster than the segment-time rule). Each knot is
-  raised, like the grasp, if the open gripper would come within TABLE_CLEARANCE
-  of the table (a demo translating before it turns carries the unturned gripper low).
-* Approach: straight along `approach_dir_L` (also in the object yaw frame)
-  from `pregrasp_dist` back.
-* Fingers (Task 10c): around the grasp the plan commands the demo's own real
-  finger angles (`grip_traj_real`, grip mode "track"), see `pick`. Two departures
-  from the demo: the approach is flown with the fingers at sim open (0), wider than
-  the real "open" (0.4-0.7 rad), and the hand is stationary at the grasp pose while
-  the fingers close, whereas the demo hand is still moving in after the closing onset.
+* Motion (Task 10f, design task-10f-design.md): each free-space phase reuses the
+  style demo's own 6-DoF hand path (`SkillStyle.demo`, a `DemoPath`), anchored to
+  the sim objects, so its speed profile, curvature and rotations are human:
+  - reach + push (demo frame 0 -> contact): the path re-anchored so its contact pose
+    lands on the sim grasp (= the demo path in the demo object frame, attached to the
+    sim object). A start correction (sim start vs the anchored demo frame 0) is
+    applied fully until the demo motion onset (the idle keeps the demo's own drift),
+    then fades with a minimum-jerk weight to 0 at the demo pre-grasp frame: the final
+    approach is the exact object-relative human approach.
+  - carry (contact -> release onset): the path in the demo tray frame mapped onto the
+    sim tray (tray yaw representative closest to the demo's), raised if the held cube
+    would end below the `z_release` rule; a start correction (sim grasp vs the mapped
+    demo contact pose) fades to 0 at the release.
+  - retreat (release -> demo end): the same tray-frame path, rigidly attached.
+  Corrections are translation + scaled rotation vector (`_corrected`). Each moving
+  part keeps the demo's time stamps, scaled by the warped / demo path length ratio
+  bounded to WARP_TIME_SCALE, never faster than the segment-time rule (`_seg_time`
+  of its chord). The warped phases are emitted as one waypoint per demo sample.
+* Fallback (A): a phase uses the straight waypoints (reach: start -> pre-grasp along
+  `approach_dir_L` -> grasp; carry: lift, transit, release; retreat: back out, up),
+  each segment with quintic minimum-jerk timing (rest at every waypoint), emitted
+  every SAMPLE_DT, when the style has no demo path, the correction is too large
+  (WARP_MAX_TRANS_FRAC of the phase chord, WARP_MAX_ROT_DEG), the warped samples
+  would need more than WARP_MAX_RAISE of z raise to keep the gripper TABLE_CLEARANCE
+  above the table (smaller raises are applied, as for the grasp), the carry puts the
+  held cube into the tray walls, or (carry / retreat) the demo tray was not localized
+  in its images. The retreat falls back
+  with the carry (it starts at the warped release pose).
+* Fingers (Task 10f, sequential close): the hand comes to rest at the grasp pose
+  with the fingers at sim open (0, wider than the real "open"), pauses
+  PRE_CLOSE_PAUSE_S, then the fingers ("track") go from 0 to the demo's angles at its
+  closing onset over OPEN_TO_ONSET_S and follow the demo's own closing ramp to its
+  contact frame, then move to the demo's squeeze (its last `grip_traj_real` angles,
+  contact + 0.6 s) over GRIP_SETTLE_S, hand still; the carry starts after. (Ending at
+  the hold median `grasp_q_real` instead loses low-distal grasps: in sim the finger
+  reaches that command unblocked, so nothing squeezes the cube.) The real human closes while
+  still moving in (onset ~0.8 s before contact); the sim closes at rest (accepted
+  mismatch, see the design). The release is sequential too: rest at the release
+  pose, settle_s, open, grip_s, then the retreat.
 """
 import math
 from dataclasses import dataclass, field
@@ -58,9 +82,31 @@ Grip = Literal["open", "close", "hold", "track"]
 ROT_SPEED = 1.5
 # Shortest segment (s): keeps tiny moves from becoming velocity spikes.
 MIN_SEGMENT_S = 0.2
-# Knots of the reach progress profiles (Task 10e), at evenly spaced normalized times
-# tau = linspace(0, 1, REACH_KNOTS) of the start -> pre-grasp move.
-REACH_KNOTS = 16
+# Sequential close (Task 10f, design option b): hand at rest at the grasp pose with
+# the fingers open for PRE_CLOSE_PAUSE_S; then open (0) -> the demo's closing-onset
+# angles over OPEN_TO_ONSET_S, the demo's closing ramp to contact, and its squeeze (last
+# grip_traj_real angles) reached GRIP_SETTLE_S later (design start value), before the carry.
+# OPEN_TO_ONSET_S = 0.4 s, the old settle ramp's time (and CLOSE_RAMP_S): with 0.2 s the
+# finger strikes the cube and the reaction pushes the gripper up to 2.9 mm into the
+# table (style pool 145/163, styles 0, 8, 11, 18, 24, 28, 64 at 0/5); 0.4 s: 5/5 each.
+PRE_CLOSE_PAUSE_S = 0.3
+OPEN_TO_ONSET_S = 0.4
+GRIP_SETTLE_S = 0.2
+# Warp fallback thresholds (Task 10f): translation correction > WARP_MAX_TRANS_FRAC x
+# the phase chord, or rotation correction > WARP_MAX_ROT_DEG. Design start values 0.4 /
+# 45 deg; set from the measured distribution (task-10f report, 400 mixed draws, plans
+# only): reach translation p50 / p90 / p95 0.26 / 0.55 / 0.66, rotation p95 31 deg;
+# carry 0.16 / 0.35 / 0.43, p95 34 deg. 0.4 -> reach fallback 32%; 0.6 -> 13% (carry 6%).
+WARP_MAX_TRANS_FRAC = 0.6
+WARP_MAX_ROT_DEG = 45.0
+# Warped samples are raised (z only) to keep the gripper TABLE_CLEARANCE above the
+# table, as the grasp is (the demo hand presses its compliant pads on the table just
+# after contact); a phase needing more than this falls back.
+WARP_MAX_RAISE = 0.005
+# Bounds of a warped phase's time scale (warped / demo path length).
+WARP_TIME_SCALE = (0.7, 1.5)
+# Waypoint spacing of the minimum-jerk fallback (s); the demo paths are 15 Hz too.
+SAMPLE_DT = 1.0 / 15.0
 
 
 @dataclass
@@ -191,6 +237,9 @@ GRIP_TRAJ_REAL = (                     # (t - t_grasp (s), proximal, distal), re
     (0.5666666667, 0.9495341182, 0.6788632274),
     (0.6, 0.9495341182, 0.6788632274),
 )
+# Its closing onset (grip_onset_frame) relative to its contact frame (s): the first
+# GRIP_TRAJ_REAL row is GRIP_PRE_S (0.2 s) before it.
+GRIP_ONSET_S = -0.1666666667
 GRASP_Q_REAL = (0.9503011107444763, 0.6773292422294617)       # (proximal, distal), real
 APPROACH_DIR_OBJ = (0.7136803599, 0.0921174695, -0.6943880153)  # 44.0 deg below horizontal
 PREGRASP_DIST = 0.0928398388529768
@@ -213,6 +262,31 @@ TABLE_CLEARANCE = 0.002
 
 
 @dataclass
+class DemoPath:
+    """The style demo's own hand path (Task 10f, style_pool.demo_paths): root poses in
+    the demo's L at 15 Hz from its frame 0 to its end, key frames included.
+
+    t: (N,) sample times (s from the demo's frame 0); T: (N,4,4) root poses.
+    t_onset, t_pregrasp, t_contact, t_release: times (each one of t) of its motion
+        onset (style_pool.motion_onset), pre-grasp frame (style_pool.reach_end),
+        finger contact frame and release onset (grounding).
+    tray_pose: the demo's tray (x, y, yaw) in L when localized in its images
+        (target_pose_source "vision"), else None (carry and retreat fall back).
+    """
+    t: np.ndarray
+    T: np.ndarray
+    t_onset: float
+    t_pregrasp: float
+    t_contact: float
+    t_release: float
+    tray_pose: tuple[float, float, float] | None = None
+
+    def index(self, t: float) -> int:
+        """Index of the sample at time t (a key frame time)."""
+        return int(np.argmin(np.abs(np.asarray(self.t) - t)))
+
+
+@dataclass
 class SkillStyle:
     """How a skill moves. Lengths in metres, times in seconds; frames: L.
 
@@ -222,7 +296,10 @@ class SkillStyle:
         among the object's symmetric yaws (see module doc).
     grip_traj_real: (M,3) rows (t relative to the demo's contact frame (s), proximal,
         distal (real convention)): the demo's finger angles over [closing onset
-        - 0.2 s, contact + 0.6 s] (grounding.grip_traj), commanded by `pick`.
+        - 0.2 s, contact + 0.6 s] (grounding.grip_traj); `pick` commands its rows
+        from the closing onset to contact.
+    grip_onset_s: the demo's closing onset (grip_onset_frame) relative to its contact
+        frame (s, < 0).
     grasp_q_real: (2,) finger angles at the hold (proximal, distal), real
         convention: the table-clearance check's closed fingers.
     approach_dir_L: unit approach direction, in the object yaw frame (= in L
@@ -232,32 +309,25 @@ class SkillStyle:
     transit_h: height of the held object's centre above the table in transit.
     place_release_h: gap between the object bottom and the support at release.
     speed: Cartesian speed (m/s).
-    settle_s: pause at the grasp / release pose before the gripper acts (at the
-        grasp, the fingers go from open to the first `grip_traj_real` angles).
+    settle_s: pause at the release pose before the fingers open.
     grip_s: time given to the gripper to open at the release. Not in the brief's
         list: added because a torque-capped move is slower than the command ramp
         (1.0 s keeps margin for ramps 0.2-0.8 s; see embodiments/floating.py).
-    approach_s, carry_s, retreat_s: phase timing (demo durations, see
-        sampling.sample_style), the minimum total duration of the moves of the
+    approach_s, carry_s, retreat_s: fallback phase timing (demo durations, see
+        sampling.episode_style), the minimum total duration of the moves of the
         pick approach (start -> pre-grasp -> grasp), of the carry (lift ->
         transit -> release pose) and of the retreat. The phase's moves are
         slowed down uniformly to fill it, never sped up past `speed` /
-        ROT_SPEED. None = moves at `speed` only. With demo reach durations
-        (`reach_motion_s` set) the pick approach is timed by those instead and
-        approach_s is not used.
-    reach_idle_s, reach_motion_s, push_s: the style demo's own reach timing (s,
-        style_pool.reach_profiles): the wait at the start pose before its motion
-        onset, the motion onset -> pre-grasp, and the pre-grasp -> contact push
-        (floored at the segment-time rule). None (the default) = today's timing:
-        no wait, segment-time moves stretched to approach_s.
-    reach_rot, reach_trans: (REACH_KNOTS,) rotation / translation progress (0 -> 1,
-        non-decreasing) of the motion after that wait, at the normalized motion times
-        linspace(0, 1, REACH_KNOTS): the style demo's own (style_pool.reach_profiles);
-        linear (the default) = the plain lerp + slerp of a single segment.
+        ROT_SPEED. None = moves at `speed` only.
+    reach_idle_s: fallback reach: wait at the start pose first (the demo's idle
+        before its motion onset); None = no wait.
+    demo: the style demo's own hand path (Task 10f), warped by the skills; None =
+        fallback motion for every phase.
     """
     grasp_T_obj: np.ndarray = field(default_factory=lambda: np.array(GRASP_T_OBJ))
     obj_yaw_demo: float = OBJ_YAW_DEMO
     grip_traj_real: np.ndarray = field(default_factory=lambda: np.array(GRIP_TRAJ_REAL))
+    grip_onset_s: float = GRIP_ONSET_S
     grasp_q_real: np.ndarray = field(default_factory=lambda: np.array(GRASP_Q_REAL))
     approach_dir_L: np.ndarray = field(default_factory=lambda: np.array(APPROACH_DIR_OBJ))
     pregrasp_dist: float = PREGRASP_DIST
@@ -271,10 +341,7 @@ class SkillStyle:
     carry_s: float | None = None
     retreat_s: float | None = None
     reach_idle_s: float | None = None
-    reach_motion_s: float | None = None
-    push_s: float | None = None
-    reach_rot: np.ndarray = field(default_factory=lambda: np.linspace(0.0, 1.0, REACH_KNOTS))
-    reach_trans: np.ndarray = field(default_factory=lambda: np.linspace(0.0, 1.0, REACH_KNOTS))
+    demo: DemoPath | None = None
 
 
 def default_style() -> SkillStyle:
@@ -390,106 +457,268 @@ def _seg_time(Ta: np.ndarray, Tb: np.ndarray, style: SkillStyle) -> float:
     return max(dist / style.speed, ang / ROT_SPEED, MIN_SEGMENT_S)
 
 
+def _interp(Ta: np.ndarray, Tb: np.ndarray, s: float) -> np.ndarray:
+    """lerp + slerp between two poses at s in [0, 1] (as Plan.sample)."""
+    T = np.eye(4)
+    T[:3, 3] = (1 - s) * Ta[:3, 3] + s * Tb[:3, 3]
+    T[:3, :3] = Slerp([0.0, 1.0], Rotation.from_matrix(np.stack([Ta[:3, :3], Tb[:3, :3]])))(s).as_matrix()
+    return T
+
+
+def _minjerk(s):
+    """Quintic minimum-jerk time scaling of s (clipped to [0, 1]): 0 -> 1 with zero
+    velocity and acceleration at both ends."""
+    s = np.clip(s, 0.0, 1.0)
+    return s ** 3 * (10.0 - 15.0 * s + 6.0 * s ** 2)
+
+
 class _Chain:
     """Builds a waypoint list from the current pose and time."""
 
     def __init__(self, T: np.ndarray, t: float, style: SkillStyle):
         self.T, self.t, self.style, self.wps = np.array(T, dtype=float), t, style, []
 
-    def move(self, T: np.ndarray, grip: Grip = "hold", min_dt: float = 0.0) -> None:
-        """Move to T in the segment time (`_seg_time`), at least min_dt."""
-        self.t += max(_seg_time(self.T, T, self.style), min_dt)
-        self.T = np.array(T, dtype=float)
-        self.wps.append(Waypoint(self.t, self.T.copy(), grip))
-
-    def profiled_move(self, T: np.ndarray, rot, trans, grip: Grip = "hold", clear=None,
-                      idle_s: float | None = None, motion_s: float | None = None) -> None:
-        """Move to T: hold the current pose for idle_s (a waypoint, if > 0), then one
-        waypoint per profile knot k >= 1 over motion_s: at time idle_s + tau_k x motion_s
-        (tau = linspace(0, 1, len(rot))), position = lerp(start, T, trans[k]), rotation =
-        slerp(start, T, rot[k]). motion_s None = no wait, the segment time (`move`);
-        motion_s is floored at the segment time (as `move`'s min_dt): a demo motion time
-        drawn with another scene can be too short for this start -> T distance / angle.
-        `clear` (optional) is applied to each intermediate knot pose (in place); the
-        path between knots is not checked (the runner's penetration check is the gate).
-        Linear profiles, no wait = `move`."""
-        T0, t0 = self.T, self.t
-        seg = _seg_time(T0, T, self.style)
-        idle_s, motion_s = idle_s or 0.0, seg if motion_s is None else max(motion_s, seg)
-        if idle_s > 0:
-            self.wps.append(Waypoint(t0 + idle_s, T0.copy(), grip))
-        slerp = Slerp([0.0, 1.0], Rotation.from_matrix(np.stack([T0[:3, :3], T[:3, :3]])))
-        tau = np.linspace(0.0, 1.0, len(rot))
-        for k in range(1, len(tau)):
-            Tk = np.array(T, dtype=float)          # last knot: exactly T (profiles end at 1)
-            if k < len(tau) - 1:
-                Tk[:3, :3] = slerp(rot[k]).as_matrix()
-                Tk[:3, 3] = (1 - trans[k]) * T0[:3, 3] + trans[k] * Tk[:3, 3]
-                if clear is not None:
-                    clear(Tk)
-            self.wps.append(Waypoint(t0 + idle_s + tau[k] * motion_s, Tk, grip))
-        self.t, self.T = t0 + idle_s + motion_s, np.array(T, dtype=float)
-
     def wait(self, dt: float, grip: Grip = "hold") -> None:
         self.t += dt
         self.wps.append(Waypoint(self.t, self.T.copy(), grip))
 
-    def stretch(self, i0: int, t0: float, budget: float | None) -> None:
-        """Slow the segments of wps[i0:] (starting at time t0) down uniformly so they
-        last at least `budget` seconds; never faster than planned. None = no-op."""
-        total = self.t - t0
-        if budget is None or budget <= total:
-            return
-        k = budget / total
-        for w in self.wps[i0:]:
-            w.t = t0 + k * (w.t - t0)
-        self.t = self.wps[-1].t
+    def follow(self, dts: np.ndarray, poses: np.ndarray, grip: Grip = "hold") -> None:
+        """One waypoint per pose of `poses` (n,4,4), at the current time + dts (n,), increasing."""
+        for dt, T in zip(dts, poses):
+            self.wps.append(Waypoint(self.t + float(dt), np.array(T, dtype=float), grip))
+        self.t, self.T = self.wps[-1].t, self.wps[-1].T_L.copy()
+
+    def minjerk_moves(self, targets, grip: Grip = "hold", budget: float | None = None) -> None:
+        """Fallback (A): straight moves (lerp + slerp) to each pose of `targets` in turn,
+        each in its segment time (`_seg_time`), all slowed down uniformly to last at least
+        `budget` s (None = not stretched; never sped up), each with quintic minimum-jerk
+        timing (rest at every target), emitted every SAMPLE_DT (its target included)."""
+        durs, T0 = [], self.T
+        for T in targets:
+            durs.append(_seg_time(T0, T, self.style))
+            T0 = T
+        k = 1.0 if budget is None else max(1.0, budget / sum(durs))
+        for T, d in zip(targets, durs):
+            d *= k
+            n = max(1, math.ceil(d / SAMPLE_DT - 1e-9))
+            for j in range(1, n + 1):
+                self.wps.append(Waypoint(self.t + d * j / n, _interp(self.T, T, float(_minjerk(j / n))), grip))
+            self.t, self.T = self.t + d, np.array(T, dtype=float)
+            self.wps[-1].T_L = self.T.copy()           # exactly the target
+
+
+# --- warping the style demo's path (Task 10f) ----------------------------------
+
+def _corrected(Ts: np.ndarray, S: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, float, float]:
+    """Poses Ts (N,4,4) with the correction that moves Ts[0] onto S applied with weights
+    w (N,): translation + scaled rotation vector, p + w (p_S - p_0) and exp(w r) R with
+    r = rotvec(R_S R_0^T). Returns (poses, |p_S - p_0| (m), |r| (deg))."""
+    dp = S[:3, 3] - Ts[0, :3, 3]
+    r = Rotation.from_matrix(S[:3, :3] @ Ts[0, :3, :3].T).as_rotvec()
+    out = np.array(Ts, dtype=float)
+    out[:, :3, 3] += np.outer(w, dp)
+    out[:, :3, :3] = (Rotation.from_rotvec(np.outer(w, r)) * Rotation.from_matrix(Ts[:, :3, :3])).as_matrix()
+    return out, float(np.linalg.norm(dp)), math.degrees(float(np.linalg.norm(r)))
+
+
+def _path_len(Ts: np.ndarray) -> float:
+    """Length (m) of the polyline through the poses' positions."""
+    return float(np.linalg.norm(np.diff(Ts[:, :3, 3], axis=0), axis=1).sum())
+
+
+def _raise_clear(Ts: np.ndarray, P: np.ndarray, clearance: float = TABLE_CLEARANCE) -> float:
+    """Raise each root pose of Ts (N,4,4) in place, along L's z, just enough that the
+    root-frame points P (M,3) (gripper mesh vertices, or the held object's) are
+    `clearance` above the table, as `_clear_table` does for the grasp. Returns the
+    largest raise (m)."""
+    need = np.maximum(0.0, clearance - (Ts[:, 2, 3][:, None] + Ts[:, 2, :3] @ P.T).min(axis=1))
+    Ts[:, 2, 3] += need
+    return float(need.max())
+
+
+def _in_tray_walls(C: np.ndarray, tspec) -> bool:
+    """Whether box corners C (N,8,3), in the tray frame (one set per pose), cross the
+    tray's splayed walls (wall centre lines from base/2 at the floor to top/2 at the rim,
+    `wall` thick, see shapes._add_tray): per pose, the corners below the rim must be all
+    inside the inner wall faces or all outside the outer ones. Corner test only."""
+    z = C[..., 2]
+    f = np.clip(z / tspec.height, 0.0, 1.0)
+    half = [(b + (tp - b) * f) / 2 for b, tp in zip(tspec.base, tspec.top)]   # centre lines at z
+    ax, ay, w = np.abs(C[..., 0]), np.abs(C[..., 1]), tspec.wall / 2
+    inside = (ax < half[0] - w) & (ay < half[1] - w)
+    outside = (ax > half[0] + w) | (ay > half[1] + w)
+    below = z < tspec.height + w
+    mixed = (below & inside).any(-1) & (below & outside).any(-1)
+    return bool((below & ~inside & ~outside).any() or mixed.any())
+
+
+def _pose_T(x: float, y: float, yaw: float, z: float = 0.0) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = _rz(yaw), [x, y, z]
+    return T
+
+
+def _tray_map(sim_pose, demo_pose, period: float) -> np.ndarray:
+    """(4,4) L transform taking the demo tray frame onto the sim tray frame; the sim tray
+    yaw is taken modulo its yaw period (localize.tray_period) as the representative
+    closest to the demo tray yaw (smallest rotation correction)."""
+    x, y, a = sim_pose
+    b = demo_pose[2]
+    a = a + period * round((b - a) / period)
+    return _pose_T(x, y, a) @ np.linalg.inv(_pose_T(*demo_pose))
+
+
+def _scaled_dur(W: np.ndarray, demo: np.ndarray, demo_s: float, floor_s: float) -> float:
+    """Duration of a warped moving part: the demo's, scaled by the warped / demo path length
+    ratio bounded to WARP_TIME_SCALE, at least floor_s (the segment-time rule)."""
+    scale = np.clip(_path_len(W) / max(_path_len(demo), 1e-9), *WARP_TIME_SCALE)
+    return max(float(scale) * demo_s, floor_s)
+
+
+def _reach_warp(state: SceneState, style: SkillStyle, T_grasp: np.ndarray):
+    """Warped reach + push (module doc): ((offsets from state.t (n,), poses (n,4,4))
+    of the demo samples after its frame 0 up to its contact, the last = T_grasp) or
+    None (fallback), and info {"reason": None | "no_demo" | "no_motion" | "correction"
+    | "clearance", "trans_frac": correction / chord, "rot_deg", "clearance_raise_m": the
+    largest z raise keeping the open gripper TABLE_CLEARANCE above the table}."""
+    D = style.demo
+    if D is None:
+        return None, {"reason": "no_demo"}
+    if D.t_pregrasp <= D.t_onset:                  # no motion before the pre-grasp
+        return None, {"reason": "no_motion"}
+    ic, i0 = D.index(D.t_contact), D.index(D.t_onset)
+    t = np.asarray(D.t[:ic + 1], dtype=float)
+    # the demo path in its object frame attached to the sim object: re-anchored so its
+    # contact pose is the sim grasp (grasp_T_obj = that demo pose in its object frame)
+    P = T_grasp @ np.linalg.inv(D.T[ic]) @ D.T[:ic + 1]
+    # start correction: full until the motion onset, fading to 0 at the pre-grasp
+    w = 1.0 - _minjerk((t - D.t_onset) / (D.t_pregrasp - D.t_onset))
+    S = np.asarray(state.T_L, dtype=float)
+    W, dp, dr = _corrected(P, S, w)
+    chord = max(float(np.linalg.norm(T_grasp[:3, 3] - S[:3, 3])), 1e-9)
+    lift = _raise_clear(W, table_points_in_root(0.0, 0.0, state.scene_xml))
+    W[-1] = T_grasp                                # w = 0, already clear: equal up to rounding
+    info = {"trans_frac": dp / chord, "rot_deg": dr, "clearance_raise_m": lift}
+    # fallback: correction too large, or the open gripper would need more than
+    # WARP_MAX_RAISE of z raise to stay clear of the table
+    info["reason"] = ("correction" if dp > WARP_MAX_TRANS_FRAC * chord or dr > WARP_MAX_ROT_DEG
+                      else "clearance" if lift > WARP_MAX_RAISE else None)
+    if info["reason"] is not None:
+        return None, info
+    # timing: the idle (frame 0 -> onset) as the demo's; the motion (onset -> contact) scaled
+    dur = _scaled_dur(W[i0:], D.T[i0:ic + 1], D.t_contact - D.t_onset, _seg_time(W[i0], T_grasp, style))
+    off = np.where(t <= D.t_onset, t - t[0],
+                   D.t_onset - t[0] + (t - D.t_onset) * dur / (D.t_contact - D.t_onset))
+    return (off[1:], W[1:]), info
+
+
+def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_release: float):
+    """Warped carry and retreat (module doc), from state.T_L (the grasp pose):
+    ((carry offsets, poses), (retreat offsets, poses) or None) or None (fallback), offsets
+    from the start of each part (the retreat starts at the release pose, the carry's
+    last); info {"reason": None | "no_demo" | "no_vision" | "no_motion" | "correction" |
+    "clearance" | "tray_wall", "trans_frac" (the correction before the release raise, over
+    the chord), "rot_deg", "clearance_raise_m", "release_raise_m"}."""
+    from .localize import tray_period
+    from .writer import real_grip_to_sim         # lazy: writer -> spec -> skills
+    D = style.demo
+    if D is None:
+        return None, {"reason": "no_demo"}
+    if D.tray_pose is None:
+        return None, {"reason": "no_vision"}
+    if D.t_release <= D.t_contact:
+        return None, {"reason": "no_motion"}
+    ospec, tspec = state.objects[obj], state.objects[target]
+    T0 = np.asarray(state.T_L, dtype=float)
+    ic, ir = D.index(D.t_contact), D.index(D.t_release)
+    k = ir - ic                                    # release index in the carry + retreat samples
+    t = np.asarray(D.t[ic:], dtype=float)
+    P = _tray_map(state.poses[target], D.tray_pose, tray_period(tspec)) @ D.T[ic:]
+    # held object in the root frame, as `pick` grasped it (it rests on the table there)
+    O = np.linalg.inv(T0) @ _pose_T(*state.poses[obj], z=_half_height(ospec))
+    # scene mismatch (the fallback criterion): the grasp vs the mapped demo contact pose,
+    # before the release raise (a rule, not a mismatch)
+    dp = float(np.linalg.norm(T0[:3, 3] - P[0, :3, 3]))
+    # never release the object lower than the z_release rule: raise the tray-frame path
+    # (the start correction then fades the raise in along the carry)
+    raise_h = max(0.0, z_release - float((P[k] @ O)[2, 3]))
+    P[:, 2, 3] += raise_h
+    w = 1.0 - _minjerk((t - D.t_contact) / (D.t_release - D.t_contact))   # 0 from the release on
+    W, _, dr = _corrected(P, T0, w)
+    chord = max(float(np.linalg.norm(P[k, :3, 3] - T0[:3, 3])), 1e-9)
+    q_sim = real_grip_to_sim(np.asarray(style.grasp_q_real, dtype=float)[None])[0]
+    # held object points (object frame, homogeneous): a box's corners, else its bottom centre
+    if ospec.shape == "box":
+        corners = np.array([[sx, sy, sz, 1.0] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+        corners[:, :3] *= np.asarray(ospec.size) / 2
+    else:
+        corners = np.array([[0.0, 0.0, -_half_height(ospec), 1.0]])
+    Wc, Wr = W[:k + 1].copy(), W[k:].copy()        # raised separately: closed / open fingers
+    z0 = W[:, 2, 3].copy()
+    _raise_clear(Wc, table_points_in_root(*q_sim, state.scene_xml))
+    # the held object never goes below the table either (a demo hand pressing down just
+    # after contact would push the cube out of the sim fingers, whose grip is weaker)
+    _raise_clear(Wc, (O @ corners.T)[:3].T, 0.0)
+    _raise_clear(Wr, table_points_in_root(0.0, 0.0, state.scene_xml))
+    W = np.concatenate([Wc, Wr[1:]])
+    W[k, 2, 3] = max(Wc[-1, 2, 3], Wr[0, 2, 3])    # the release pose: clear with both
+    lift = float((W[:, 2, 3] - z0).max())
+    info = {"trans_frac": dp / chord, "rot_deg": dr, "clearance_raise_m": lift, "release_raise_m": raise_h}
+    reason = ("correction" if dp > WARP_MAX_TRANS_FRAC * chord or dr > WARP_MAX_ROT_DEG
+              else "clearance" if lift > WARP_MAX_RAISE else None)
+    if reason is None and ospec.shape == "box":   # the held box vs the tray walls (carry)
+        C = np.linalg.inv(_pose_T(*state.poses[target])) @ W[:k + 1] @ O @ corners.T   # (k+1,4,8)
+        reason = "tray_wall" if _in_tray_walls(np.swapaxes(C[:, :3], 1, 2), tspec) else None
+    info["reason"] = reason
+    if reason is not None:
+        return None, info
+    dur = _scaled_dur(W[:k + 1], D.T[ic:ir + 1], D.t_release - D.t_contact, _seg_time(T0, W[k], style))
+    carry = ((t[1:k + 1] - t[0]) * dur / (D.t_release - D.t_contact), W[1:k + 1])
+    retreat = (t[k + 1:] - t[k], W[k + 1:]) if len(t) > k + 1 else None
+    return (carry, retreat), info
 
 
 # --- skills ------------------------------------------------------------------
 
 @register_skill("pick")
 def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoint]:
-    """Move to the pre-grasp (open) along the style demo's reach progress profiles,
-    push in along the approach direction, then, hand
-    still at the grasp pose, "track": over settle_s the fingers go from open to the first
-    `grip_traj_real` angles, then follow the demo's own angles to contact + 0.6 s. Ends at
-    the grasp pose holding the last demo angles (a later "hold" keeps them)."""
+    """Reach the grasp pose, fingers open, along the style demo's warped hand path
+    (fallback: start -> pre-grasp -> grasp, minimum-jerk), come to rest, pause
+    PRE_CLOSE_PAUSE_S, then close with the hand still ("track": open -> the demo's
+    closing-onset angles over OPEN_TO_ONSET_S, its closing ramp to contact, its
+    squeeze (the last grip_traj_real angles) GRIP_SETTLE_S later). Ends at the grasp
+    pose holding that squeeze (a later "hold" keeps it)."""
     T_grasp, _, a = _grasp(scene_state, object, style)
     ch = _Chain(scene_state.T_L, scene_state.t, style)
-    # reach (Task 10e): start -> pre-grasp as the style demo's: its idle wait, then its
-    # rotation and translation progress (REACH_KNOTS - 1 waypoints) over its motion
-    # time (never faster than the segment-time rule), each knot kept TABLE_CLEARANCE
-    # above the table with the fingers open (clearance enforced at the knots only;
-    # the runner's 1 mm table-penetration check on the executed episode is the gate)
-    open_pts = [table_points_in_root(0.0, 0.0, scene_state.scene_xml)]
-    ch.profiled_move(_moved(T_grasp, -style.pregrasp_dist * a), style.reach_rot, style.reach_trans,
-                     "open", clear=lambda Tk: _clear_table(Tk, open_pts),
-                     idle_s=style.reach_idle_s, motion_s=style.reach_motion_s)
-    if style.reach_motion_s is None:             # no demo reach timing: as before Task 10e
-        ch.move(T_grasp, "open")
-        ch.stretch(0, scene_state.t, style.approach_s)
-    else:                                        # the demo's push time, never faster than the rule
-        ch.move(T_grasp, "open", min_dt=style.push_s or 0.0)
-    # "track" from here: the fingers are open (command 0) on arrival and move, over
-    # settle_s, to the first demo angles, then follow the demo's own finger angles
-    # (grip_traj_real, its time origin = the demo contact frame), hand at the grasp
+    warped, _ = _reach_warp(scene_state, style, T_grasp)
+    if warped is not None:
+        ch.follow(*warped, "open")
+    else:                                        # fallback (A)
+        if style.reach_idle_s:
+            ch.wait(style.reach_idle_s, "open")
+        ch.minjerk_moves([_moved(T_grasp, -style.pregrasp_dist * a), T_grasp], "open", style.approach_s)
+    # sequential close, hand at rest at the grasp pose: pause (fingers open), then "track"
     traj = np.asarray(style.grip_traj_real, dtype=float)
-    ch.wps[-1].grip, ch.wps[-1].q_real = "track", np.zeros(2)
-    t0 = ch.t + style.settle_s - traj[0, 0]      # plan time of the demo contact frame
-    for t, *q in traj:
-        ch.wps.append(Waypoint(t0 + t, T_grasp.copy(), "track", q_real=np.array(q)))
+    rows = traj[(traj[:, 0] >= style.grip_onset_s - 1e-6) & (traj[:, 0] <= 1e-6)]   # onset .. contact
+    t_close = ch.t + PRE_CLOSE_PAUSE_S
+    ch.wps.append(Waypoint(t_close, T_grasp.copy(), "track", q_real=np.zeros(2)))
+    t_contact = t_close + OPEN_TO_ONSET_S - style.grip_onset_s     # plan time of the demo contact
+    for t, *q in rows:
+        ch.wps.append(Waypoint(t_contact + t, T_grasp.copy(), "track", q_real=np.array(q)))
+    ch.wps.append(Waypoint(t_contact + GRIP_SETTLE_S, T_grasp.copy(), "track", q_real=traj[-1, 1:].copy()))
     ch.t = ch.wps[-1].t
     return ch.wps
 
 
 @register_skill("place")
 def place(scene_state: SceneState, object: str, target: str, style: SkillStyle) -> list[Waypoint]:
-    """Lift the held object, carry it over the target at transit height, lower it
-    to `place_release_h` above the target's support, open, back out and up.
+    """Carry the held object along the style demo's warped carry (fallback: lift, carry
+    over the target at transit height, lower it to `place_release_h` above the
+    target's support, minimum-jerk), rest, open (settle_s, then grip_s), then retreat
+    along the demo's tray-frame path (fallback: back out, up).
 
-    Assumes the object is held as `pick` grasped it (same gripper-object pose):
-    the gripper keeps its orientation, so the object moves by pure translation.
+    Assumes the object is held as `pick` grasped it (same gripper-object pose); the
+    fallback carry keeps the gripper orientation, so the object moves by pure translation.
     """
     T_grasp, c_pick, a = _grasp(scene_state, object, style)
     tx, ty, _ = scene_state.poses[target]
@@ -501,15 +730,18 @@ def place(scene_state: SceneState, object: str, target: str, style: SkillStyle) 
         return _moved(T_grasp, np.asarray(c) - c_pick)
 
     ch = _Chain(T, scene_state.t, style)
-    ch.move(_moved(T, [0.0, 0.0, style.lift_h]))
-    ch.move(gripper_for([tx, ty, style.transit_h]))
-    T_release = gripper_for([tx, ty, z_release])
-    ch.move(T_release)
-    ch.stretch(0, scene_state.t, style.carry_s)
+    warped, _ = _carry_warp(scene_state, object, target, style, z_release)
+    if warped is not None:
+        ch.follow(*warped[0], "hold")
+    else:                                        # fallback (A)
+        ch.minjerk_moves([_moved(T, [0.0, 0.0, style.lift_h]), gripper_for([tx, ty, style.transit_h]),
+                          gripper_for([tx, ty, z_release])], "hold", style.carry_s)
+    T_release = ch.T
     ch.wait(style.settle_s, "open")              # release
     ch.wait(style.grip_s, "hold")
-    i0, t0 = len(ch.wps), ch.t
-    ch.move(_moved(T_release, -style.pregrasp_dist * a))
-    ch.move(_moved(ch.T, [0.0, 0.0, style.lift_h]))
-    ch.stretch(i0, t0, style.retreat_s)
+    if warped is not None and warped[1] is not None:
+        ch.follow(*warped[1], "hold")
+    else:                                        # fallback (A), also after a warped carry with no retreat
+        back = _moved(T_release, -style.pregrasp_dist * a)
+        ch.minjerk_moves([back, _moved(back, [0.0, 0.0, style.lift_h])], "hold", style.retreat_s)
     return ch.wps

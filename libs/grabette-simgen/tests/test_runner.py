@@ -30,7 +30,7 @@ def test_table_penetration_fails_episode(monkeypatch):
     style = skills.default_style()
     style.grasp_T_obj[2, 3] -= 0.03              # object frame z = L z (yaw-only frame)
     monkeypatch.setattr(skills, "TABLE_CLEARANCE", -1.0)
-    monkeypatch.setattr(runner, "_style", lambda g, rng: style)
+    monkeypatch.setattr(runner, "_style", lambda g, rng, *a: style)
     _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 0,
                               grounding=_grounding(), render=False)
     assert info["max_table_penetration"] > 1e-3
@@ -62,7 +62,7 @@ def test_visual_mesh_penetration_caught(monkeypatch):
     roll[:3, :3] = Rotation.from_euler("x", 40, degrees=True).as_matrix()
     style.grasp_T_obj = style.grasp_T_obj @ P @ roll @ np.linalg.inv(P)
     monkeypatch.setattr(skills, "table_points_in_root", collision_points_in_root)
-    monkeypatch.setattr(runner, "_style", lambda g, rng: style)
+    monkeypatch.setattr(runner, "_style", lambda g, rng, *a: style)
 
     emb = get_embodiment("floating")
     contact_pen = [0.0]

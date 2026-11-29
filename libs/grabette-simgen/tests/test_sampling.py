@@ -160,6 +160,29 @@ def test_style_pool_whitelist():
         assert src and src[0]["episode"] in ids
 
 
+def test_style_paired_with_scene():
+    """With a scene, the style comes from one of the PAIR_K pool demos nearest the scene's
+    geometry (Task 10f), carries that demo's hand path when the pool file has it, and the
+    nearest demo of a scene bootstrapped from a pool episode with no jitter is that episode."""
+    from grabette_simgen.replay import scene_from_episode
+    from grabette_simgen.sampling import PAIR_K, nearest_styles
+    spec, g = _task()
+    rng = np.random.default_rng(5)
+    for _ in range(50):
+        scene = sample_scene(spec, g, rng)
+        near = nearest_styles(g, list(g.style_pool), scene, spec)
+        assert len(near) == PAIR_K and set(near) <= set(g.style_pool)
+        style = sample_style(g, rng, scene, spec)
+        src = [i for i in near if g.episodes[i]["object_pose_L"][2] == style.obj_yaw_demo
+               and g.episodes[i]["pregrasp_dist"] == style.pregrasp_dist]
+        assert src, "style not among the nearest demos"
+        if g.demo_paths:
+            assert style.demo is not None and style.reach_idle_s == style.demo.t_onset
+    i = g.style_pool[7]
+    own = scene_from_episode(spec, g.episodes[i])
+    assert nearest_styles(g, list(g.style_pool), own, spec)[0] == i
+
+
 def test_style_keeps_distal_modes():
     """Both real distal modes are sampled (low ~0: 34/163 demos, main ~0.74)."""
     _, g = _task()
@@ -191,6 +214,10 @@ def _solve(seed0: int, n: int = 20):
 # not_lifted), 1000 is 16/20.
 # Task 10c (grasp_T_obj + "track" demo finger angles, new style pool): 2000 is 20/20,
 # 1000 is 18/20 (1002, 1017 table_penetration), so the strict xfail on 1000 is removed.
+# Task 10f (warped demo paths, paired styles, sequential close): 2000 is 20/20, 1000 is
+# 17/20 and FAILS this test: 1002, 1017 table_penetration at frame 0 (grounded start
+# poses below the table, as before) and 1000 not_lifted (style 35 + jitter: the cube
+# slips during the demo's slow pre-lift drift; fallback carry lifts it). See task-10f report.
 @pytest.mark.parametrize("seed0", [2000, 1000])
 def test_solve_grounded(seed0):
     res = _solve(seed0)

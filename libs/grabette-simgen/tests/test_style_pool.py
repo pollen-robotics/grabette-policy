@@ -11,9 +11,8 @@ from scipy.spatial.transform import Rotation
 import grabette_simgen
 from grabette_simgen.cli import main
 from grabette_simgen.grounding import STYLE_POOL, Grounding, file_sha256, load_grounding
-from grabette_simgen.skills import REACH_KNOTS
 from grabette_simgen.spec import load_task
-from grabette_simgen.style_pool import motion_onset, progress_profiles, reach_end, reach_window
+from grabette_simgen.style_pool import PATH_HZ, motion_onset, reach_end, reach_window
 
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 
@@ -58,43 +57,6 @@ def _reach(rot_of_tau, x_of_tau, n=121):
     return T
 
 
-def test_profiles_reproduce_early_rotation():
-    """A reach that turns in its first 30% and translates late: profiles within 0.05."""
-    d = np.array([0.15, -0.1, -0.12])
-    T = _reach(lambda t: math.radians(60) * min(1.0, t / 0.3), lambda t: t ** 2 * d)
-    rot, trans = progress_profiles(T)
-    knots = np.linspace(0.0, 1.0, REACH_KNOTS)
-    assert len(rot) == len(trans) == REACH_KNOTS
-    np.testing.assert_allclose(rot, np.minimum(1.0, knots / 0.3), atol=0.05)
-    np.testing.assert_allclose(trans, knots ** 2, atol=0.05)
-    assert rot[7] > 0.9 and trans[7] < 0.3                     # turned before translating
-
-
-def test_profiles_clipped_and_monotone():
-    """Overshoot, backtracking and a start backward: clipped to [0, 1], non-decreasing."""
-    d = np.array([0.2, 0.0, 0.0])
-    # rotation overshoots to ~1.12 and comes back; translation starts backward (-0.05 at
-    # tau 0.25), overshoots (1.05 at 0.75) and comes back
-    T = _reach(lambda t: math.radians(40) * (t + 0.6 * math.sin(math.pi * t)),
-               lambda t: (t - 0.3 * math.sin(2 * math.pi * t)) * d)
-    for prof in progress_profiles(T):
-        assert prof[0] == 0.0 and prof[-1] == 1.0
-        assert np.all((prof >= 0.0) & (prof <= 1.0)) and np.all(np.diff(prof) >= 0.0)
-
-
-def test_profiles_linear_fallback():
-    """Total rotation < 5 deg / translation < 2 cm: that profile is linear."""
-    knots = np.linspace(0.0, 1.0, REACH_KNOTS)
-    small = _reach(lambda t: math.radians(4) * min(1.0, t / 0.3), lambda t: t ** 2 * np.array([0.015, 0, 0]))
-    rot, trans = progress_profiles(small)
-    np.testing.assert_allclose(rot, knots)
-    np.testing.assert_allclose(trans, knots)
-    big = _reach(lambda t: math.radians(6) * min(1.0, t / 0.3), lambda t: t ** 2 * np.array([0.025, 0, 0]))
-    rot, trans = progress_profiles(big)
-    assert rot[5] > 0.95 and trans[5] < 0.15                     # not linear (tau 1/3)
-    np.testing.assert_allclose(progress_profiles(big[:1])[0], knots)   # a single frame
-
-
 def test_motion_onset():
     """Onset: first frame > ONSET_DIST moved OR > ONSET_ANGLE_DEG turned from frame 0."""
     still = lambda t: 0.0                                      # noqa: E731
@@ -128,9 +90,9 @@ def test_reach_end():
 
 def test_style_pool_cli(tmp_path):
     """`simgen style-pool` on a 3-episode grounding, 1 seed: writes a pool the loader accepts,
-    with the kept styles' reach profiles."""
+    with the kept styles' demo paths."""
     if not Path(json.loads((RED_CUBE / "grounding.json").read_text())["meta"]["clean_root"]).is_dir():
-        pytest.skip("red-cube clean data absent (reach profiles)")
+        pytest.skip("red-cube clean data absent (demo paths)")
     task = _copy_task(tmp_path)
     (task / STYLE_POOL).unlink()
     g = Grounding.from_json(task / "grounding.json")
@@ -143,16 +105,36 @@ def test_style_pool_cli(tmp_path):
     assert d["provenance"]["grounding_sha256"] == file_sha256(task / "grounding.json")
     loaded = load_grounding(task, load_task(task))
     assert [loaded.episodes[i]["episode"] for i in loaded.style_pool] == d["episodes"]
-    assert sorted(loaded.reach_profiles) == sorted(d["episodes"])
-    for p in loaded.reach_profiles.values():
-        assert len(p["reach_rot"]) == len(p["reach_trans"]) == REACH_KNOTS
+    assert sorted(loaded.demo_paths) == sorted(d["episodes"])
 
 
-def test_committed_pool_has_reach_profiles():
-    """Every committed pool style has its demo reach profiles (monotone, 0 -> 1)."""
-    d = json.loads((RED_CUBE / STYLE_POOL).read_text())
-    assert sorted(map(int, d["reach_profiles"])) == sorted(d["episodes"])
-    for p in d["reach_profiles"].values():
-        assert p["reach_idle_s"] >= 0.0 and p["reach_motion_s"] > 0.0 and p["push_s"] >= 0.0
-        for v in (np.asarray(p["reach_rot"]), np.asarray(p["reach_trans"])):
-            assert len(v) == REACH_KNOTS and v[0] == 0.0 and v[-1] == 1.0 and np.all(np.diff(v) >= 0)
+def test_committed_pool_has_demo_paths():
+    """Every committed pool style has its demo hand path: increasing times from frame 0 at
+    ~PATH_HZ, the ordered key frame times among them, one pose row per time; the file stays
+    under 5 MB."""
+    f = RED_CUBE / STYLE_POOL
+    assert f.stat().st_size < 5e6
+    d = json.loads(f.read_text())
+    assert sorted(map(int, d["demo_paths"])) == sorted(d["episodes"])
+    for p in d["demo_paths"].values():
+        t = np.asarray(p["t"])
+        assert t[0] == 0.0 and np.all(np.diff(t) > 0) and np.diff(t).max() <= 1.0 / PATH_HZ + 1e-9
+        assert np.asarray(p["pose"]).shape == (len(t), 6)
+        keys = [p[k] for k in ("t_onset", "t_pregrasp", "t_contact", "t_release")]
+        assert keys == sorted(keys) and all(np.isclose(t, k).any() for k in keys)
+
+
+def test_demo_path_roundtrip():
+    """sampling.demo_path rebuilds the poses (rotvec -> matrix) and takes the tray pose only
+    from a vision-localized tray."""
+    from grabette_simgen.sampling import demo_path
+    R = Rotation.from_euler("xyz", [10, -20, 30], degrees=True)
+    p = {"t": [0.0, 0.1], "pose": [[0.1, 0.2, 0.3, *R.as_rotvec()], [0.0, 0.0, 0.1, 0.0, 0.0, 0.0]],
+         "t_onset": 0.0, "t_pregrasp": 0.0, "t_contact": 0.1, "t_release": 0.1}
+    e = {"target_pose_L": [0.3, 0.1, 0.2], "target_pose_source": "vision"}
+    D = demo_path(p, e)
+    np.testing.assert_allclose(D.T[0][:3, :3], R.as_matrix(), atol=1e-12)
+    np.testing.assert_allclose(D.T[0][:3, 3], [0.1, 0.2, 0.3])
+    assert D.tray_pose == (0.3, 0.1, 0.2) and D.index(0.1) == 1
+    e["target_pose_source"] = "release_point"
+    assert demo_path(p, e).tray_pose is None

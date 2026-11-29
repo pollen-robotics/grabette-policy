@@ -60,8 +60,11 @@ def rig_mounts(rig) -> list:
     return [] if rig is None else list(rig.cam0_mount_rotvec_deg.values())
 
 
-def _style(grounding, rng: np.random.Generator) -> SkillStyle:
-    return default_style() if grounding is None else sample_style(grounding, rng)
+def _style(grounding, rng: np.random.Generator, scene: SceneSample | None = None,
+           spec: TaskSpec | None = None) -> SkillStyle:
+    """The episode's skill style: drawn from the grounding, paired with the scene (Task
+    10f, sampling.sample_style); default_style() without a grounding."""
+    return default_style() if grounding is None else sample_style(grounding, rng, scene, spec)
 
 
 def plan_episode(spec: TaskSpec, scene: SceneSample, style: SkillStyle,
@@ -102,7 +105,7 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     rig = getattr(emb, "rig", None)
     scene = sample_scene(spec, grounding, rng)
     rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(rig))
-    sampled = _style(grounding, rng)                 # drawn anyway: same rng stream either way
+    sampled = _style(grounding, rng, scene, spec)    # drawn anyway: same rng stream either way
     style = sampled if style is None else style
 
     model, idx = build_scene(spec, emb, scene, rand)

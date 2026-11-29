@@ -519,13 +519,13 @@ class Grounding:
 
     style_pool: positions in `episodes` that `sampling.sample_style` may draw
     from (None = all); set by `load_grounding` from a STYLE_POOL file, not saved
-    by `to_json`. reach_profiles: {episode id: {"reach_idle_s", ...}} of
-    the pool's styles (Task 10e, style_pool.reach_profiles), from the same file."""
+    by `to_json`. demo_paths: {episode id: {"t", "pose", "t_onset", ...}}, the
+    pool styles' own hand paths (Task 10f, style_pool.demo_paths), from the same file."""
     episodes: list[dict]
     excluded: list[dict]
     meta: dict = field(default_factory=dict)
     style_pool: list[int] | None = None
-    reach_profiles: dict[int, dict] | None = None
+    demo_paths: dict[int, dict] | None = None
 
     @property
     def rig(self) -> Rig:
@@ -773,6 +773,6 @@ def load_grounding(task: Path, spec, pool: bool = True) -> Grounding | None:
         if len(g.style_pool) != len(ids):
             raise ValueError(f"{pool_file}: episode ids not in {path.name}: "
                              f"{sorted(ids - {e['episode'] for e in g.episodes})}")
-        # the styles' reach progress profiles (Task 10e; absent = linear reach)
-        g.reach_profiles = {int(k): v for k, v in d.get("reach_profiles", {}).items()}
+        # the styles' own hand paths (Task 10f; absent = minimum-jerk fallback motion)
+        g.demo_paths = {int(k): v for k, v in d.get("demo_paths", {}).items()}
     return g
