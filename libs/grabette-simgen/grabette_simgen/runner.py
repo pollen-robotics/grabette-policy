@@ -1,4 +1,4 @@
-"""Episode runner: sample -> build -> reset -> plan -> execute -> settle -> evaluate."""
+"""Episode runner: sample -> build -> reset -> plan -> execute -> settle -> evaluate -> trim rest."""
 import dataclasses
 import json
 from typing import Any
@@ -23,6 +23,20 @@ LIFT_CHECK_H = 0.05     # a picked object that never rose this high -> "not_lift
 # Sampled at every recorded frame (30 fps), so a dip between frames is missed.
 MAX_TABLE_PENETRATION = 0.001
 TABLETOP_GEOM = "simgen_tabletop"   # added by scene.build_scene
+# Gripper pushed off its plan (Task 14b): the root's rotation more than this away from the
+# plan's at a recorded frame fails the episode with reason "gripper_blocked". Pilot (500 eps,
+# task-14b report): plan-vs-recorded rotation error p99 < 12 deg on clean episodes; a gripper
+# that hit a distractor on its reach was twisted 107 deg, then snapped back to the plan at up
+# to 52 deg per frame (real data: per-frame steps above 8.33 deg are rotation glitches).
+MAX_TRACK_ROT_DEG = 30.0
+# Rest trimming of the recorded episode (Task 14b), hand at rest = root speed below REST_V
+# (m/s, between consecutive frames, as the sim-vs-real comparison measures it): the first
+# LEAD_TRIM_S of the leading rest are dropped (pilot start rest p50 0.47 s vs real 0.23 s),
+# and the trailing rest is dropped entirely (real episodes end with the hand moving: end rest
+# p50 0.0 s, p90 0.07 s; pilot 0.80 s = the retreat's eased stop + the SETTLE_S pause). Only
+# the record is trimmed: the plan, its execution and the success check are unchanged.
+REST_V = 0.03
+LEAD_TRIM_S = 0.25
 
 
 def _gripper_mesh_verts(model: mujoco.MjModel, bodies) -> list[tuple[int, np.ndarray]]:
@@ -52,6 +66,22 @@ def _jsonable(obj) -> dict:
             return o.item()
         raise TypeError(type(o))
     return json.loads(json.dumps(dataclasses.asdict(obj), default=default))
+
+
+def trim_rest(rec: EpisodeRecord) -> EpisodeRecord:
+    """`rec` with its leading rest shortened by LEAD_TRIM_S (at most to 0) and its trailing
+    rest removed (see REST_V): frames are kept from the trimmed start to the first frame at
+    rest after the last moving step. A record that never moves is returned as is."""
+    p = rec.T_L_root[:, :3, 3]
+    v = np.linalg.norm(np.diff(p, axis=0), axis=1) * rec.fps     # speed from frame k to k+1
+    moving = np.flatnonzero(v >= REST_V)
+    if len(moving) == 0:
+        return rec
+    a = min(int(moving[0]), round(LEAD_TRIM_S * rec.fps))       # leading frames dropped
+    b = int(moving[-1]) + 2                                       # end (exclusive)
+    return dataclasses.replace(
+        rec, T_world_root=rec.T_world_root[a:b], T_L_root=rec.T_L_root[a:b], grip_q=rec.grip_q[a:b],
+        images=rec.images[a:b], arm_q=None if rec.arm_q is None else rec.arm_q[a:b])
 
 
 def rig_mounts(rig) -> list:
@@ -91,11 +121,15 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     `style` (optional) replaces the sampled skill style (used by the style-pool
     sweep to evaluate one real style; the scene is sampled as usual).
 
-    Returns (record, success, info); info = {"predicates": {name: bool},
-    "reason": None | "table_penetration" | "not_lifted:<obj>" | "failed:<pred>+<pred>",
+    Returns (record, success, info); the record's rest is trimmed (`trim_rest`);
+    info = {"predicates": {name: bool},
+    "reason": None | "table_penetration" | "gripper_blocked" | "not_lifted:<obj>" |
+        "failed:<pred>+<pred>",
     "max_lift": {picked object: highest rise above its spawn z (m)},
     "max_table_penetration": max(0, table top z - lowest gripper mesh vertex z) over
         the recorded frames (30 fps), all mesh geoms incl. visual ones (m),
+    "max_track_rot_deg": largest rotation between the gripper root and the plan over the
+        recorded frames (deg; 0 without a named root body), see MAX_TRACK_ROT_DEG,
     "scene": JSON-able SceneSample, "randomization": JSON-able RandomizationSample,
     "style": JSON-able SkillStyle actually used}.
     """
@@ -119,29 +153,43 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     verts = _gripper_mesh_verts(model, idx.gripper_bodies)   # cached once, moved per frame
     assert verts or not idx.gripper_bodies, "gripper bodies without mesh geoms: no clearance check"
     max_pen = 0.0
+    # gripper root vs the plan (rotation error, deg), when the embodiment names its root body
+    root_name = getattr(emb, "gripper_root_body", None)
+    root = None if root_name is None else model.body(root_name).id
+    T_wL = np.asarray(emb.T_world_L(scene), dtype=float)
+    max_track = 0.0
 
     def track(k, s):
-        nonlocal max_pen
+        nonlocal max_pen, max_track
         for o in picked:
             max_lift[o] = max(max_lift[o], float(s.data.xpos[idx.body[o]][2] - idx.spawn_z[o]))
         if verts:
             # table top z: the tabletop box is level in the world (L is level)
             top = float(s.data.geom_xpos[table][2] + s.model.geom_size[table][2])
             max_pen = max(max_pen, top - _lowest_z(s.data, verts))
+        if root is not None:
+            R_plan = (T_wL @ plan.sample(k / emb.fps)[0])[:3, :3]
+            R_act = s.data.xmat[root].reshape(3, 3)
+            # angle of R_plan^T R_act from its trace
+            c = (np.trace(R_plan.T @ R_act) - 1.0) / 2.0
+            max_track = max(max_track, float(np.degrees(np.arccos(np.clip(c, -1.0, 1.0)))))
 
     rec = emb.execute(sim, plan, track, render=render)
     rec.seed = seed
     mujoco.mj_forward(sim.model, sim.data)
     ok, detail = evaluate_success(spec, sim.model, sim.data, idx)
+    rec = trim_rest(rec)                 # the record only; evaluated on the full run above
 
     reason = None
     if max_pen > MAX_TABLE_PENETRATION:
         ok, reason = False, "table_penetration"
+    elif max_track > MAX_TRACK_ROT_DEG:
+        ok, reason = False, "gripper_blocked"
     elif not ok:
         dropped = [o for o in picked if max_lift[o] < LIFT_CHECK_H]
         reason = (f"not_lifted:{dropped[0]}" if dropped
                   else "failed:" + "+".join(k for k, v in detail.items() if not v))
     return rec, ok, {"predicates": detail, "reason": reason, "max_lift": max_lift,
-                     "max_table_penetration": max_pen,
+                     "max_table_penetration": max_pen, "max_track_rot_deg": max_track,
                      "scene": _jsonable(scene), "randomization": _jsonable(rand),
                      "style": _jsonable(style)}

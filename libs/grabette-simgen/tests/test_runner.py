@@ -215,3 +215,58 @@ def test_run_episode_info_has_sampled_scene_and_randomization():
     assert set(info["scene"]) >= {"poses", "start_T_L", "table_h0"}
     assert "light_intensity" in info["randomization"]
     json.dumps(info["scene"]), json.dumps(info["randomization"])   # JSON-able
+
+
+def test_trim_rest():
+    """Task 14b: the record keeps its leading rest minus LEAD_TRIM_S and drops its trailing
+    rest (rest = root speed below REST_V between consecutive frames)."""
+    from grabette_simgen.episode import EpisodeRecord
+    from grabette_simgen.runner import LEAD_TRIM_S, REST_V, trim_rest
+    fps = 30
+    # rest (frames 0-14: first moving step 14 -> 15, start rest 14/30 s), move, rest 0.8 s
+    x = np.r_[np.zeros(15), 0.005 * np.arange(1, 31), np.full(24, 0.15)]
+    T = np.tile(np.eye(4), (len(x), 1, 1))
+    T[:, 0, 3] = x
+    rec = EpisodeRecord(T_world_root=T, T_L_root=T.copy(), grip_q=np.zeros((len(x), 2)),
+                        images=[np.full((2, 2, 3), i, np.uint8) for i in range(len(x))], fps=fps)
+    out = trim_rest(rec)
+    v = np.linalg.norm(np.diff(out.T_L_root[:, :3, 3], axis=0), axis=1) * fps
+    moving = np.flatnonzero(v >= REST_V)
+    assert moving[0] == 14 - round(LEAD_TRIM_S * fps)                          # start rest
+    assert len(out.T_L_root) - 1 - (moving[-1] + 1) == 0                       # end rest 0
+    assert len(out.images) == len(out.grip_q) == len(out.T_world_root) == len(out.T_L_root)
+    assert out.images[0][0, 0, 0] == round(LEAD_TRIM_S * fps)                   # frames dropped
+    still = EpisodeRecord(T_world_root=T[:5], T_L_root=T[:5], grip_q=np.zeros((5, 2)))
+    assert trim_rest(still) is still
+
+
+def test_pilot_rotation_jump_plan_fixed():
+    """Task 14b regression: pilot episode 3 (seed 3) drew the style of grounding episode 76,
+    whose demo path jumps 116 deg in one sample in its retreat; its plan turned 55-58 deg per
+    30 fps frame there. With the path cut before the glitch no plan step exceeds 8.33 deg."""
+    from scipy.spatial.transform import Rotation
+    import grabette_simgen.runner as runner
+    from grabette_simgen.randomize import sample_randomization
+    from grabette_simgen.sampling import sample_scene
+    spec, g = load_task(RED_CUBE), _grounding()
+    rng = np.random.default_rng(3)
+    scene = sample_scene(spec, g, rng)
+    sample_randomization(spec.environment.randomize, scene, spec, rng, runner.rig_mounts(g.rig))
+    style = runner._style(g, rng, scene, spec)
+    assert style.demo is not None and style.demo.t[-1] < 6.0 + 1e-6      # episode 76, cut at 6.0 s
+    plan = runner.plan_episode(spec, scene, style, g.rig.scene_xml)
+    R = Rotation.from_matrix(np.stack([plan.sample(k / 30)[0][:3, :3]
+                                       for k in range(int(plan.duration * 30) + 1)]))
+    assert np.degrees((R[:-1].inv() * R[1:]).magnitude()).max() < 8.33
+
+
+def test_gripper_blocked_fails_episode():
+    """Task 14b regression: in pilot seed 29 the gripper hits a distractor on its reach, is
+    twisted ~107 deg off the plan, then snaps back at up to 52 deg per frame. The episode now
+    fails as "gripper_blocked" (was a success with that rotation jump in its data)."""
+    from grabette_simgen.runner import MAX_TRACK_ROT_DEG
+    g = _grounding()
+    _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating", rig=g.rig), 29,
+                              grounding=g, render=False)
+    assert info["max_track_rot_deg"] > MAX_TRACK_ROT_DEG
+    assert not ok and info["reason"] == "gripper_blocked"
