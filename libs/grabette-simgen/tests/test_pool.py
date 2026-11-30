@@ -1,7 +1,41 @@
-"""CPU caps of the heavy jobs (pool.py, Task 10d)."""
+"""CPU caps of the heavy jobs (pool.py, Task 10d); ordered parallel episodes (runner.run_seeds)."""
+import itertools
 import os
 
 from grabette_simgen.pool import NICE, WORKERS_DEFAULT, single_thread_pool, worker_caps
+from grabette_simgen.runner import run_seeds
+
+
+def fake_episode(args):
+    """Stand-in for runner.episode_job (module level: picklable for the spawn pool): every
+    3rd seed fails; the result depends on the seed only."""
+    import time
+    task, embodiment, seed = args
+    time.sleep(0.05 * (seed % 4))           # out-of-order completion in the pool
+    return seed, f"record {seed}", seed % 3 != 1, {"pid": os.getpid()}
+
+
+def _first_successes(workers: int, n: int, seed0: int = 0):
+    """The generate loop's consumption: (seeds tried, seeds kept) for n successes."""
+    tried, kept = [], []
+    results = run_seeds(fake_episode, (("task", "floating", s) for s in range(seed0, seed0 + 3 * n)), workers)
+    for seed, rec, ok, info in results:
+        tried.append(seed)
+        if ok:
+            kept.append((seed, rec))
+            if len(kept) >= n:
+                results.close()
+                break
+    return tried, kept
+
+
+def test_run_seeds_same_episodes_with_two_workers():
+    """Same seeds tried, same episodes kept, same order with 1 and 2 workers (the parallel
+    generate writes exactly the serial dataset); the 2-worker run used other processes."""
+    assert _first_successes(1, 7) == _first_successes(2, 7) == _first_successes(2, 7)
+    pids = {info["pid"] for _, _, _, info in itertools.islice(
+        run_seeds(fake_episode, (("t", "e", s) for s in range(6)), 2), 6)}
+    assert os.getpid() not in pids
 
 
 def test_workers_default_leaves_cores():

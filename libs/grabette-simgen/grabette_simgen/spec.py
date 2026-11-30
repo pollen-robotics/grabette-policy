@@ -121,8 +121,19 @@ class LightingSpec(_Model):
 
 
 class TexturesSpec(_Model):
-    table: Literal["none", "procedural"] = "none"
-    floor: Literal["none", "procedural"] = "none"
+    """none: the scene's own; procedural: a random flat / checker / noise texture per episode;
+    from_demos (Task 11a, realism.py): table = the look built from the real demos by `simgen
+    realism build` (tablecloth, table extent, room skybox, lighting, object colours, lens
+    vignette and tone); floor = hidden (the room panorama shows past the table edge), only
+    with the table's from_demos."""
+    table: Literal["none", "procedural", "from_demos"] = "none"
+    floor: Literal["none", "procedural", "from_demos"] = "none"
+
+    @model_validator(mode="after")
+    def _floor_needs_table(self):
+        if self.floor == "from_demos" and self.table != "from_demos":
+            raise ValueError("textures.floor: from_demos needs textures.table: from_demos")
+        return self
 
 
 class DistractorsSpec(_Model):

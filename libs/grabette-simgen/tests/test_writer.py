@@ -189,11 +189,14 @@ def test_grasp_projection_runs(generated, tmp_path):
     assert res.exit_code == 0, res.output + repr(res.exception)
 
 
-def test_generate_rejects_workers(tmp_path):
-    res = CliRunner().invoke(main, ["generate", str(RED_CUBE), "-n", "1", "--workers", "2",
-                                    "--out", str(tmp_path / "x")])
-    assert res.exit_code != 0
-    assert "workers" in res.output
+def test_generate_rejects_workers_out_of_range(tmp_path):
+    from grabette_simgen.pool import WORKERS_DEFAULT
+    for w in (0, WORKERS_DEFAULT + 1):
+        res = CliRunner().invoke(main, ["generate", str(RED_CUBE), "-n", "1", "--workers", str(w),
+                                        "--out", str(tmp_path / "x")])
+        assert res.exit_code != 0
+        assert "workers" in res.output
+        assert not (tmp_path / "x").exists()
 
 
 def test_generate_zero_successes_exits_cleanly(tmp_path, monkeypatch):

@@ -113,17 +113,25 @@ class FloatingGripette:
     def start_T_world(self, scene: SceneSample) -> np.ndarray:
         return self.T_world_L(scene) @ scene.start_T_L
 
-    def make_sim(self, model: mujoco.MjModel) -> Simulation:
+    def make_sim(self, model: mujoco.MjModel, look: dict | None = None) -> Simulation:
         """Simulation over `model`, its wrist camera remapped with the rig's intrinsics.
         Simulation builds the default FisheyeCamera; it is swapped here (same
         1296x972 pinhole size, so its renderer stays valid) instead of changing
-        Simulation's signature."""
+        Simulation's signature.
+        With a from_demos `look` (RandomizationSample.look), `render_camera` is the
+        full-frame fisheye instead (fisheye.py: the whole KB8 frame at IMG_SIZE, the set's
+        vignette x tone gain), built at its first call (none for render=False runs)."""
         sim = Simulation.from_model(model, arm_joint_names=[])
         fish = FisheyeCamera(calib=self.rig.intrinsics)
         if (fish.pinhole_width, fish.pinhole_height) != (sim._fisheye.pinhole_width,
                                                          sim._fisheye.pinhole_height):
             raise ValueError("rig intrinsics size differs from the sim renderer's")
         sim._fisheye = fish
+        if look is not None:
+            from ..fisheye import install
+            from ..realism import camera_gain
+            cam = self.rig.camera(*IMG_SIZE)
+            install(sim, cam, *IMG_SIZE, gain=lambda: camera_gain(look["root"], look["set"], cam, *IMG_SIZE))
         return sim
 
     # --- run --------------------------------------------------------------

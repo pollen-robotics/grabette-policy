@@ -22,6 +22,15 @@ TABLE_THICKNESS = 0.03
 TABLE_CENTER_XY = (0.25, 0.0)
 
 
+def default_table_rect(spec: TaskSpec) -> tuple[float, float, float, float]:
+    """(x0, x1, y0, y1) of the table top in L from task.yaml (`environment.table.size`
+    centred at TABLE_CENTER_XY): the hand-set table, the fallback of a from_demos look
+    (whose table_rect, estimated from the demos, replaces it)."""
+    sx, sy = spec.environment.table.size[:2]
+    cx, cy = TABLE_CENTER_XY
+    return cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2
+
+
 @dataclass
 class SceneIndex:
     """Ids per object name. `joint[name]` is None for fixed objects."""
@@ -62,14 +71,27 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
 
     T_wL = np.asarray(emb.T_world_L(scene), dtype=float)
 
-    # Table: top face at L z = 0.
-    sx, sy = spec.environment.table.size[:2]
-    T_table = T_wL @ _translation(TABLE_CENTER_XY[0], TABLE_CENTER_XY[1], -TABLE_THICKNESS / 2)
+    # Table: top face at L z = 0, task.yaml's size at TABLE_CENTER_XY. A from_demos look's
+    # extent (estimated from the demos) is what the camera sees (realism.apply_to_spec: a
+    # visual slab + the textured quad, this box made invisible); the colliding box keeps
+    # covering task.yaml's table (grown to the look's if larger), so the physics of the
+    # episodes is not changed by the visual extent: e.g. a demo hand passing over the real
+    # table edge near the cube still rests on the table (Task 11a, pool seed 3 styles 129 /
+    # 145 / 163 dipped 1-4 mm below the table plane past the demo edge).
+    look = None if rand is None else rand.look
+    f = default_table_rect(spec)
+    r = f if look is None else look["table_rect"]
+    if f[0] <= r[0] and r[1] <= f[1] and f[2] <= r[2] and r[3] <= f[3]:     # task.yaml's table
+        (cx, cy), (hx, hy) = TABLE_CENTER_XY, [v / 2 for v in spec.environment.table.size[:2]]
+    else:
+        x0, x1, y0, y1 = min(f[0], r[0]), max(f[1], r[1]), min(f[2], r[2]), max(f[3], r[3])
+        cx, cy, hx, hy = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+    T_table = T_wL @ _translation(cx, cy, -TABLE_THICKNESS / 2)
     table = ms.worldbody.add_body(name="simgen_table", **_place(T_table))
     table.add_geom(name="simgen_tabletop", type=mujoco.mjtGeom.mjGEOM_BOX,
-                   size=[sx / 2, sy / 2, TABLE_THICKNESS / 2], rgba=[0.65, 0.45, 0.25, 1])
+                   size=[hx, hy, TABLE_THICKNESS / 2], rgba=[0.65, 0.45, 0.25, 1])
 
-    # Objects: body origin at (x, y, 0) in L, yawed about L's z.
+    # Objects: body origin at (x, y, 0) in L, yawed about L's z; a look's demo colours.
     for name, ospec in spec.objects.items():
         x, y, yaw = scene.poses[name]
         c, s = np.cos(yaw), np.sin(yaw)
@@ -77,7 +99,8 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
         body = ms.worldbody.add_body(name=name, **_place(T_wL @ T_L_obj))
         if not ospec.fixed:
             body.add_freejoint(name=f"{name}_joint")
-        add_object(body, name, ospec, ms)
+        rgba = None if look is None else look["object_rgba"].get(name)
+        add_object(body, name, ospec if rgba is None else ospec.model_copy(update={"rgba": rgba}), ms)
 
     if rand is not None:
         apply_to_spec(ms, rand, T_wL)

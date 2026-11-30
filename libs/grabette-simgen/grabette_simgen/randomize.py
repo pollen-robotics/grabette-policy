@@ -12,6 +12,7 @@ Reuses the cone-sampling helper of `openarm_gripette_simu.domain_randomization`
 look lights up by name, so they do not fit "sample once, apply later"; the
 apply side is reimplemented here.
 """
+import colorsys
 import logging
 import math
 from dataclasses import dataclass, field
@@ -61,6 +62,8 @@ class RandomizationSample:
     # applied wrist-camera mount rotvec (deg, nominal optical frame; frames.apply_cam0_mount):
     # a measured unit mount + the rotation jitter
     camera_rot_deg: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    # textures.table: from_demos - the episode's look (realism.sample_look), else None
+    look: dict | None = None
 
 
 def footprint_halfext(ospec) -> tuple[float, float]:
@@ -95,21 +98,32 @@ def _sample_texture(rng: np.random.Generator) -> dict:
                 repeat=[rep, rep])
 
 
-def _sample_distractor_shape(shapes, size_range, rng) -> dict:
-    return dict(shape=shapes[int(rng.integers(len(shapes)))],
-                size=float(rng.uniform(*size_range)),
-                rgba=[*rng.uniform(0.1, 0.9, 3).round(4).tolist(), 1.0])
+def _sample_distractor_shape(shapes, size_range, rng, muted: bool = False) -> dict:
+    """muted (from_demos look): a plausible desk-object colour, HSV s 0.05-0.35, v 0.25-0.85
+    (the prototype's), instead of any RGB in [0.1, 0.9]^3 (same number of draws)."""
+    shape = shapes[int(rng.integers(len(shapes)))]
+    size = float(rng.uniform(*size_range))
+    if muted:
+        h, s, v = rng.uniform(0, 1), rng.uniform(0.05, 0.35), rng.uniform(0.25, 0.85)
+        rgb = np.array(colorsys.hsv_to_rgb(h, s, v))
+    else:
+        rgb = rng.uniform(0.1, 0.9, 3)
+    return dict(shape=shape, size=size, rgba=[*rgb.round(4).tolist(), 1.0])
 
 
 def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
-                         rng: np.random.Generator, mounts=()) -> RandomizationSample:
+                         rng: np.random.Generator, mounts=(), looks: dict | None = None) -> RandomizationSample:
     """Draw every random quantity for one episode. Deterministic in `rng`.
 
     mounts: the measured cam0 mount rotvecs (deg) of the rig's units
     (`Rig.cam0_mount_rotvec_deg.values()`). The episode's wrist-camera mount is one
     of them drawn uniformly (nominal if none), plus a uniform per-axis jitter of
     +-cfg.camera_rot_jitter_deg, drawn from a spawned child stream: the parent
-    `rng` is left exactly as without camera noise."""
+    `rng` is left exactly as without camera noise.
+    looks: the task's realism catalog (`realism.load_catalog`, Grounding.realism), needed
+    by textures.table: from_demos. The look is drawn from a second child stream (the
+    camera's stays the first child); its table extent bounds the distractors and its
+    distractors are muted colours."""
     lo, hi = cfg.lighting.intensity
     intensity = float(rng.uniform(lo, hi))
     light_dir = _sample_unit_vector_in_cone(
@@ -117,15 +131,24 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
 
     table_tex = _sample_texture(rng) if cfg.textures.table == "procedural" else None
     floor_tex = _sample_texture(rng) if cfg.textures.floor == "procedural" else None
+    look, crng = None, None
+    if cfg.textures.table == "from_demos":
+        if looks is None:
+            raise ValueError("textures.table: from_demos needs the task's realism assets "
+                             "(`simgen realism build`, Grounding.realism)")
+        from .realism import sample_look
+        crng, lrng = rng.spawn(2)               # crng: the camera child below (first spawn)
+        look = sample_look(looks, lrng, hide_floor=cfg.textures.floor == "from_demos")
 
     cam = rng.uniform(-cfg.camera_jitter_m, cfg.camera_jitter_m, 3) \
         if cfg.camera_jitter_m > 0 else np.zeros(3)
 
     # --- distractors: rejection sampling on the table -----------------------
-    from .scene import TABLE_CENTER_XY          # local import: scene imports this module
+    from .scene import default_table_rect       # local import: scene imports this module
+    x0, x1, y0, y1 = default_table_rect(spec) if look is None else look["table_rect"]
+    sx, sy = x1 - x0, y1 - y0
     dcfg = cfg.distractors
     n = int(rng.integers(dcfg.count[0], dcfg.count[1] + 1))
-    sx, sy = spec.environment.table.size[:2]
     start_xy = np.asarray(scene.start_T_L)[:2, 3]
     keep_out = []      # (cx, cy, yaw, hx, hy) rectangles of avoided task objects
     for name in dcfg.avoid:
@@ -134,7 +157,7 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
 
     placed, dropped = [], []
     for _ in range(n):
-        d = _sample_distractor_shape(dcfg.shapes, dcfg.size, rng)
+        d = _sample_distractor_shape(dcfg.shapes, dcfg.size, rng, muted=look is not None)
         half = d["size"] / 2                      # max half-extent (box edge, cylinder/sphere diameter)
         clear = half + CLEARANCE_MARGIN
         reach = half * math.sqrt(2)               # circumscribed radius: bounds the yawed footprint
@@ -142,10 +165,8 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
             dropped.append(d)
             continue
         for _try in range(MAX_TRIES):
-            x = float(rng.uniform(TABLE_CENTER_XY[0] - sx / 2 + reach,
-                                  TABLE_CENTER_XY[0] + sx / 2 - reach))
-            y = float(rng.uniform(TABLE_CENTER_XY[1] - sy / 2 + reach,
-                                  TABLE_CENTER_XY[1] + sy / 2 - reach))
+            x = float(rng.uniform(x0 + reach, x1 - reach))
+            y = float(rng.uniform(y0 + reach, y1 - reach))
             yaw = float(rng.uniform(-math.pi, math.pi))
             if math.hypot(x - start_xy[0], y - start_xy[1]) < clear:
                 continue
@@ -168,7 +189,7 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
     mounts = [np.asarray(m, dtype=float) for m in mounts]
     rot = np.zeros(3)
     if mounts or cfg.camera_rot_jitter_deg > 0:
-        crng = rng.spawn(1)[0]
+        crng = rng.spawn(1)[0] if crng is None else crng
         if mounts:
             rot = mounts[int(crng.integers(len(mounts)))].copy()
         if cfg.camera_rot_jitter_deg > 0:
@@ -177,7 +198,7 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
     return RandomizationSample(
         light_intensity=intensity, light_dir=light_dir, table_texture=table_tex,
         floor_texture=floor_tex, distractors=placed, dropped=dropped, n_requested=n,
-        camera_jitter=cam, camera_rot_deg=rot)
+        camera_jitter=cam, camera_rot_deg=rot, look=look)
 
 
 # --- apply -----------------------------------------------------------------
@@ -227,6 +248,9 @@ def apply_to_spec(ms: mujoco.MjSpec, rand: RandomizationSample,
                   T_world_L: np.ndarray | None = None) -> None:
     """Textures and distractors (geometry, before compile)."""
     T_world_L = np.eye(4) if T_world_L is None else T_world_L
+    if rand.look is not None:
+        from .realism import apply_to_spec as apply_look
+        apply_look(ms, rand.look, T_world_L)
     if rand.table_texture is not None:
         _apply_texture(ms, "simgen_tabletop", rand.table_texture, "table")
     if rand.floor_texture is not None:
@@ -237,14 +261,18 @@ def apply_to_spec(ms: mujoco.MjSpec, rand: RandomizationSample,
 
 def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
     """Lights, camera jitter and mount rotation (plain model fields, after compile).
-    Applied once per model."""
+    Applied once per model. With a look: its lights and texture data (realism.py)."""
     k = rand.light_intensity
-    model.vis.headlight.diffuse[:] = np.clip(model.vis.headlight.diffuse * k, 0, 1)
-    model.vis.headlight.ambient[:] = np.clip(model.vis.headlight.ambient * k, 0, 1)
-    for i in range(model.nlight):
-        model.light_diffuse[i] = np.clip(model.light_diffuse[i] * k, 0, 1)
-        if model.light_type[i] == mujoco.mjtLightType.mjLIGHT_DIRECTIONAL:
-            model.light_dir[i] = rand.light_dir
+    if rand.look is not None:
+        from .realism import apply_to_model as apply_look
+        apply_look(model, rand.look, k, rand.light_dir)
+    else:
+        model.vis.headlight.diffuse[:] = np.clip(model.vis.headlight.diffuse * k, 0, 1)
+        model.vis.headlight.ambient[:] = np.clip(model.vis.headlight.ambient * k, 0, 1)
+        for i in range(model.nlight):
+            model.light_diffuse[i] = np.clip(model.light_diffuse[i] * k, 0, 1)
+            if model.light_type[i] == mujoco.mjtLightType.mjLIGHT_DIRECTIONAL:
+                model.light_dir[i] = rand.light_dir
 
     cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, CAMERA_NAME)
     if cam < 0:

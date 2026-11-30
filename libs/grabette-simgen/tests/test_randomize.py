@@ -21,13 +21,22 @@ from test_scene import T_WORLD_L, DummyEmbodiment  # noqa: F401 (pytest rootdir-
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 
 
+def _spec():
+    """The red-cube task with the procedural textures this module tests (the task itself
+    uses the from_demos look since Task 11a: test_realism)."""
+    spec = load_task(RED_CUBE)
+    r = spec.environment.randomize
+    r = r.model_copy(update={"textures": r.textures.model_copy(update={"table": "procedural", "floor": "procedural"})})
+    return spec.model_copy(update={"environment": spec.environment.model_copy(update={"randomize": r})})
+
+
 def _scene():
     return SceneSample(poses={"cube": (0.2, 0.0, 0.0), "tray": (0.2, 0.3, 0.4)},
                        start_T_L=np.eye(4), table_h0=0.2)
 
 
 def _sample(seed, spec=None, scene=None):
-    spec = spec or load_task(RED_CUBE)
+    spec = spec or _spec()
     return sample_randomization(spec.environment.randomize, scene or _scene(), spec,
                                 np.random.default_rng(seed))
 
@@ -43,7 +52,7 @@ def test_different_seed_differs():
 
 
 def test_light_in_range():
-    spec = load_task(RED_CUBE)
+    spec = _spec()
     lo, hi = spec.environment.randomize.lighting.intensity
     cone = np.deg2rad(spec.environment.randomize.lighting.dir_jitter_deg)
     for seed in range(100):
@@ -67,7 +76,7 @@ def _dist_to_rect(p, cx, cy, yaw, hx, hy):
 
 
 def test_distractors_clear_objects():
-    spec = load_task(RED_CUBE)
+    spec = _spec()
     scene = _scene()
     seen = 0
     for seed in range(200):
@@ -85,7 +94,7 @@ def test_distractors_clear_objects():
 
 
 def test_unplaceable_distractors_are_dropped():
-    spec = load_task(RED_CUBE)
+    spec = _spec()
     cfg = spec.environment.randomize.model_copy(deep=True)
     cfg.distractors.count = (3, 3)
     cfg.distractors.size = (5.0, 5.0)     # larger than the table: never fits
@@ -94,7 +103,7 @@ def test_unplaceable_distractors_are_dropped():
 
 
 def test_no_spawn_contact(tmp_path):
-    spec = load_task(RED_CUBE)
+    spec = _spec()
     emb = DummyEmbodiment(tmp_path)
     scene = _scene()
     total = 0
@@ -112,7 +121,7 @@ def test_no_spawn_contact(tmp_path):
 
 
 def test_camera_jitter_noop_without_camera(tmp_path, caplog):
-    spec = load_task(RED_CUBE)
+    spec = _spec()
     model, _ = build_scene(spec, DummyEmbodiment(tmp_path), _scene(), None)
     rand = _sample(0, spec)
     with caplog.at_level(logging.DEBUG):
@@ -134,7 +143,7 @@ def test_apply_to_model_camera_light():
 
 
 def test_textures_applied(tmp_path):
-    spec = load_task(RED_CUBE)
+    spec = _spec()
     emb = DummyEmbodiment(tmp_path)
     rand = _sample(0, spec)
     model, _ = build_scene(spec, emb, _scene(), rand)
@@ -147,7 +156,7 @@ def test_textures_applied(tmp_path):
 
 
 def test_apply_to_spec_distractor_bodies(tmp_path):
-    spec = load_task(RED_CUBE)
+    spec = _spec()
     rand = _sample(1, spec)
     model, _ = build_scene(spec, DummyEmbodiment(tmp_path), _scene(), rand)
     for i in range(len(rand.distractors)):

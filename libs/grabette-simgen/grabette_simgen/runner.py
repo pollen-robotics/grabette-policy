@@ -1,7 +1,9 @@
 """Episode runner: sample -> build -> reset -> plan -> execute -> settle -> evaluate -> trim rest."""
 import dataclasses
+import itertools
 import json
-from typing import Any
+from collections import deque
+from typing import Any, Iterable, Iterator
 
 import mujoco
 import numpy as np
@@ -114,6 +116,48 @@ def plan_episode(spec: TaskSpec, scene: SceneSample, style: SkillStyle,
     return Plan(wps)
 
 
+_WORKER: dict = {}       # per process: the (task, embodiment) context of `episode_job`
+
+
+def episode_job(args) -> tuple[int, EpisodeRecord, bool, dict[str, Any]]:
+    """(task dir, embodiment name, seed) -> (seed, *run_episode(render=True)): a generate
+    worker's job; the spec, grounding and embodiment are loaded once per process, as the CLI
+    loads them."""
+    from .embodiments import get_embodiment
+    from .grounding import load_grounding
+    from .spec import load_task
+    task, embodiment, seed = args
+    key = (str(task), embodiment)
+    if _WORKER.get("key") != key:
+        spec = load_task(task)
+        g = load_grounding(task, spec)
+        _WORKER.update(key=key, ctx=(spec, get_embodiment(embodiment, **({} if g is None else {"rig": g.rig})), g))
+    spec, emb, g = _WORKER["ctx"]
+    return (seed, *run_episode(spec, emb, seed, grounding=g, render=True))
+
+
+def run_seeds(job, args: Iterable, workers: int = 1) -> Iterator:
+    """job(a) for each a of `args`, yielded IN ORDER. workers > 1: `job` (picklable) runs in a
+    spawn pool (pool.single_thread_pool: one thread each, niced, its own EGL context), at
+    most workers + 1 jobs ahead of the consumer; the results come back in order, so a
+    consumer that stops after some successes sees exactly the serial sequence. Closing the
+    generator terminates the pool (the jobs still running are dropped)."""
+    args = iter(args)
+    if workers <= 1:
+        for a in args:
+            yield job(a)
+        return
+    from .pool import single_thread_pool
+    with single_thread_pool(workers) as pool:
+        pending = deque(pool.apply_async(job, (a,)) for a in itertools.islice(args, workers + 1))
+        while pending:
+            res = pending.popleft().get()
+            nxt = next(args, None)
+            if nxt is not None:
+                pending.append(pool.apply_async(job, (nxt,)))
+            yield res
+
+
 def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = True,
                 style: SkillStyle | None = None) -> tuple[EpisodeRecord, bool, dict[str, Any]]:
     """One scripted episode, fully determined by (spec, embodiment, seed).
@@ -138,12 +182,13 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     rng = np.random.default_rng(seed)
     rig = getattr(emb, "rig", None)
     scene = sample_scene(spec, grounding, rng)
-    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(rig))
+    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(rig),
+                                None if grounding is None else grounding.realism)
     sampled = _style(grounding, rng, scene, spec)    # drawn anyway: same rng stream either way
     style = sampled if style is None else style
 
     model, idx = build_scene(spec, emb, scene, rand)
-    sim = emb.make_sim(model)
+    sim = emb.make_sim(model, look=rand.look)
     emb.reset(sim, scene)
     plan = plan_episode(spec, scene, style, None if rig is None else rig.scene_xml)
 

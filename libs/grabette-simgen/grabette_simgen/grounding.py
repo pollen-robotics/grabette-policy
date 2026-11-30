@@ -520,12 +520,15 @@ class Grounding:
     style_pool: positions in `episodes` that `sampling.sample_style` may draw
     from (None = all); set by `load_grounding` from a STYLE_POOL file, not saved
     by `to_json`. demo_paths: {episode id: {"t", "pose", "t_onset", ...}}, the
-    pool styles' own hand paths (Task 10f, style_pool.demo_paths), from the same file."""
+    pool styles' own hand paths (Task 10f, style_pool.demo_paths), from the same file.
+    realism: the from_demos look catalog (realism.load_catalog) of the realism assets next
+    to the grounding file, set by `load_grounding` for a spec that uses it."""
     episodes: list[dict]
     excluded: list[dict]
     meta: dict = field(default_factory=dict)
     style_pool: list[int] | None = None
     demo_paths: dict[int, dict] | None = None
+    realism: dict | None = None
 
     @property
     def rig(self) -> Rig:
@@ -757,6 +760,13 @@ def load_grounding(task: Path, spec, pool: bool = True) -> Grounding | None:
     if path is None:
         return None
     g = Grounding.from_json(path)
+    if spec.environment.randomize.textures.table == "from_demos":
+        from .realism import INDEX, load_catalog, realism_dir
+        root = realism_dir(path)
+        if not (root / INDEX).exists():
+            raise FileNotFoundError(f"textures.table: from_demos but no {root / INDEX}; run "
+                                    f"`simgen realism build`")
+        g.realism = load_catalog(str(root))
     pool_file = path.parent / STYLE_POOL
     if pool and pool_file.exists():
         d = json.loads(pool_file.read_text())

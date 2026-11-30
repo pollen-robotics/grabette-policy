@@ -71,9 +71,10 @@ def check(task: Path, seeds: int, embodiment: str):
         rng = np.random.default_rng(seed)
         scene = sample_scene(spec, grounding, rng)
         rand = sample_randomization(spec.environment.randomize, scene, spec, rng,
-                                    rig_mounts(getattr(emb, "rig", None)))
+                                    rig_mounts(getattr(emb, "rig", None)),
+                                    None if grounding is None else grounding.realism)
         model, idx = build_scene(spec, emb, scene, rand)
-        sim = emb.make_sim(model)
+        sim = emb.make_sim(model, look=rand.look)
         emb.reset(sim, scene)                   # gripper at the start pose, mj_forward
         problems = _spawn_problems(model, sim.data, idx)
         for _ in range(round(CHECK_SETTLE_S / model.opt.timestep)):
@@ -104,35 +105,42 @@ def check(task: Path, seeds: int, embodiment: str):
 @click.option("--repo-id", default=None, help="LeRobot repo id [default: local/<task name>].")
 @click.option("--seed0", default=0, show_default=True, help="First seed.")
 @click.option("--workers", default=1, show_default=True,
-              help="Parallel workers (only 1 is supported for now).")
+              help=f"Parallel episode processes, 1..{WORKERS_DEFAULT} (pool.WORKERS_DEFAULT); "
+                   "the dataset is the same as with 1.")
 def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None,
              seed0: int, workers: int):
     """Write N successful scripted episodes as a clean-schema LeRobot dataset.
 
     Seeds seed0, seed0+1, ... are tried until N succeed or 3N attempts were made;
-    failed episodes are discarded (counted in meta/simgen.json).
+    failed episodes are discarded (counted in meta/simgen.json). With --workers > 1 the
+    episodes run in worker processes (one thread each, niced, own EGL context) a few seeds
+    ahead and are written in seed order: same seeds, same episodes, same order.
     """
     from .embodiments import get_embodiment
-    from .runner import run_episode
+    from .runner import episode_job, run_episode, run_seeds
     from .grounding import load_grounding
     from .spec import load_task
     from .writer import write_dataset
 
-    if workers != 1:
-        raise click.UsageError("--workers > 1 is not implemented yet (only --workers 1)")
+    if not 1 <= workers <= WORKERS_DEFAULT:
+        raise click.UsageError(f"--workers must be in 1..{WORKERS_DEFAULT} (pool.WORKERS_DEFAULT)")
     spec = load_task(task)
     grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment, **_rig_kw(grounding))
     max_attempts = 3 * n
     failures: Counter = Counter()
     state = {"attempts": 0, "ok": 0}
+    if workers == 1:                     # in this process, with the objects loaded above
+        def job(a):
+            return (a[2], *run_episode(spec, emb, a[2], grounding=grounding, render=True))
+    else:
+        job = episode_job
 
     def successes():
-        for seed in range(seed0, seed0 + max_attempts):
-            if state["ok"] >= n:
-                return
+        seeds = ((task, embodiment, s) for s in range(seed0, seed0 + max_attempts))
+        results = run_seeds(job, seeds, workers)
+        for seed, rec, success, info in results:
             state["attempts"] += 1
-            rec, success, info = run_episode(spec, emb, seed, grounding=grounding, render=True)
             if not success:
                 failures[info["reason"]] += 1
                 click.echo(f"seed {seed}: failed ({info['reason']})")
@@ -141,6 +149,9 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
             state["ok"] += 1
             click.echo(f"seed {seed}: ok ({state['ok']}/{n})")
             yield rec
+            if state["ok"] >= n:
+                results.close()          # stops the pool: seeds computed ahead are dropped
+                return
 
     if n < 1:
         raise click.UsageError("-n must be >= 1")
@@ -214,6 +225,32 @@ def style_pool(task: Path, seeds: int, min_success: int | None, embodiment: str,
     prov = write_pool(task, rows, min_success, embodiment)
     click.echo(f"kept {prov['kept']}/{prov['total']} styles "
                f"(low distal {prov['kept_low_distal']}/{prov['total_low_distal']})")
+
+
+@main.group()
+def realism():
+    """The from_demos look (realism.py): assets built from the real demos."""
+
+
+@realism.command("build")
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.option("--extra-grounding", "extra", multiple=True, type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="Grounding file of another recording session (repeatable): one more asset set.")
+@click.option("--stride", default=2, show_default=True, help="Every STRIDE-th kept episode builds the mosaic.")
+@click.option("--preview-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="Also write diagnostic images (fused cloth + table extent) here.")
+@click.option("--cache-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="Keep / reuse the per-episode collections here (large; not assets).")
+@click.option("--workers", default=WORKERS_DEFAULT, show_default=True, help="Processes for the per-episode mosaics.")
+def realism_build(task: Path, extra: tuple, stride: int, preview_dir: Path | None, cache_dir: Path | None,
+                  workers: int):
+    """Build the look's asset sets (table texture + extent, room panorama, object colours,
+    tone, lens vignette) of the task's grounding and EXTRA groundings, next to the task's
+    grounding file (realism_build.py). Needs EGL."""
+    from .realism_build import build
+    index = build(task, extra, stride=stride, workers=workers, preview_dir=preview_dir, cache_dir=cache_dir,
+                  log=click.echo)
+    click.echo(f"sets {index['sets']}, {len(index['files'])} files")
 
 
 @main.command("tray-shape")
