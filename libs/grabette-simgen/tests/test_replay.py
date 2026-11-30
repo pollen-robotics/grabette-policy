@@ -55,7 +55,7 @@ def roundtrip(tmp_path_factory):
 
 def test_replay_roundtrip_reanchoring(roundtrip):
     """The re-anchored clean path comes back as the sim path, in the same L up to a
-    horizontal shift: the regrounded L has its origin below the written pose frame at
+    planar change (horizontal shift, plus a yaw since Task 14b's rest trimming): the regrounded L has its origin below the written pose frame at
     frame 0, the sim's L below the source real episode's pose frame (they differ by
     how closely the sim tracks the start pose). Both have x along the pose frame's
     start heading; written and regrounded with the grounding rig's correction."""
@@ -66,8 +66,13 @@ def test_replay_roundtrip_reanchoring(roundtrip):
     c = (gr.rig.pose_origin_offset_m, gr.rig.pose_origin_rotvec_deg)
     actions, _, _ = _read_clean(ds)
     T_L = root_poses_L(actions[0], np.asarray(e["start_T_L"]), *c)
-    shift = np.r_[pose_from_root(rec.T_L_root[0], *c)[:2, 3], 0.0]   # sim L -> regrounded L
-    T_L[:, :3, 3] += shift
+    # regrounded L -> sim L, from the first written frame. Task 14b: the record's leading
+    # rest is trimmed, so that frame is no longer the exact start pose: the two L differ by
+    # a yaw (the hand's idle drift) and a horizontal shift, i.e. a planar transform.
+    M = pose_from_root(rec.T_L_root[0], *c) @ np.linalg.inv(pose_from_root(T_L[0], *c))
+    np.testing.assert_allclose(M[2], [0, 0, 1, 0], atol=1e-6)            # level, same height
+    np.testing.assert_allclose(M[:2, 2], [0, 0], atol=1e-6)
+    T_L = M @ T_L
     np.testing.assert_allclose(T_L[:, :3, 3], rec.T_L_root[:, :3, 3], atol=1e-4)
     np.testing.assert_allclose(T_L[:, :3, :3], rec.T_L_root[:, :3, :3], atol=1e-4)
     # Grasp vs the sampled cube (Task 10c: the grasp is the demo's grasp_T_obj, no longer
