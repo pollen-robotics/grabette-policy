@@ -5,6 +5,8 @@
 # the earlier red-cube-blue-box task (before Task 10d; not measured). realism_build reads
 # these objects from the grounding meta ("task_objects"): it masks blue out of the table
 # mosaic and does not use the tray colour for the look (the sim tray stays green).
+# The export is labelled 50 fps but its frames come at ~28.2 fps (one per depth frame), so it is
+# grounded with `simgen ground ... --fps 28.2` (meta "fps" 28.2, "fps_labelled" 50).
 name: red_cube_blue_tray_ground_s3
 language: "Put a red cube in a blue box"
 frame: level_start

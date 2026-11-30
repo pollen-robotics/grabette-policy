@@ -55,7 +55,8 @@ environment:
     # (s1, s2, by real episode count); blue_box: the white-table kitchen of
     # glannuzel/red-cube-blue-box-4 (s3: table, room, tone, cube colour; its tray colour is
     # not used, the sim tray stays green); library: CC0 table x room (texture_library.py,
-    # `simgen library fetch`), drawn independently. Without s3: green_box 0.6 / library 0.4.
+    # `simgen library fetch`), drawn independently. A missing set or library is an error (no
+    # silent fallback); without s3, edit this to green_box 0.6 / library 0.4.
     look_mix:
       green_box: {weight: 0.5, sets: [s1, s2]}
       blue_box: {weight: 0.2, sets: [s3]}
