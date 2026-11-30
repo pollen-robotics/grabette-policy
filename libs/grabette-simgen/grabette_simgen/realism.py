@@ -328,14 +328,16 @@ def apply_to_spec(ms: mujoco.MjSpec, look: dict, T_world_L: np.ndarray) -> None:
             floor.material, floor.rgba = "", [0, 0, 0, 0]
 
 
-def apply_to_model(model: mujoco.MjModel, look: dict, intensity: float, light_dir: np.ndarray) -> None:
+def apply_to_model(model: mujoco.MjModel, look: dict, intensity: float, light_dir: np.ndarray,
+                   scene_lights: bool = True) -> None:
     """Lights (LOOK_LIGHT x intensity, the key light's direction) and the texture data
-    (jittered table texture and panorama skybox), after compile."""
+    (jittered table texture and panorama skybox), after compile. scene_lights False (a light
+    rig, Task 11e, set the model's lights): only the headlight is set here."""
     k = intensity
     model.vis.headlight.diffuse[:] = LOOK_LIGHT["head_diffuse"] * k
     model.vis.headlight.ambient[:] = LOOK_LIGHT["head_ambient"] * k
     model.vis.headlight.specular[:] = 0.0
-    for i in range(model.nlight):
+    for i in range(model.nlight if scene_lights else 0):
         model.light_diffuse[i] = LOOK_LIGHT["key_diffuse"] * k
         model.light_specular[i] = LOOK_LIGHT["key_specular"]
         if model.light_type[i] == mujoco.mjtLightType.mjLIGHT_DIRECTIONAL:

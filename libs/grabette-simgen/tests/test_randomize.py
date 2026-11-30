@@ -134,7 +134,10 @@ def test_apply_to_model_camera_light():
     <worldbody><light pos="0 0 3" dir="0 0 -1" directional="true"/>
     <body><camera name="gripette_cam" pos="0 0 0.1"/><geom size="0.01"/></body></worldbody></mujoco>"""
     model = mujoco.MjModel.from_xml_string(xml)
-    rand = _sample(5)
+    spec = _spec()
+    r = spec.environment.randomize          # the scene's own lights: no light rig (test_light_rig)
+    cfg = r.model_copy(update={"lighting": r.lighting.model_copy(update={"rig": None})})
+    rand = sample_randomization(cfg, _scene(), spec, np.random.default_rng(5))
     apply_to_model(model, rand)
     np.testing.assert_allclose(model.cam_pos[0], np.array([0, 0, 0.1]) + rand.camera_jitter)
     np.testing.assert_allclose(model.light_dir[0], rand.light_dir)

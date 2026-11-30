@@ -1,7 +1,8 @@
 """Per-episode visual randomization: lights, textures, distractors, camera jitter / mount.
 
 Two phases, because textures and distractors add geometry (must happen before
-compile) while lights and the camera are plain model fields:
+compile) while lights and the camera are plain model fields (the light rig of Task 11e adds
+its lights before compile: MuJoCo's light count is fixed by the compile):
 
   sample_randomization(cfg, scene, spec, rng) -> RandomizationSample   (pure, seeded)
   apply_to_spec(mjspec, rand, T_world_L)                               (before compile)
@@ -54,6 +55,20 @@ CAMERA_NAME = "gripette_cam"
 TEXTURE_KINDS = ("flat", "checker", "noise")
 _DOWN = np.array([0.0, 0.0, -1.0])
 
+# --- light rig (Task 11e, task.yaml lighting.rig) ---
+# Cost cap: every shadow-casting light redraws its shadow map for each cube face of the wrist
+# render (fisheye.py), so at most this many casters per episode.
+MAX_SHADOW_LIGHTS = 2
+LIGHT_PREFIX = "simgen_light_"      # rig light names: <prefix>key, <prefix>side<i>, <prefix>bounce
+SPOT_EXPONENT = 2.0                 # spot falloff (cos^exponent within the cutoff)
+DIR_LIGHT_DIST = 1.5                # m: a directional light's position from the workspace centre
+#                                     (MuJoCo centres its shadow map on the light's position)
+# The look's headlight (realism.LOOK_LIGHT head_diffuse, a directional light along the camera
+# axis) reaches the table top at about this incidence cosine (the wrist camera looks ~30-60 deg
+# down, e.g. 0.55 at seed 1's start); the rig replaces it in the table's light budget.
+HEADLIGHT_TABLE_COS = 0.55
+_LUMA = np.array([0.299, 0.587, 0.114])
+
 
 @dataclass
 class RandomizationSample:
@@ -70,6 +85,8 @@ class RandomizationSample:
     camera_rot_deg: np.ndarray = field(default_factory=lambda: np.zeros(3))
     # textures.table: from_demos - the episode's look (realism.sample_look), else None
     look: dict | None = None
+    # lighting.rig - the episode's light rig (sample_light_rig), else None
+    lights: dict | None = None
 
 
 def footprint_halfext(ospec) -> tuple[float, float]:
@@ -234,10 +251,85 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
         if cfg.camera_rot_jitter_deg > 0:
             rot += crng.uniform(-cfg.camera_rot_jitter_deg, cfg.camera_rot_jitter_deg, 3)
 
+    # --- light rig: its own child stream, spawned after every other one (Task 11e) ----------
+    # Spawning does not advance the parent and the earlier children keep their index, so the
+    # scene, distractor, camera, look and style draws are the same with or without the rig.
+    lights = None
+    if cfg.lighting.rig is not None:
+        target = np.mean(path, axis=0)               # workspace centre: mean of the hand's way
+        lights = sample_light_rig(cfg.lighting.rig, intensity, [*target, 0.0], rng.spawn(1)[0])
+
     return RandomizationSample(
         light_intensity=intensity, light_dir=light_dir, table_texture=table_tex,
         floor_texture=floor_tex, distractors=placed, dropped=dropped, n_requested=n,
-        camera_jitter=cam, camera_rot_deg=rot, look=look)
+        camera_jitter=cam, camera_rot_deg=rot, look=look, lights=lights)
+
+
+def _kelvin_rgb(k: float) -> np.ndarray:
+    """RGB in [0, 1] of a black body at k kelvin (Tanner Helland's fit, 1000-40000 K)."""
+    t = k / 100.0
+    r = 1.0 if t <= 66 else 329.698727446 * (t - 60) ** -0.1332047592 / 255
+    g = (99.4708025861 * math.log(t) - 161.1195681661) / 255 if t <= 66 \
+        else 288.1221695283 * (t - 60) ** -0.0755148492 / 255
+    b = 1.0 if t >= 66 else 0.0 if t <= 19 else (138.5177312231 * math.log(t - 10) - 305.0447927307) / 255
+    return np.clip([r, g, b], 0.0, 1.0)
+
+
+def light_tint(kelvin: float, ref_kelvin: float) -> np.ndarray:
+    """Colour of a light at `kelvin` relative to white at `ref_kelvin` (the middle of the
+    task's range: the camera's white balance), luminance 1 (the tint does not change exposure)."""
+    c = _kelvin_rgb(kelvin) / _kelvin_rgb(ref_kelvin)
+    return c / float(c @ _LUMA)
+
+
+def sample_light_rig(cfg, exposure: float, target_L, rng: np.random.Generator) -> dict:
+    """One episode's light rig (spec.LightRigSpec). JSON-able; deterministic in `rng` (the
+    same number of draws whatever is switched on). Positions / directions are in L.
+
+    The nominal look light puts E_nom = LOOK_LIGHT head_ambient + key_diffuse + head_diffuse x
+    HEADLIGHT_TABLE_COS on the (upward) table top. With the rig the headlight's diffuse is off
+    (apply_to_model: a light from the camera reaches the table but hardly the housing in front
+    of the lens) and the rig puts ambient (a share `cfg.ambient` of the total) + sum over the
+    lights on of diffuse x sin(elevation) (a spot is aimed at the workspace centre: its
+    falloff there is 1); the diffuse levels (key weight 1, side weights drawn) are scaled so
+    that this is cfg.table_light x exposure x E_nom. The bounce light shines upwards, so it
+    never reaches the table top."""
+    from .realism import LOOK_LIGHT
+    e_table = cfg.table_light * exposure * (LOOK_LIGHT["head_ambient"] + LOOK_LIGHT["key_diffuse"]
+                                            + LOOK_LIGHT["head_diffuse"] * HEADLIGHT_TABLE_COS)
+    ambient = float(rng.uniform(*cfg.ambient)) * e_table
+    ref_k = sum(cfg.color_temp_k) / 2
+    target = np.asarray(target_L, float)
+    lights, n_shadow = [], 0
+    for i in range(1 + cfg.side_lights):
+        key = i == 0
+        el = float(rng.uniform(*(cfg.key_elevation_deg if key else cfg.side_elevation_deg)))
+        az = float(rng.uniform(-180.0, 180.0))
+        on = key or bool(rng.random() < cfg.side_on_prob)
+        shadow = key or bool(rng.random() < cfg.shadow_prob)
+        spot = bool(rng.random() < cfg.spot_prob)
+        dist = float(rng.uniform(*cfg.spot_distance_m)) if spot else DIR_LIGHT_DIST
+        cutoff = float(rng.uniform(*cfg.spot_cutoff_deg))
+        weight = 1.0 if key else float(rng.uniform(*cfg.side_weight))
+        kelvin = float(rng.uniform(*cfg.color_temp_k))
+        specular = float(rng.uniform(*cfg.specular))
+        castshadow = on and shadow and n_shadow < MAX_SHADOW_LIGHTS
+        n_shadow += castshadow
+        e, a = math.radians(el), math.radians(az)
+        u = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])  # towards it
+        lights.append({"name": LIGHT_PREFIX + ("key" if key else f"side{i - 1}"), "on": on,
+                       "type": "spot" if spot else "directional", "elevation_deg": el, "azimuth_deg": az,
+                       "pos": (target + dist * u).tolist(), "dir": (-u).tolist(), "cutoff_deg": cutoff,
+                       "weight": weight, "kelvin": kelvin, "specular": specular, "castshadow": castshadow})
+    reach = sum(x["weight"] * math.sin(math.radians(x["elevation_deg"])) for x in lights if x["on"])
+    scale = (e_table - ambient) / reach          # > 0: the ambient share is < 1 (LightRigSpec)
+    for x in lights:
+        x["diffuse"] = (scale * x["weight"] * light_tint(x["kelvin"], ref_k)).tolist() if x["on"] else [0.0] * 3
+    strength = float(rng.uniform(*cfg.bounce))
+    up = _sample_unit_vector_in_cone(-_DOWN, math.radians(cfg.bounce_tilt_deg), rng)
+    return {"ambient": ambient, "exposure": exposure, "table_light": e_table, "target": target.tolist(),
+            "lights": lights, "bounce": {"name": LIGHT_PREFIX + "bounce", "strength": strength,
+                                         "dir": up.tolist()}}
 
 
 # --- apply -----------------------------------------------------------------
@@ -296,22 +388,70 @@ def apply_to_spec(ms: mujoco.MjSpec, rand: RandomizationSample,
         _apply_texture(ms, "floor", rand.floor_texture, "floor")
     for i, d in enumerate(rand.distractors):
         _add_distractor(ms, i, d, T_world_L)
+    if rand.lights is not None:
+        _add_light_rig(ms, rand, T_world_L)
+
+
+def _table_rgb(ms: mujoco.MjSpec, rand: RandomizationSample) -> np.ndarray:
+    """Mean colour (0-1) of the table top the camera sees: the look's cloth (as its table slab),
+    the procedural texture, else the table box."""
+    if rand.look is not None:
+        from .realism import look_images
+        return look_images(rand.look)[0].reshape(-1, 3).mean(0) / 255.0
+    if rand.table_texture is not None:
+        return (np.asarray(rand.table_texture["rgb1"]) + rand.table_texture["rgb2"]) / 2
+    return np.asarray(ms.geom("simgen_tabletop").rgba[:3], float)
+
+
+def _add_light_rig(ms: mujoco.MjSpec, rand: RandomizationSample, T_world_L: np.ndarray) -> None:
+    """The episode's light rig (sample_light_rig) replaces the scene's own lights (switched
+    off): its key / side lights (an off one: active false, zero diffuse) and the bounce fill
+    (diffuse = strength x the table's mean colour x the table's light, no shadow)."""
+    L = rand.lights
+    T = np.asarray(T_world_L, float)
+    for light in ms.lights:
+        light.active = False
+    for x in L["lights"]:
+        spot = x["type"] == "spot"
+        ms.worldbody.add_light(
+            name=x["name"], active=x["on"], castshadow=x["castshadow"],
+            type=mujoco.mjtLightType.mjLIGHT_SPOT if spot else mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
+            pos=(T[:3, :3] @ x["pos"] + T[:3, 3]).tolist(), dir=(T[:3, :3] @ x["dir"]).tolist(),
+            diffuse=x["diffuse"], specular=[x["specular"]] * 3, ambient=[0.0] * 3,
+            cutoff=x["cutoff_deg"], exponent=SPOT_EXPONENT,
+            # a lamp: inverse-square falloff, 1 at the workspace centre (the gripper above the
+            # table, nearer the lamp, receives more than the table)
+            attenuation=[0.0, 0.0, 1.0 / float(np.linalg.norm(np.subtract(x["pos"], L["target"]))) ** 2]
+            if spot else [1.0, 0.0, 0.0])
+    b = L["bounce"]
+    ms.worldbody.add_light(
+        name=b["name"], active=True, castshadow=False, type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
+        pos=(T[:3, 3] + T[:3, :3] @ L["target"]).tolist(), dir=(T[:3, :3] @ b["dir"]).tolist(),
+        diffuse=(b["strength"] * L["table_light"] * _table_rgb(ms, rand)).tolist(),
+        specular=[0.0] * 3, ambient=[0.0] * 3)
 
 
 def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
     """Lights, camera jitter and mount rotation (plain model fields, after compile).
-    Applied once per model. With a look: its lights and texture data (realism.py)."""
+    Applied once per model. With a look: its lights and texture data (realism.py).
+    With a light rig (rand.lights; its lights were added by apply_to_spec): the model's lights
+    are left as compiled, the headlight ambient is the rig's and its diffuse is off (in the
+    rig's table light budget, sample_light_rig)."""
     k = rand.light_intensity
+    rig = rand.lights is not None
     if rand.look is not None:
         from .realism import apply_to_model as apply_look
-        apply_look(model, rand.look, k, rand.light_dir)
-    else:
+        apply_look(model, rand.look, k, rand.light_dir, scene_lights=not rig)
+    elif not rig:
         model.vis.headlight.diffuse[:] = np.clip(model.vis.headlight.diffuse * k, 0, 1)
         model.vis.headlight.ambient[:] = np.clip(model.vis.headlight.ambient * k, 0, 1)
         for i in range(model.nlight):
             model.light_diffuse[i] = np.clip(model.light_diffuse[i] * k, 0, 1)
             if model.light_type[i] == mujoco.mjtLightType.mjLIGHT_DIRECTIONAL:
                 model.light_dir[i] = rand.light_dir
+    if rig:
+        model.vis.headlight.ambient[:] = rand.lights["ambient"]
+        model.vis.headlight.diffuse[:] = 0.0
 
     cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, CAMERA_NAME)
     if cam < 0:

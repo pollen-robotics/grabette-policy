@@ -115,9 +115,53 @@ class TableSpec(_Model):
     height_from_grounding: bool = False
 
 
+class LightRigSpec(_Model):
+    """Randomized light rig (Task 11e, randomize.sample_light_rig): a key light, `side_lights`
+    side / fill lights and a bounce fill from the table, compiled into every scene (MuJoCo's
+    light count is fixed at compile; unused lights are switched off). Per episode: the key is
+    always on and casts a shadow; each side light is on with `side_on_prob` and casts a shadow
+    with `shadow_prob` (at most randomize.MAX_SHADOW_LIGHTS casters in all). Each rig light is
+    directional or (with `spot_prob`) a spot lamp aimed at the workspace (inverse-square
+    falloff, 1 at the workspace centre), from a random azimuth and an elevation in its range,
+    colour temperature in `color_temp_k`, specular in `specular`. The diffuse levels are scaled
+    so that the table top receives `table_light` x the nominal look light (realism.LOOK_LIGHT)
+    x the episode's `intensity` draw: the looks' tone (calibrated under LOOK_LIGHT) keeps the
+    overall exposure. Ranges are [lo, hi], uniform."""
+    # the table top's light relative to the look's nominal one (calibration: with weaker
+    # shadows than under LOOK_LIGHT, the same table light makes brighter images)
+    table_light: float = 1.0
+    # headlight ambient, as a share of the table top's light (< 1: the rest is the lights')
+    ambient: tuple[float, float] = (0.35, 0.35)
+    key_elevation_deg: tuple[float, float] = (35.0, 85.0)
+    side_lights: int = 2
+    side_on_prob: float = 0.5
+    side_elevation_deg: tuple[float, float] = (10.0, 60.0)
+    side_weight: tuple[float, float] = (0.2, 0.8)          # side diffuse / key diffuse
+    shadow_prob: float = 0.5
+    spot_prob: float = 0.3
+    spot_distance_m: tuple[float, float] = (0.8, 2.0)      # from the workspace centre
+    spot_cutoff_deg: tuple[float, float] = (30.0, 60.0)
+    specular: tuple[float, float] = (0.0, 0.3)
+    color_temp_k: tuple[float, float] = (4000.0, 6500.0)
+    # bounce fill: directional, upwards within bounce_tilt_deg of +z, no shadow; diffuse =
+    # strength x the table's mean colour x the table's received light (stand-in for the light
+    # the table reflects onto the gripper's down-facing surfaces)
+    bounce: tuple[float, float] = (0.3, 0.9)
+    bounce_tilt_deg: float = 30.0
+
+    @model_validator(mode="after")
+    def _ambient_share(self):
+        if not 0.0 <= self.ambient[0] <= self.ambient[1] < 1.0:
+            raise ValueError("lighting.rig.ambient: a share of the table's light, 0 <= lo <= hi < 1")
+        return self
+
+
 class LightingSpec(_Model):
     intensity: tuple[float, float] = (1.0, 1.0)   # multiplier range (headlight + lights)
     dir_jitter_deg: float = 0.0                   # cone half-angle around straight down
+    # Task 11e: the randomized light rig (replaces the scene's lights; intensity = its exposure
+    # factor, dir_jitter_deg unused but still drawn, so the random streams stay as they were)
+    rig: LightRigSpec | None = None
 
 
 class TexturesSpec(_Model):
@@ -237,6 +281,8 @@ class TaskSpec(_Model):
             rnd.pop("camera_rot_jitter_deg")
         if rnd.get("look_mix") is None:                        # same for an unset look mix
             rnd.pop("look_mix", None)
+        if rnd["lighting"].get("rig") is None:                 # same for an unset light rig
+            rnd["lighting"].pop("rig", None)
         canon = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canon.encode()).hexdigest()[:12]
 
