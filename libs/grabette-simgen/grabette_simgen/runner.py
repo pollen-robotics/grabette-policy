@@ -39,6 +39,15 @@ MAX_TRACK_ROT_DEG = 30.0
 # the record is trimmed: the plan, its execution and the success check are unchanged.
 REST_V = 0.03
 LEAD_TRIM_S = 0.25
+# Finger-angle sensor noise added to the RECORDED grip channels (Task 11a fix round 1),
+# rad, (proximal, distal), white, per frame: the real clean data's frame-to-frame step
+# noise (robust MAD sigma per episode, p50 over the 177 red-cube episodes: 0.00227 /
+# 0.00090 rad) / sqrt(2). The sim channels were noise-free: graspproj's segmenter then
+# estimated a ~5e-8 noise floor and took a finger still creeping by ~1e-6 rad/frame
+# under the torque cap for part of the closing ramp, until the release (pilot_v4 eye
+# episode 0: "no close found"). Only the record: the simulation is unchanged.
+GRIP_NOISE_RAD = (0.0016, 0.00064)
+GRIP_NOISE_STREAM = 0x5E4      # the noise generator: default_rng([seed, GRIP_NOISE_STREAM])
 
 
 def _gripper_mesh_verts(model: mujoco.MjModel, bodies) -> list[tuple[int, np.ndarray]]:
@@ -84,6 +93,15 @@ def trim_rest(rec: EpisodeRecord) -> EpisodeRecord:
     return dataclasses.replace(
         rec, T_world_root=rec.T_world_root[a:b], T_L_root=rec.T_L_root[a:b], grip_q=rec.grip_q[a:b],
         images=rec.images[a:b], arm_q=None if rec.arm_q is None else rec.arm_q[a:b])
+
+
+def add_grip_noise(rec: EpisodeRecord, seed: int) -> EpisodeRecord:
+    """`rec` with GRIP_NOISE_RAD white noise on its recorded finger angles, from a generator
+    of its own (default_rng([seed, GRIP_NOISE_STREAM])): deterministic per seed, the episode
+    rng untouched."""
+    rng = np.random.default_rng([int(seed), GRIP_NOISE_STREAM])
+    q = np.asarray(rec.grip_q, dtype=float)
+    return dataclasses.replace(rec, grip_q=q + rng.normal(0.0, GRIP_NOISE_RAD, q.shape))
 
 
 def rig_mounts(rig) -> list:
@@ -224,6 +242,7 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     mujoco.mj_forward(sim.model, sim.data)
     ok, detail = evaluate_success(spec, sim.model, sim.data, idx)
     rec = trim_rest(rec)                 # the record only; evaluated on the full run above
+    rec = add_grip_noise(rec, seed)
 
     reason = None
     if max_pen > MAX_TABLE_PENETRATION:

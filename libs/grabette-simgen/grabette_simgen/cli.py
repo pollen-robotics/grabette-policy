@@ -139,19 +139,21 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
     def successes():
         seeds = ((task, embodiment, s) for s in range(seed0, seed0 + max_attempts))
         results = run_seeds(job, seeds, workers)
-        for seed, rec, success, info in results:
-            state["attempts"] += 1
-            if not success:
-                failures[info["reason"]] += 1
-                click.echo(f"seed {seed}: failed ({info['reason']})")
-                continue
-            rec.meta["randomization"] = info["randomization"]   # sampled by run_episode
-            state["ok"] += 1
-            click.echo(f"seed {seed}: ok ({state['ok']}/{n})")
-            yield rec
-            if state["ok"] >= n:
-                results.close()          # stops the pool: seeds computed ahead are dropped
-                return
+        try:
+            for seed, rec, success, info in results:
+                state["attempts"] += 1
+                if not success:
+                    failures[info["reason"]] += 1
+                    click.echo(f"seed {seed}: failed ({info['reason']})")
+                    continue
+                rec.meta["randomization"] = info["randomization"]   # sampled by run_episode
+                state["ok"] += 1
+                click.echo(f"seed {seed}: ok ({state['ok']}/{n})")
+                yield rec
+                if state["ok"] >= n:
+                    return
+        finally:
+            results.close()              # stops the pool: seeds computed ahead are dropped
 
     if n < 1:
         raise click.UsageError("-n must be >= 1")

@@ -43,6 +43,12 @@ log = logging.getLogger(__name__)
 # sweeps further from the cube than in Task 6; at 0.10 it landed on a distractor
 # in 2/20 solves (seeds 1001, 1004), 0.12 / 0.14 / 0.16 -> 20/20 (seeds 1000-1019).
 CLEARANCE_MARGIN = 0.12
+# Metres added to the distractor's circumscribed radius around the hand's way (start ->
+# pick -> place chords, `_hand_path_xy`; Task 11a fix round 1): the same 0.12 m, which is
+# the warped demo path's bulge off its chord (up to ~24 % of a 0.3 m carry: ~7 cm) plus
+# about half the gripper's width across its path (~5 cm). Seed 1001 (solve seed0 1000) had
+# a 7.3 cm box 13.5 cm off the start -> cube chord: the reach hit it (gripper_blocked).
+PATH_CLEARANCE = 0.12
 MAX_TRIES = 50                   # placement attempts per distractor
 CAMERA_NAME = "gripette_cam"
 TEXTURE_KINDS = ("flat", "checker", "noise")
@@ -87,6 +93,28 @@ def _dist_point_rect(px, py, cx, cy, yaw, hx, hy) -> float:
     dx, dy = px - cx, py - cy
     lx, ly = abs(c * dx - s * dy), abs(s * dx + c * dy)
     return math.hypot(max(lx - hx, 0.0), max(ly - hy, 0.0))
+
+
+def _dist_point_segment(px, py, a, b) -> float:
+    """Distance from a point to the segment a-b (xy)."""
+    a, b, p = np.asarray(a, float), np.asarray(b, float), np.array([px, py])
+    ab = b - a
+    t = 0.0 if not ab.any() else float(np.clip((p - a) @ ab / (ab @ ab), 0.0, 1.0))
+    return float(np.linalg.norm(p - (a + t * ab)))
+
+
+def _hand_path_xy(spec: TaskSpec, scene) -> list[np.ndarray]:
+    """The hand's way over the table (xy in L): the start pose, then the object of each
+    `pick` and the target of each `place` of the solver, in order. Its chords approximate
+    the planned (warped demo) path, which bulges up to ~24 % of a chord off it (Task 10f
+    motion stats), see PATH_CLEARANCE."""
+    pts = [np.asarray(scene.start_T_L, float)[:2, 3]]
+    for call in spec.solver:
+        (name, params), = call.items()
+        obj = params.get("target") if name == "place" else params.get("object") if name == "pick" else None
+        if obj is not None and obj in scene.poses:
+            pts.append(np.asarray(scene.poses[obj][:2], float))
+    return pts
 
 
 def _sample_texture(rng: np.random.Generator) -> dict:
@@ -154,6 +182,7 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
     for name in dcfg.avoid:
         x, y, yaw = scene.poses[name]
         keep_out.append((x, y, yaw, *footprint_halfext(spec.objects[name])))
+    path = _hand_path_xy(spec, scene)
 
     placed, dropped = [], []
     for _ in range(n):
@@ -171,6 +200,9 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
             if math.hypot(x - start_xy[0], y - start_xy[1]) < clear:
                 continue
             if any(_dist_point_rect(x, y, *k) < clear for k in keep_out):
+                continue
+            # off the hand's way: start -> pick -> place chords (`_hand_path_xy`)
+            if any(_dist_point_segment(x, y, a, b) < reach + PATH_CLEARANCE for a, b in zip(path, path[1:])):
                 continue
             # distractors must not touch each other either (circumscribed circles)
             if any(math.hypot(x - o["x"], y - o["y"])

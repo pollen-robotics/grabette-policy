@@ -18,7 +18,9 @@ FPS = 30
 # cost grows with image detail and was most of the Task 11a "new look" slowdown (profile in
 # the task-11a report). The streaming encoder DROPS a frame when its queue is full for 0.1 s;
 # a whole episode is fed at once here, so the queue holds any episode (frames are copied:
-# up to ~0.6 GB per 10 s episode at 960x720).
+# up to ~0.6 GB per 10 s episode at 960x720). With `generate --workers N` the parent also
+# holds up to N + 1 finished records ahead (~0.6-0.8 GB each): expect a parent RSS of a few
+# GB at N = 2-4.
 ENCODER_QUEUE_FRAMES = 100_000
 
 

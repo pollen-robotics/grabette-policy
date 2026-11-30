@@ -162,3 +162,22 @@ def test_apply_to_spec_distractor_bodies(tmp_path):
     for i in range(len(rand.distractors)):
         assert model.body(f"distractor_{i}").id > 0
     assert apply_to_spec is not None
+
+
+def test_distractors_off_hand_path():
+    """Task 11a fix round 1: every distractor clears the hand's way (start -> pick object ->
+    place target chords) by its circumscribed radius + PATH_CLEARANCE."""
+    from grabette_simgen.randomize import PATH_CLEARANCE, _dist_point_segment, _hand_path_xy
+    spec, scene = _spec(), _scene()
+    path = _hand_path_xy(spec, scene)
+    assert len(path) == 3                       # start, cube (pick), tray (place)
+    np.testing.assert_allclose(path[1], scene.poses["cube"][:2])
+    np.testing.assert_allclose(path[2], scene.poses["tray"][:2])
+    seen = 0
+    for seed in range(200):
+        for d in _sample(seed, spec, scene).distractors:
+            seen += 1
+            reach = d["size"] / 2 * np.sqrt(2)
+            gap = min(_dist_point_segment(d["x"], d["y"], a, b) for a, b in zip(path, path[1:]))
+            assert gap >= reach + PATH_CLEARANCE - 1e-9
+    assert seen > 50

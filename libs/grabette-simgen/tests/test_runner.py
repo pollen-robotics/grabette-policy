@@ -261,15 +261,43 @@ def test_pilot_rotation_jump_plan_fixed():
     assert np.degrees((R[:-1].inv() * R[1:]).magnitude()).max() < 8.33
 
 
-def test_gripper_blocked_fails_episode():
+def test_gripper_blocked_fails_episode(monkeypatch):
     """Task 14b regression: in pilot seed 29 the gripper hits a distractor on its reach, is
     twisted ~107 deg off the plan, then snaps back at up to 52 deg per frame. The episode now
     fails as "gripper_blocked" (was a success with that rotation jump in its data).
-    Task 11a: the from_demos look changed every seed's draws; seed 1001 is now such a case
-    (a 7 cm box distractor on the reach, 42 deg off the plan; succeeds without distractors)."""
+    Task 11a: seed 1001 was such a case (a 7.3 cm box at (0.22, -0.09) on the reach); since
+    fix round 1 distractors keep off the hand's way, so a box is put on the start -> cube chord."""
+    import dataclasses
+    import grabette_simgen.runner as runner
     from grabette_simgen.runner import MAX_TRACK_ROT_DEG
+    orig = runner.sample_randomization
+
+    def with_box(*a, **k):
+        r, scene = orig(*a, **k), a[1]
+        st, c = np.asarray(scene.start_T_L)[:2, 3], np.asarray(scene.poses["cube"][:2])
+        nrm = np.array([st[1] - c[1], c[0] - st[0]]) / np.linalg.norm(c - st)
+        x, y = st + 0.65 * (c - st) + 0.04 * nrm          # 65 % along, 4 cm aside: 42 deg off
+        box = dict(shape="box", size=0.073, rgba=[0.5, 0.5, 0.5, 1.0], x=float(x), y=float(y), yaw=0.3)
+        return dataclasses.replace(r, distractors=[box])
+    monkeypatch.setattr(runner, "sample_randomization", with_box)
     g = _grounding()
     _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating", rig=g.rig), 1001,
                               grounding=g, render=False)
     assert info["max_track_rot_deg"] > MAX_TRACK_ROT_DEG
     assert not ok and info["reason"] == "gripper_blocked"
+
+
+def test_grip_noise_deterministic_record_only():
+    """Task 11a fix round 1: recorded finger angles carry GRIP_NOISE_RAD sensor noise from
+    the seed's own stream; nothing else of the record changes."""
+    from grabette_simgen.episode import EpisodeRecord
+    from grabette_simgen.runner import GRIP_NOISE_RAD, add_grip_noise
+    n = 4000
+    rec = EpisodeRecord(T_world_root=np.tile(np.eye(4), (n, 1, 1)), T_L_root=np.tile(np.eye(4), (n, 1, 1)),
+                        grip_q=np.zeros((n, 2)), images=[], arm_q=None, fps=30)
+    a, b, c = add_grip_noise(rec, 7), add_grip_noise(rec, 7), add_grip_noise(rec, 8)
+    np.testing.assert_array_equal(a.grip_q, b.grip_q)
+    assert not np.array_equal(a.grip_q, c.grip_q)
+    np.testing.assert_allclose(a.grip_q.std(axis=0), GRIP_NOISE_RAD, rtol=0.1)
+    np.testing.assert_array_equal(a.T_L_root, rec.T_L_root)
+    assert a.images is rec.images and a.fps == rec.fps

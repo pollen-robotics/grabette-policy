@@ -27,6 +27,9 @@ plus mild jitter (`sample_look`, from its own child rng stream). Its scene gets:
 * the full-frame fisheye wrist camera (fisheye.py) with `camera_gain` = vignette x tone.
 The texture data is written into the compiled model (`model.tex_data`) before any renderer
 exists. Everything a look draws is a JSON-able dict (recorded in the dataset meta).
+The catalog, the set images and the camera gains are cached per process by path
+(`functools.lru_cache`): a process that rebuilds the assets must `cache_clear()` them
+(realism_build does), else it keeps serving the old ones.
 """
 import colorsys
 import functools

@@ -40,8 +40,8 @@ real demo grasp (see `default_style`), a FINGERTIP pinch:
     mapped demo lift-off pose) fades to 0 at the release.
   - retreat (release -> demo end): the same tray-frame path, rigidly attached.
   Corrections are translation + scaled rotation vector (`_corrected`). Each moving
-  part keeps the demo's time stamps, scaled by the warped / demo path length ratio
-  bounded to WARP_TIME_SCALE, never faster than the segment-time rule (`_seg_time`
+  part keeps the demo's time stamps, scaled by the warped / demo path length (or, if
+  larger, rotation) ratio bounded to WARP_TIME_SCALE, never faster than the segment-time rule (`_seg_time`
   of its chord). The warped phases are emitted as one waypoint per demo sample,
   except near their ends that adjoin a still hand (Task 10g, `_eased`): there the
   timing is eased so the hand starts / stops from rest on the same path.
@@ -87,8 +87,11 @@ table_points_in_root = mesh_points_in_root
 
 Grip = Literal["open", "close", "hold", "track"]
 
-# Rotation speed used to time a segment (rad/s), alongside `style.speed`.
-ROT_SPEED = 1.5
+# Rotation speed used to time a segment (rad/s, mean over the segment), alongside
+# `style.speed`. A quintic minimum-jerk segment peaks at 1.875 x its mean speed: 1.25 rad/s
+# peaks at 2.34 rad/s = 4.5 deg per 30 fps frame, under chunkrel's 5 deg/frame rotation-jump
+# cap (Task 11a fix round 1; 1.5 peaked at 5.4 deg/frame on fallback reaches).
+ROT_SPEED = 1.25
 # Shortest segment (s): keeps tiny moves from becoming velocity spikes.
 MIN_SEGMENT_S = 0.2
 # Sequential close (Task 10f, design option b): hand at rest at the grasp pose with
@@ -114,7 +117,7 @@ WARP_MAX_ROT_DEG = 45.0
 # table, as the grasp is (the demo hand presses its compliant pads on the table just
 # after contact); a phase needing more than this falls back.
 WARP_MAX_RAISE = 0.005
-# Bounds of a warped phase's time scale (warped / demo path length).
+# Bounds of a warped phase's time scale (warped / demo path length or rotation, `_scaled_dur`).
 WARP_TIME_SCALE = (0.7, 1.5)
 # Waypoint spacing of the minimum-jerk fallback (s); the demo paths are 15 Hz too.
 SAMPLE_DT = 1.0 / 15.0
@@ -592,10 +595,26 @@ def _tray_map(sim_pose, demo_pose, period: float) -> np.ndarray:
     return _pose_T(x, y, a) @ np.linalg.inv(_pose_T(*demo_pose))
 
 
+def _rot_steps(Ts: np.ndarray) -> np.ndarray:
+    """Angles (rad) between consecutive poses."""
+    if len(Ts) < 2:
+        return np.zeros(1)
+    R = Rotation.from_matrix(np.asarray(Ts)[:, :3, :3])
+    return (R[:-1].inv() * R[1:]).magnitude()
+
+
 def _scaled_dur(W: np.ndarray, demo: np.ndarray, demo_s: float, floor_s: float) -> float:
-    """Duration of a warped moving part: the demo's, scaled by the warped / demo path length
-    ratio bounded to WARP_TIME_SCALE, at least floor_s (the segment-time rule)."""
-    scale = np.clip(_path_len(W) / max(_path_len(demo), 1e-9), *WARP_TIME_SCALE)
+    """Duration of a warped moving part: the demo's, scaled by the largest of the warped /
+    demo ratios of path length, total rotation and peak rotation step (W and demo have one
+    pose per demo sample), bounded to WARP_TIME_SCALE, at least floor_s (the segment-time
+    rule). The rotation ratios (Task 11a fix round 1): a warp that adds rotation, in total
+    or locally, on a path of about the demo's length otherwise turned the hand faster than
+    the demo did (seed 5 reach: rotation ratio 1.39 at length ratio 0.95, 5.6 deg per 30 fps
+    frame vs the demo's 4.1; chunkrel splices steps above 5 deg as rotation jumps)."""
+    rw, rd = _rot_steps(W), _rot_steps(demo)
+    ratio = max(_path_len(W) / max(_path_len(demo), 1e-9), rw.sum() / max(rd.sum(), 1e-9),
+                rw.max() / max(rd.max(), 1e-9))
+    scale = np.clip(ratio, *WARP_TIME_SCALE)
     return max(float(scale) * demo_s, floor_s)
 
 

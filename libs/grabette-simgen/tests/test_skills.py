@@ -631,3 +631,26 @@ def test_place_releases_above_target():
     # ends open, away from the cube
     assert wps[-1].grip in ("open", "hold")
     assert wps[-1].T_L[2, 3] > release.T_L[2, 3]
+
+
+def test_warp_time_scale_follows_rotation():
+    """Task 11a fix round 1: a warped part that turns more than its demo (in total or at a
+    single sample) on the same path length is slowed down accordingly (bounded), so the hand
+    never turns faster than the demo did."""
+    from grabette_simgen.skills import WARP_TIME_SCALE, _scaled_dur
+
+    def path(total_deg, n=16, peak_at=None):
+        T = np.tile(np.eye(4), (n, 1, 1))
+        T[:, 0, 3] = np.linspace(0.0, 0.3, n)
+        steps = np.full(n - 1, total_deg / (n - 1))
+        if peak_at is not None:                 # same total, one sample turns 3x as fast
+            steps[:] = (total_deg - 3 * total_deg / (n - 1)) / (n - 2)
+            steps[peak_at] = 3 * total_deg / (n - 1)
+        ang = np.radians(np.r_[0.0, np.cumsum(steps)])
+        T[:, :3, :3] = Rotation.from_rotvec(np.c_[np.zeros(n), np.zeros(n), ang]).as_matrix()
+        return T
+    demo = path(30.0)
+    assert _scaled_dur(path(30.0), demo, 1.0, 0.0) == pytest.approx(1.0)
+    assert _scaled_dur(path(36.0), demo, 1.0, 0.0) == pytest.approx(1.2)          # total rotation
+    assert _scaled_dur(path(30.0, peak_at=5), demo, 1.0, 0.0) > 1.4                # local peak
+    assert _scaled_dur(path(90.0), demo, 1.0, 0.0) == pytest.approx(WARP_TIME_SCALE[1])
