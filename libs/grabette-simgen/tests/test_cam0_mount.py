@@ -146,7 +146,7 @@ def test_randomization_camera_rotation():
     from grabette_simgen.spec import load_task
     spec = load_task(RED_CUBE)
     cfg = spec.environment.randomize
-    assert cfg.camera_rot_jitter_deg == 1.0 and cfg.camera_jitter_m == 0.01   # task defaults
+    assert cfg.camera_rot_jitter_deg == 1.0 and cfg.camera_jitter_m == 0.002  # task defaults (Task 11d)
     mounts = list(MOUNTS.values())
 
     def draw(seed, mounts=mounts, cfg=cfg):
