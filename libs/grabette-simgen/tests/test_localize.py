@@ -52,7 +52,7 @@ def _sim_views(seed: int):
     emb = get_embodiment("floating")
     rng = np.random.default_rng(seed)                       # same draws as runner.run_episode
     scene = sample_scene(spec, g, rng)
-    sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(emb.rig))
+    sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(emb.rig), g.realism)
     style = sample_style(g, rng)
     plan = plan_episode(spec, scene, style)
     # arrival at the grasp pose = the first "track" waypoint (Task 10c; was the one before "close")

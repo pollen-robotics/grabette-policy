@@ -20,6 +20,7 @@ RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tra
 def _copy_task(dst: Path) -> Path:
     for f in ("task.yaml", "grounding.json", STYLE_POOL):
         shutil.copy(RED_CUBE / f, dst / f)
+    shutil.copytree(RED_CUBE / "realism", dst / "realism")     # the task's from_demos look (Task 11a)
     return dst
 
 

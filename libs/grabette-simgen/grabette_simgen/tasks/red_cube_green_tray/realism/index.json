@@ -1,0 +1,15 @@
+{
+ "version": 1,
+ "sets": [
+  "s1",
+  "s2"
+ ],
+ "files": {
+  "s1/table.png": "9d14780bc6c0de6ef4f4b911c5a9c82a716be8550179339a42e8f3ef121522bc",
+  "s1/panorama.jpg": "1b093924ea712eb1f6f09c89bf5dd9c644158914427b0ad481c87ef715274e58",
+  "s1/look.json": "f916b2a336b59d763c4a5722352b55b1ef71021cb2c43d2a150eb2ee2abf858d",
+  "s2/table.png": "8c300d31ad5d7480ebd3b3205e8d6a9151559a87b856241216c95e1b095317f0",
+  "s2/panorama.jpg": "8a86a3be330b754542a1ed830a29723055d88f1576c48f60b6ee861339ee81c3",
+  "s2/look.json": "dfd57deae7f58ec4698a756e3cbd4f2148a3fc2a7f9759a232797d0db7133c3e"
+ }
+}

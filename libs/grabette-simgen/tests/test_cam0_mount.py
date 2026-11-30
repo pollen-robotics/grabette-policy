@@ -28,6 +28,13 @@ def _rot(rotvec_deg) -> np.ndarray:
     return Rotation.from_rotvec(np.radians(rotvec_deg)).as_matrix()
 
 
+def _looks() -> dict:
+    """The task's from_demos look catalog (Task 11a), which its randomization needs."""
+    from grabette_simgen.grounding import load_grounding
+    from grabette_simgen.spec import load_task
+    return load_grounding(RED_CUBE, load_task(RED_CUBE), pool=False).realism
+
+
 # --- asset / rig ---------------------------------------------------------------------
 
 def test_mount_asset():
@@ -143,7 +150,7 @@ def test_randomization_camera_rotation():
     mounts = list(MOUNTS.values())
 
     def draw(seed, mounts=mounts, cfg=cfg):
-        return sample_randomization(cfg, _scene(), spec, np.random.default_rng(seed), mounts).camera_rot_deg
+        return sample_randomization(cfg, _scene(), spec, np.random.default_rng(seed), mounts, _looks()).camera_rot_deg
 
     np.testing.assert_array_equal(draw(7), draw(7))                 # deterministic in the rng
     used = set()
@@ -171,8 +178,8 @@ def test_camera_rotation_leaves_parent_stream_unchanged():
     off = cfg.model_copy(update={"camera_rot_jitter_deg": 0.0})
     for seed in range(20):
         a_rng, b_rng = np.random.default_rng(seed), np.random.default_rng(seed)
-        a = sample_randomization(cfg, _scene(), spec, a_rng, list(MOUNTS.values()))
-        b = sample_randomization(off, _scene(), spec, b_rng, [])      # no draw at all
+        a = sample_randomization(cfg, _scene(), spec, a_rng, list(MOUNTS.values()), _looks())
+        b = sample_randomization(off, _scene(), spec, b_rng, [], _looks())      # no draw at all
         assert np.any(a.camera_rot_deg) and not np.any(b.camera_rot_deg)
         da, db = dataclasses.asdict(a), dataclasses.asdict(b)
         da.pop("camera_rot_deg"), db.pop("camera_rot_deg")
@@ -187,7 +194,7 @@ def test_build_scene_rejects_both_mounts(tmp_path):
     from grabette_simgen.spec import load_task
     spec = load_task(RED_CUBE)
     rand = sample_randomization(spec.environment.randomize, _scene(), spec,
-                                np.random.default_rng(0), list(MOUNTS.values()))
+                                np.random.default_rng(0), list(MOUNTS.values()), _looks())
     scene = _scene()
     scene.cam0_mount_deg = MOUNTS["grabette-35ed8c08"]
     with pytest.raises(ValueError, match="both"):
@@ -199,7 +206,7 @@ def test_apply_to_model_rotates_camera():
     from grabette_simgen.spec import load_task
     spec = load_task(RED_CUBE)
     rand = sample_randomization(spec.environment.randomize, _scene(), spec,
-                                np.random.default_rng(1), list(MOUNTS.values()))
+                                np.random.default_rng(1), list(MOUNTS.values()), _looks())
     scene = default_rig().scene_xml
     a, b = mujoco.MjModel.from_xml_path(str(scene)), mujoco.MjModel.from_xml_path(str(scene))
     apply_to_model(a, rand)

@@ -37,12 +37,19 @@ placement:
   cube: {from_grounding: object_pose, inflate: 1.2}
   tray: {from_grounding: target_pose, inflate: 1.2, min_distance: {cube: 0.15}}
 environment:
-  # Table centred at L (0.25, 0): x in [-0.15, 0.65], y in [-0.6, 0.6] holds every
-  # demo pose (cube x 0.08-0.38, y -0.17-0.27; tray release point up to y 0.44).
+  # FALLBACK table (hand-set, used only where the demos do not show the table edge): centred
+  # at L (0.25, 0), x in [-0.15, 0.65], y in [-0.6, 0.6], holds every demo pose (cube x
+  # 0.08-0.38, y -0.17-0.27; tray release point up to y 0.44). With textures.table:
+  # from_demos the table extent of the episode's look (realism/s*/look.json table_rect,
+  # estimated from the demos by `simgen realism build`) replaces it.
   table: {size: [0.8, 1.2], height_from_grounding: true}
   randomize:
-    lighting: {intensity: [0.6, 1.4], dir_jitter_deg: 20}
-    textures: {table: procedural, floor: procedural}
+    # Task 11a look built from the demos (realism.py): real tablecloth, table extent, room
+    # skybox (floor hidden), object colours, lens vignette and tone, per recording session;
+    # mild lighting jitter around its nominal light (the prototype's; was [0.6, 1.4] / 20 deg
+    # with procedural textures)
+    lighting: {intensity: [0.85, 1.15], dir_jitter_deg: 15}
+    textures: {table: from_demos, floor: from_demos}
     distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [cube, tray]}
     camera_jitter_m: 0.01
     # wrist-camera mount noise (Task 10a-mount): per episode, a measured unit mount

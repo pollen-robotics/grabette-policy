@@ -127,9 +127,10 @@ def test_grasp_is_pinch():
     spec, emb = load_task(RED_CUBE), get_embodiment("floating")
     rng = np.random.default_rng(0)
     scene = sample_scene(spec, _grounding(), rng)
-    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(emb.rig))
+    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(emb.rig),
+                                _grounding().realism)
     model, idx = build_scene(spec, emb, scene, rand)
-    sim = emb.make_sim(model)
+    sim = emb.make_sim(model, look=rand.look)
     emb.reset(sim, scene)
     plan = plan_episode(spec, scene, _style(_grounding(), rng))
     # the hold: the last "track" waypoint (demo contact + 0.6 s) until the lift starts
@@ -251,7 +252,7 @@ def test_pilot_rotation_jump_plan_fixed():
     spec, g = load_task(RED_CUBE), _grounding()
     rng = np.random.default_rng(3)
     scene = sample_scene(spec, g, rng)
-    sample_randomization(spec.environment.randomize, scene, spec, rng, runner.rig_mounts(g.rig))
+    sample_randomization(spec.environment.randomize, scene, spec, rng, runner.rig_mounts(g.rig), g.realism)
     style = runner._style(g, rng, scene, spec)
     assert style.demo is not None and style.demo.t[-1] < 6.0 + 1e-6      # episode 76, cut at 6.0 s
     plan = runner.plan_episode(spec, scene, style, g.rig.scene_xml)
@@ -263,10 +264,12 @@ def test_pilot_rotation_jump_plan_fixed():
 def test_gripper_blocked_fails_episode():
     """Task 14b regression: in pilot seed 29 the gripper hits a distractor on its reach, is
     twisted ~107 deg off the plan, then snaps back at up to 52 deg per frame. The episode now
-    fails as "gripper_blocked" (was a success with that rotation jump in its data)."""
+    fails as "gripper_blocked" (was a success with that rotation jump in its data).
+    Task 11a: the from_demos look changed every seed's draws; seed 1001 is now such a case
+    (a 7 cm box distractor on the reach, 42 deg off the plan; succeeds without distractors)."""
     from grabette_simgen.runner import MAX_TRACK_ROT_DEG
     g = _grounding()
-    _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating", rig=g.rig), 29,
+    _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating", rig=g.rig), 1001,
                               grounding=g, render=False)
     assert info["max_track_rot_deg"] > MAX_TRACK_ROT_DEG
     assert not ok and info["reason"] == "gripper_blocked"
