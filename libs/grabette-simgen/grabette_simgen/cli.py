@@ -157,8 +157,9 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
 
     if n < 1:
         raise click.UsageError("-n must be >= 1")
+    records = successes()
     try:
-        write_dataset(successes(), out, repo_id or f"local/{spec.name}", spec.language, spec,
+        write_dataset(records, out, repo_id or f"local/{spec.name}", spec.language, spec,
                       embodiment, failures=failures)
     except ValueError:
         if state["ok"]:
@@ -167,6 +168,10 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
         raise click.ClickException(
             f"no successful episode in {state['attempts']} attempts, nothing written "
             f"(failures: {hist})")
+    finally:
+        # the writer may stop early (an error, Ctrl-C): stop the episode producer (the pool,
+        # or the one-ahead thread of --workers 1) now, not at garbage collection
+        records.close()
     click.echo(f"wrote {state['ok']}/{n} episodes in {state['attempts']} attempts -> {out}")
     if state["ok"] < n:
         click.echo(f"warning: only {state['ok']} successes within max_attempts={max_attempts}")

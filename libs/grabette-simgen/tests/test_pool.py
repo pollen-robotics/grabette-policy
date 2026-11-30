@@ -74,6 +74,90 @@ def test_one_worker_runs_one_job_ahead():
     assert len(started) <= 2 and threading.active_count() == n_threads
 
 
+def test_one_worker_stops_when_the_consumer_fails(monkeypatch):
+    """The consumer raising (the writer failing, Ctrl-C) while the thread runs the next job:
+    the exception propagates, no further job starts, the thread is gone (joined after its
+    running job); a job running past JOIN_TIMEOUT_S does not block the consumer."""
+    import threading
+    import time
+
+    import grabette_simgen.runner as runner
+    started = []
+
+    def job(a):
+        started.append(a)
+        time.sleep(0.3)
+        return a
+
+    n_threads = threading.active_count()
+    gen = run_seeds(job, iter(range(100)), 1)
+    assert next(gen) == 0
+    time.sleep(0.05)                              # job 1 now runs in the thread
+    t0 = time.perf_counter()
+    try:
+        gen.throw(KeyboardInterrupt)
+        raise AssertionError("no exception")
+    except KeyboardInterrupt:
+        pass
+    assert time.perf_counter() - t0 < 1.0         # waited for job 1 only
+    assert started == [0, 1] and threading.active_count() == n_threads
+    # a job longer than the join timeout: the consumer returns after the timeout, the
+    # daemon thread finishes its job and exits without starting another one
+    monkeypatch.setattr(runner, "JOIN_TIMEOUT_S", 0.1)
+    started.clear()
+
+    def slow(a):
+        started.append(a)
+        time.sleep(1.0 if a == 1 else 0.0)
+        return a
+
+    gen = run_seeds(slow, iter(range(100)), 1)
+    assert next(gen) == 0
+    time.sleep(0.05)                              # job 1 has started
+    t0 = time.perf_counter()
+    gen.close()
+    assert time.perf_counter() - t0 < 0.5
+    deadline = time.time() + 3
+    while threading.active_count() != n_threads and time.time() < deadline:
+        time.sleep(0.05)
+    assert started == [0, 1] and threading.active_count() == n_threads
+
+
+def test_generate_stops_producer_when_writer_fails(monkeypatch):
+    """`simgen generate --workers 1` whose writer fails after the first episode (a full disk):
+    the error reaches the CLI and the one-ahead thread is stopped right away (CPU only:
+    run_episode and write_dataset are stand-ins)."""
+    import threading
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from click.testing import CliRunner
+
+    import grabette_simgen.runner as runner
+    import grabette_simgen.writer as writer
+    from grabette_simgen.cli import main
+    task = Path(runner.__file__).parent / "tasks" / "red_cube_green_tray"
+    started = []
+
+    def fake_run_episode(spec, emb, seed, **kw):
+        started.append(seed)
+        time.sleep(0.3)
+        return SimpleNamespace(meta={}), True, {"randomization": {}, "reason": None}
+
+    def failing_writer(records, *a, **k):
+        next(iter(records))
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(runner, "run_episode", fake_run_episode)
+    monkeypatch.setattr(writer, "write_dataset", failing_writer)
+    n_threads = threading.active_count()
+    res = CliRunner().invoke(main, ["generate", str(task), "-n", "5", "--workers", "1", "--out", "/nonexistent"])
+    assert isinstance(res.exception, OSError), res.output
+    # episode 1 may or may not have started when the writer failed; nothing after it
+    assert started in ([0], [0, 1]) and threading.active_count() == n_threads
+
+
 def test_workers_default_leaves_cores():
     assert 1 <= WORKERS_DEFAULT <= 4
     assert WORKERS_DEFAULT == 1 or (os.cpu_count() or 1) - WORKERS_DEFAULT >= 6

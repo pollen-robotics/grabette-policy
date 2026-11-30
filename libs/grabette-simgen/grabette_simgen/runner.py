@@ -156,13 +156,21 @@ def episode_job(args) -> tuple[int, EpisodeRecord, bool, dict[str, Any]]:
     return (seed, *run_episode(spec, emb, seed, grounding=g, render=True))
 
 
+# Longest wait for the producer's running job when `_one_ahead` is closed: a generate episode
+# takes ~2-4 s (12 s for the longest seen), so this only bounds a hung job.
+JOIN_TIMEOUT_S = 60.0
+
+
 def _one_ahead(job, args: Iterator) -> Iterator:
     """job(a) for each a of `args`, in order, computed ONE job ahead in a background thread
     (Task 11c): while the consumer works on result k (generate: the dataset writer encoding
     episode k's video), the thread runs job k + 1. At most two results exist at once (the
-    consumer's and the one ahead). A job's exception is raised in the consumer; closing the
-    generator stops the thread after its current job. The jobs run in that thread (its own
-    GL contexts: an episode's renderer is created and used inside its job)."""
+    consumer's and the one ahead). A job's exception is raised in the consumer. Closing the
+    generator (or an exception thrown into it, e.g. the writer failing or Ctrl-C) stops the
+    thread: no new job starts, the running one (a job cannot be interrupted: it holds GL
+    state) is waited for at most JOIN_TIMEOUT_S, after which the daemon thread is left to
+    finish it and exit. The jobs run in that thread (its own GL contexts: an episode's
+    renderer is created and used inside its job)."""
     results: queue.Queue = queue.Queue()
     slot, stop = threading.Semaphore(1), threading.Event()
 
@@ -190,7 +198,7 @@ def _one_ahead(job, args: Iterator) -> Iterator:
     finally:
         stop.set()
         slot.release()                         # a producer waiting for a slot sees `stop`
-        t.join()
+        t.join(JOIN_TIMEOUT_S)
 
 
 def run_seeds(job, args: Iterable, workers: int = 1) -> Iterator:
