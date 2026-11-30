@@ -157,7 +157,7 @@ def test_demo_path_roundtrip():
     from a vision-localized tray."""
     from grabette_simgen.sampling import demo_path
     R = Rotation.from_euler("xyz", [10, -20, 30], degrees=True)
-    p = {"t": [0.0, 0.1], "pose": [[0.1, 0.2, 0.3, *R.as_rotvec()], [0.0, 0.0, 0.1, 0.0, 0.0, 0.0]],
+    p = {"t": [0.0, 0.1], "pose": [[0.1, 0.2, 0.3, *R.as_rotvec()], [0.0, 0.0, 0.1, *R.as_rotvec()]],
          "t_onset": 0.0, "t_pregrasp": 0.0, "t_contact": 0.1, "t_liftoff": 0.1, "t_release": 0.1}
     e = {"target_pose_L": [0.3, 0.1, 0.2], "target_pose_source": "vision"}
     D = demo_path(p, e)
@@ -166,3 +166,23 @@ def test_demo_path_roundtrip():
     assert D.tray_pose == (0.3, 0.1, 0.2) and D.index(0.1) == 1
     e["target_pose_source"] = "release_point"
     assert demo_path(p, e).tray_pose is None
+
+
+def test_demo_path_cuts_tracking_glitch():
+    """Task 14b regression: a demo path whose real recording jumps (pool episode 76: 116 deg
+    in one 15 Hz sample, in its retreat) is cut just before the jump when it comes after the
+    release onset, and dropped (None: fallback motion) when it comes earlier."""
+    from grabette_simgen.sampling import DEMO_MAX_STEP_DEG, demo_path
+    ang = [0.0, 5.0, 10.0, 15.0, 131.0, 133.0]              # deg about z; jump 15 -> 131
+    pose = [[0.01 * i, 0.0, 0.1, 0.0, 0.0, np.radians(a)] for i, a in enumerate(ang)]
+    t = [i / 15 for i in range(len(ang))]
+    e = {"target_pose_L": [0.3, 0.1, 0.2], "target_pose_source": "vision"}
+    p = {"t": t, "pose": pose, "t_onset": t[0], "t_pregrasp": t[1], "t_contact": t[1],
+         "t_liftoff": t[1], "t_release": t[2]}
+    D = demo_path(p, e)
+    assert len(D.t) == 4 and D.t[-1] == t[3]                # cut before the jump
+    step = np.degrees((Rotation.from_matrix(D.T[:-1, :3, :3]).inv()
+                       * Rotation.from_matrix(D.T[1:, :3, :3])).magnitude())
+    assert step.max() < DEMO_MAX_STEP_DEG
+    p["t_release"] = t[4]                                   # jump before the release onset
+    assert demo_path(p, e) is None

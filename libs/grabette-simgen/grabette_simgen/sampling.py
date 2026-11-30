@@ -47,6 +47,12 @@ MIN_LIFT_H = 0.02
 # metres per radian (10 deg ~ 1.7 cm).
 PAIR_K = 5
 PAIR_YAW_M = 0.1
+# Demo path glitch (Task 14b): a rotation step larger than this between consecutive
+# path samples (15 Hz) is a tracking jump of the real recording, not hand motion. Pool
+# paths: per-path max step p99 11.7 deg; the one outlier, grounding episode 76, jumps
+# 116 deg (and 71 mm) in one sample 0.4 s before its end, in the retreat. Warped as is,
+# the sim hand turned up to 58 deg per 30 fps frame there (4/500 pilot episodes).
+DEMO_MAX_STEP_DEG = 30.0
 
 
 class PlacementError(RuntimeError):
@@ -226,15 +232,26 @@ def sample_style(grounding, rng: np.random.Generator, scene: SceneSample | None 
                          dq=rng.uniform(-STYLE_JITTER_Q, STYLE_JITTER_Q, 2), path=path)
 
 
-def demo_path(p: dict, e: dict) -> DemoPath:
+def demo_path(p: dict, e: dict) -> DemoPath | None:
     """DemoPath of grounding episode e from its pool entry p (style_pool.demo_paths:
     {"t", "pose": rows (x, y, z, rotvec), "t_onset", "t_pregrasp", "t_contact",
-    "t_liftoff", "t_release"}); its tray pose only when localized in the images (vision)."""
+    "t_liftoff", "t_release"}); its tray pose only when localized in the images (vision).
+    A path with a tracking glitch (a step > DEMO_MAX_STEP_DEG) is cut just before it when
+    that is at or after the release onset (the retreat ends there); None (fallback motion)
+    when the glitch comes earlier."""
     X = np.asarray(p["pose"], dtype=float)
+    t = np.asarray(p["t"], dtype=float)
     T = np.tile(np.eye(4), (len(X), 1, 1))
     T[:, :3, 3], T[:, :3, :3] = X[:, :3], Rotation.from_rotvec(X[:, 3:]).as_matrix()
+    step = np.degrees((Rotation.from_matrix(T[:-1, :3, :3]).inv() * Rotation.from_matrix(T[1:, :3, :3])).magnitude())
+    bad = np.flatnonzero(step > DEMO_MAX_STEP_DEG)
+    if len(bad):
+        k = int(bad[0])                          # last good sample: k (the jump is k -> k + 1)
+        if t[k] < float(p["t_release"]):
+            return None
+        t, T = t[:k + 1], T[:k + 1]
     tray = tuple(e["target_pose_L"]) if e.get("target_pose_source") == "vision" else None
-    return DemoPath(t=np.asarray(p["t"], dtype=float), T=T, t_onset=float(p["t_onset"]),
+    return DemoPath(t=t, T=T, t_onset=float(p["t_onset"]),
                     t_pregrasp=float(p["t_pregrasp"]), t_contact=float(p["t_contact"]),
                     t_release=float(p["t_release"]), tray_pose=tray,
                     t_liftoff=float(p["t_liftoff"]))
