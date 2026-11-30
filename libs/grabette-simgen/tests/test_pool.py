@@ -38,6 +38,42 @@ def test_run_seeds_same_episodes_with_two_workers():
     assert os.getpid() not in pids
 
 
+def test_one_worker_runs_one_job_ahead():
+    """workers = 1 (Task 11c): the next job runs in a background thread while the consumer
+    holds the current result, never more than one ahead; same results in order; a job's
+    exception reaches the consumer; closing stops the thread."""
+    import threading
+    import time
+    started, threads = [], set()
+
+    def job(a):
+        started.append(a)
+        threads.add(threading.get_ident())
+        if a == 99:
+            raise RuntimeError("job failed")
+        return a * 10
+
+    gen = run_seeds(job, iter(range(6)), 1)
+    assert next(gen) == 0
+    time.sleep(0.2)
+    assert started == [0, 1]                      # job 1 ran ahead, job 2 did not start
+    assert list(gen) == [10, 20, 30, 40, 50]
+    assert threading.get_ident() not in threads
+    gen = run_seeds(job, iter([1, 99, 3]), 1)
+    assert next(gen) == 10
+    try:
+        next(gen)
+        raise AssertionError("no exception")
+    except RuntimeError as e:
+        assert "job failed" in str(e)
+    started.clear()
+    n_threads = threading.active_count()
+    gen = run_seeds(job, iter(range(100)), 1)
+    next(gen)
+    gen.close()
+    assert len(started) <= 2 and threading.active_count() == n_threads
+
+
 def test_workers_default_leaves_cores():
     assert 1 <= WORKERS_DEFAULT <= 4
     assert WORKERS_DEFAULT == 1 or (os.cpu_count() or 1) - WORKERS_DEFAULT >= 6

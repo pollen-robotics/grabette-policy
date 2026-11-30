@@ -2,6 +2,8 @@
 import dataclasses
 import itertools
 import json
+import queue
+import threading
 from collections import deque
 from typing import Any, Iterable, Iterator
 
@@ -154,16 +156,53 @@ def episode_job(args) -> tuple[int, EpisodeRecord, bool, dict[str, Any]]:
     return (seed, *run_episode(spec, emb, seed, grounding=g, render=True))
 
 
+def _one_ahead(job, args: Iterator) -> Iterator:
+    """job(a) for each a of `args`, in order, computed ONE job ahead in a background thread
+    (Task 11c): while the consumer works on result k (generate: the dataset writer encoding
+    episode k's video), the thread runs job k + 1. At most two results exist at once (the
+    consumer's and the one ahead). A job's exception is raised in the consumer; closing the
+    generator stops the thread after its current job. The jobs run in that thread (its own
+    GL contexts: an episode's renderer is created and used inside its job)."""
+    results: queue.Queue = queue.Queue()
+    slot, stop = threading.Semaphore(1), threading.Event()
+
+    def produce():
+        try:
+            for a in args:
+                slot.acquire()                 # the previous result was taken
+                if stop.is_set():
+                    return
+                results.put((True, job(a)))
+        except BaseException as e:             # noqa: BLE001 - handed to the consumer
+            results.put((False, e))
+            return
+        results.put(None)
+
+    t = threading.Thread(target=produce, daemon=True)
+    t.start()
+    try:
+        while (item := results.get()) is not None:
+            ok, value = item
+            if not ok:
+                raise value
+            slot.release()                     # start the next job while this one is consumed
+            yield value
+    finally:
+        stop.set()
+        slot.release()                         # a producer waiting for a slot sees `stop`
+        t.join()
+
+
 def run_seeds(job, args: Iterable, workers: int = 1) -> Iterator:
     """job(a) for each a of `args`, yielded IN ORDER. workers > 1: `job` (picklable) runs in a
     spawn pool (pool.single_thread_pool: one thread each, niced, its own EGL context), at
     most workers + 1 jobs ahead of the consumer; the results come back in order, so a
     consumer that stops after some successes sees exactly the serial sequence. Closing the
-    generator terminates the pool (the jobs still running are dropped)."""
+    generator terminates the pool (the jobs still running are dropped).
+    workers = 1: in this process, one job ahead in a background thread (`_one_ahead`)."""
     args = iter(args)
     if workers <= 1:
-        for a in args:
-            yield job(a)
+        yield from _one_ahead(job, args)
         return
     from .pool import single_thread_pool
     with single_thread_pool(workers) as pool:
