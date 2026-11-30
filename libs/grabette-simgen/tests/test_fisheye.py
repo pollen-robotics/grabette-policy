@@ -1,9 +1,11 @@
 """Full-frame fisheye: rendered points land where the KB8 model projects them."""
+import cv2
 import mujoco
 import numpy as np
 import pytest
 
-from grabette_simgen.fisheye import FullFrameFisheye, layout
+from grabette_simgen.fisheye import FACE_DENSITY, FullFrameFisheye, layout, lens_blur_sigma
+from grabette_simgen.realism import LENS_BLUR_PX
 from grabette_simgen.rig import default_rig
 
 W, H = 960, 720
@@ -64,6 +66,65 @@ def test_layout_covers_full_frame():
             assert (t.a1 - t.a0) * (t.b1 - t.b0) < 0.7 * 4
     assert (lay.map_x >= 0).all() and (lay.map_x <= lay.atlas_w - 1).all()
     assert (lay.map_y >= 0).all() and (lay.map_y <= lay.atlas_h - 1).all()
+
+
+def _detail_scene() -> tuple[mujoco.MjModel, mujoco.MjData]:
+    """Camera `cam` looking down at a 5 cm checker table with boxes / spheres, lit with a
+    shadow-casting light: edges, texture and shadows in every part of the fisheye frame."""
+    objs = "".join(
+        f'<geom type="{"box" if i % 2 else "sphere"}" size="0.03 0.02 0.04" pos="{x} {y} 0.04" '
+        f'rgba="{0.2 + 0.1 * i} {0.8 - 0.1 * i} 0.3 1"/>'
+        for i, (x, y) in enumerate([(0.1, 0.05), (-0.15, 0.1), (0.05, -0.2), (-0.1, -0.1), (0.3, 0.2), (-0.35, -0.3)]))
+    xml = f"""<mujoco><visual><quality shadowsize="4096"/></visual>
+      <asset><texture name="chk" type="2d" builtin="checker" rgb1="0.9 0.9 0.85" rgb2="0.2 0.25 0.3"
+        width="512" height="512"/><material name="chk" texture="chk" texrepeat="20 20"/></asset>
+      <worldbody><light pos="0.3 0.2 1.5" dir="-0.2 -0.1 -1" castshadow="true" diffuse="0.8 0.8 0.8"/>
+        <geom type="plane" size="1 1 0.01" material="chk"/>{objs}
+        <camera name="cam" pos="0 -0.05 0.25" xyaxes="1 0 0 0 0.9 0.44"/></worldbody></mujoco>"""
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    return model, data
+
+
+def test_gpu_post_matches_cpu_chain():
+    """The GPU remap -> blur -> gain equals cv2.remap -> cv2.GaussianBlur -> cv2.multiply (the
+    pre-11c CPU chain) on the same rendered atlas within 8-bit rounding."""
+    cam = default_rig().camera(W, H)
+    model, data = _detail_scene()
+    gain = np.dstack([np.linspace(0.6, 1.1, W, dtype=np.float32)[None].repeat(H, 0)] * 3) * [1.0, 0.97, 1.03]
+    gain = gain.astype(np.float32)
+    ff = FullFrameFisheye(model, model.camera("cam").id, mujoco.MjvOption(), cam, W, H, gain, 0.85)
+    img = ff.render(data)
+    lay = ff.lay
+    atlas = np.zeros((lay.atlas_h, lay.atlas_w, 3), np.uint8)
+    mujoco.mjr_readPixels(atlas, None, mujoco.MjrRect(0, 0, lay.atlas_w, lay.atlas_h), ff._con)
+    ff.close()
+    ref = cv2.remap(atlas, lay.map_x, lay.map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    ref = cv2.multiply(cv2.GaussianBlur(ref, (0, 0), 0.85), gain, dtype=cv2.CV_8U)
+    d = np.abs(img.astype(int) - ref)
+    assert img.std() > 20                         # a detailed image, not a blank one
+    # bilinear weights: 8-bit on the GPU vs 5-bit in cv2 -> a few 1-2 level differences at edges
+    assert d.max() <= 2 and d.mean() < 0.1 and (d > 1).mean() < 1e-3, (d.max(), d.mean(), (d > 1).mean())
+
+
+def test_cheaper_render_matches_previous():
+    """Task 11c render (faces at FACE_DENSITY 0.5, lens_blur_sigma) vs the previous settings
+    (density 1, LENS_BLUR_PX) on a fixed detailed scene, compared as the 480x360 training images
+    see them (2x INTER_AREA): mean abs diff < 1 level, Laplacian sharpness within 10 %."""
+    cam = default_rig().camera(W, H)
+    model, data = _detail_scene()
+    cid = model.camera("cam").id
+    imgs = {}
+    for name, d, s in (("new", FACE_DENSITY, lens_blur_sigma(LENS_BLUR_PX)), ("old", 1.0, LENS_BLUR_PX)):
+        ff = FullFrameFisheye(model, cid, mujoco.MjvOption(), cam, W, H, None, s, d)
+        imgs[name] = cv2.resize(ff.render(data), (W // 2, H // 2), interpolation=cv2.INTER_AREA)
+        ff.close()
+    assert FACE_DENSITY == 0.5
+    lap = {k: cv2.Laplacian(cv2.cvtColor(v, cv2.COLOR_RGB2GRAY).astype(np.float32), cv2.CV_32F).var()
+           for k, v in imgs.items()}
+    mad = np.abs(imgs["new"].astype(int) - imgs["old"]).mean()
+    assert mad < 1.0 and abs(lap["new"] / lap["old"] - 1) < 0.10, (mad, lap)
 
 
 def test_gain_applied():

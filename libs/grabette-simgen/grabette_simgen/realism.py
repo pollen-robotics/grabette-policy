@@ -66,7 +66,8 @@ VIGNETTE_FROM_DEG = 70.0       # the real vignette is applied beyond this off-ax
 # Lens / sensor softness of the wrist camera (Task 11b fix round 1): Gaussian sigma in render
 # pixels (960x720). The renders were 2.2x (green-box look) to 3.3x (library) sharper than the
 # real frames (variance of the Laplacian, 480x360 final frames, central 70 %: real 106-110,
-# pilot_v6 sim 191-347); sigma 1.1 brings the green-box look to the real level (offline sweep)
+# pilot_v6 sim 191-347); sigma 1.1 brings the green-box look to the real level (offline sweep).
+# Measured on face-density-1 renders; fisheye.lens_blur_sigma converts it for coarser faces.
 LENS_BLUR_PX = 1.1
 QUAD_LIFT = 0.0002             # textured quad above the table box top (no z-fighting)
 # mild per-episode jitter (prototype): table texture and panorama ...
