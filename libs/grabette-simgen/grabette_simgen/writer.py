@@ -13,6 +13,13 @@ from .spec import TaskSpec
 
 IMG_HEIGHT, IMG_WIDTH = 720, 960
 FPS = 30
+# Frames are streamed to the video encoder (LeRobot `streaming_encoding`) instead of the
+# default PNG round trip (each frame written as PNG, decoded back, encoded): the PNG zlib
+# cost grows with image detail and was most of the Task 11a "new look" slowdown (profile in
+# the task-11a report). The streaming encoder DROPS a frame when its queue is full for 0.1 s;
+# a whole episode is fed at once here, so the queue holds any episode (frames are copied:
+# up to ~0.6 GB per 10 s episode at 960x720).
+ENCODER_QUEUE_FRAMES = 100_000
 
 
 def clean_features(with_arm: bool) -> dict:
@@ -87,6 +94,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
                 repo_id=repo_id, fps=FPS, features=clean_features(rec.arm_q is not None),
                 root=out_dir, robot_type="grabette", use_videos=True,
                 rgb_encoder=RGBEncoderConfig(vcodec="h264"),
+                streaming_encoding=True, encoder_queue_maxsize=ENCODER_QUEUE_FRAMES,
             )
         if not rec.images:
             raise ValueError("record has no images; render the episode before writing")
