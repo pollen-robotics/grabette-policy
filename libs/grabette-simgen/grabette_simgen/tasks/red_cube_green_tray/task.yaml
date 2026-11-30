@@ -64,7 +64,10 @@ environment:
       blue_box: {weight: 0.1, sets: [s3]}
       library: {weight: 0.3, library: true}
     distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [cube, tray]}
-    camera_jitter_m: 0.01
+    # wrist-camera position noise, uniform per axis in the camera's parent body (grip_r) frame.
+    # Task 11d (user ruling 2026-11-30): 2 mm, the plausible build tolerance of the rigid mount;
+    # the former 0.01 (+-1 cm) put the camera behind / inside the housing (test_wrist_view)
+    camera_jitter_m: 0.002
     # wrist-camera mount noise (Task 10a-mount): per episode, a measured unit mount
     # (rig cam0 mounts) + uniform [-1, 1] deg per axis (optical frame)
     camera_rot_jitter_deg: 1.0
