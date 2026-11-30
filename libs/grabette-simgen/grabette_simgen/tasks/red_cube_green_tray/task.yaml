@@ -1,5 +1,7 @@
 name: red_cube_green_tray
-language: "Pick the red cube and place it in the green tray"
+# exactly the real dataset's task string (SteveNguyen/put_red_cube_green_box_merged_*,
+# meta/tasks.parquet), so sim and real episodes share one language instruction
+language: "put the red cube in the green box"
 grounding: grounding.json
 frame: level_start
 objects:

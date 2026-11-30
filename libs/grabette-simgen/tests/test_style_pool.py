@@ -41,7 +41,7 @@ def test_tampered_grounding_raises(tmp_path):
 def test_spec_change_warns(tmp_path):
     task = _copy_task(tmp_path)
     y = task / "task.yaml"
-    y.write_text(y.read_text().replace("Pick the red cube", "Pick the red block"))
+    y.write_text(y.read_text().replace("put the red cube", "put the red block"))
     with pytest.warns(UserWarning, match="spec hash"):
         load_grounding(task, load_task(task))
 

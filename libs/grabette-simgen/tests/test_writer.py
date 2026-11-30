@@ -172,6 +172,16 @@ def test_loads_with_lerobot(generated):
     assert "failures" in sim and len(sim["randomization"]) == 1
 
 
+def test_task_string_is_the_real_one(generated):
+    """Task 14b: sim episodes carry exactly the real dataset's task string
+    (SteveNguyen/put_red_cube_green_box_merged_*, meta/tasks.parquet)."""
+    import pandas as pd
+    real = "put the red cube in the green box"
+    assert _spec().language == real
+    assert pd.read_parquet(generated / "meta" / "tasks.parquet").index.tolist() == [real]
+    assert json.loads((generated / "meta" / "simgen.json").read_text())["language"] == real
+
+
 def test_grasp_projection_runs(generated, tmp_path):
     from grabette_dataset_tools.grasp_projection_convert import main as convert
     res = CliRunner().invoke(convert, ["--src_root", str(generated), "--dst_root",
