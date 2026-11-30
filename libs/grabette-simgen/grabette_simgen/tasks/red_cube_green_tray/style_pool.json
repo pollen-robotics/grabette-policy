@@ -5,7 +5,7 @@
   "criterion": "the episode's style (no jitter) succeeds on >= 5 of the grounded scenes of seeds 0-4 (floating)",
   "date": "2026-11-30",
   "grounding_sha256": "252a8068a1bebe9d5a5ef99f58a6af47dde08318d87eb8bd14c11397daf28bd4",
-  "spec_hash": "e9a0f8599ed4",
+  "spec_hash": "4794f82bdc94",
   "kept": 156,
   "total": 163,
   "kept_low_distal": 31,

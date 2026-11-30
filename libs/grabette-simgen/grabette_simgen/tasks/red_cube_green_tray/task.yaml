@@ -50,6 +50,16 @@ environment:
     # with procedural textures)
     lighting: {intensity: [0.85, 1.15], dir_jitter_deg: 15}
     textures: {table: from_demos, floor: from_demos}
+    # Task 11b look mix (controller ruling 2026-11-30, a knob for co-training sweeps): per
+    # episode a source by weight, then an asset in it. green_box: the task's two sessions
+    # (s1, s2, by real episode count); blue_box: the white-table kitchen of
+    # glannuzel/red-cube-blue-box-4 (s3: table, room, tone, cube colour; its tray colour is
+    # not used, the sim tray stays green); library: CC0 table x room (texture_library.py,
+    # `simgen library fetch`), drawn independently. Without s3: green_box 0.6 / library 0.4.
+    look_mix:
+      green_box: {weight: 0.5, sets: [s1, s2]}
+      blue_box: {weight: 0.2, sets: [s3]}
+      library: {weight: 0.3, library: true}
     distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [cube, tray]}
     camera_jitter_m: 0.01
     # wrist-camera mount noise (Task 10a-mount): per episode, a measured unit mount
