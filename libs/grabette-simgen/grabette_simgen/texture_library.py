@@ -10,14 +10,14 @@ hash-checked). Downloads are untrusted data: only image files are written (an am
 is read in memory, its one colour image extracted), each decoded once by OpenCV to check it
 is an image; nothing from them is ever executed.
 
-Runtime (realism.py, cached per process):
-* table: the colour image as a square TILE_PX tile, scaled to a target mean grey and its
-  contrast capped (`table_tile`); the look repeats it every `size_m` metres;
-* room: the equirect HDR (2k, Radiance .hdr) tone-mapped to an LDR equirect (`room_ldr`:
+Runtime (realism.py, cached per process; `load_library` refuses a partial / altered library):
+* table: the colour image as a square TILE_PX tile at an exposure drawn per episode (its own
+  brightness kept: `table_level`, highlights rolled off, contrast capped, softened;
+  `table_tile`); the look repeats it every `size_m` metres;
+* room: the equirect HDR (Radiance .hdr) tone-mapped to an LDR equirect (`room_ldr`:
   Reinhard x exposure, sRGB-like gamma) with the exposure solved so its mean grey over the
-  band the wrist camera sees (SKY_BAND_DEG, cos-weighted) is a target level.
-The targets are drawn per episode within the range of the real asset sets (realism.py), so
-the library looks keep the real wrist images' brightness.
+  band the wrist camera sees (SKY_BAND_DEG, cos-weighted) is a level drawn within the real
+  panoramas' range (realism.real_ranges), softened.
 """
 import functools
 import hashlib
@@ -25,6 +25,7 @@ import io
 import json
 import math
 import os
+import re
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -37,9 +38,18 @@ ENV = "SIMGEN_TEXTURE_LIBRARY"
 DEFAULT_DIR = "~/grabette-work/simgen_texture_library"
 USER_AGENT = "simgen-texture-library/0.1"
 TILE_PX = 1024                   # table tiles: square, this many pixels
-PANO_W, PANO_H = 2048, 1024      # room LDR equirect size (= the 2k downloads)
+PANO_W, PANO_H = 1536, 768       # room LDR equirect size (= the real panoramas', realism_build)
 SKY_BAND_DEG = (-60.0, 30.0)     # elevations the wrist camera sees most (exposure statistic)
 GAMMA = 2.2
+# Table brightness (Task 11b fix round 1): per episode an exposure in TABLE_EXPOSURE scales the
+# asset's own mean grey, kept in TABLE_LEVEL, so a dark wood stays darker than a white cloth.
+# The real tables (s1-s3 table.png) are 179-204; the range reaches down for dark tables and
+# was set so that the rendered wrist frames span the real ones' range widened downwards (report)
+TABLE_EXPOSURE = (1.3, 2.4)
+TABLE_LEVEL = (100.0, 210.0)
+KNEE = 200.0                     # `shoulder`: highlights above this roll off instead of clipping
+TILE_BLUR_M = 0.001              # table texture blur (m, physical) and room blur (deg): library
+SKY_BLUR_DEG = 0.25              # assets are much sharper than the real wrist images (report)
 
 
 def library_dir() -> Path:
@@ -51,7 +61,11 @@ def load_manifest(path: Path | None = None) -> dict:
 
 
 def item_file(root: Path, item: dict) -> Path:
-    """Where an item's image lives in the library: <kind>/<id>.<jpg | hdr>."""
+    """Where an item's image lives in the library: <kind>/<id>.<jpg | hdr> (kind and id
+    validated: they make a path)."""
+    if item["kind"] not in ("table", "room") or not re.fullmatch(r"[A-Za-z0-9_.-]+", item["id"]) \
+            or item["id"].startswith("."):
+        raise ValueError(f"manifest item {item.get('kind')!r} / {item.get('id')!r}: bad kind or id")
     ext = ".hdr" if item["kind"] == "room" else ".jpg"
     return Path(root) / item["kind"] / f"{item['id']}{ext}"
 
@@ -112,19 +126,31 @@ def fetch(root: Path, manifest: dict, download=_download, log=print) -> dict:
     return n
 
 
-@functools.lru_cache(maxsize=2)
+@functools.lru_cache(maxsize=128)
+def _file_ok(path: str, size: int, mtime_ns: int, sha256: str) -> bool:
+    """sha256 check of a library file, cached per (size, mtime): hashed once per process."""
+    return _sha256(Path(path).read_bytes()) == sha256
+
+
 def load_library(root: str) -> dict:
-    """{"dir", "tables": [{id, size_m}], "rooms": [{id}]}: the manifest items present in
-    `root` (sorted by id; ValueError if a kind has none)."""
+    """{"dir", "tables": [{id, size_m}], "rooms": [{id}]} of the library in `root`, sorted by
+    id. EVERY manifest item must be present with its sha256 (checked once per process and file
+    version), else ValueError naming `simgen library fetch`: a partial or altered library would
+    silently change which table / room a seed draws."""
     r = Path(root)
-    items = load_manifest()["items"]
     out = {"dir": str(r), "tables": [], "rooms": []}
-    for it in sorted(items, key=lambda i: (i["kind"], i["id"])):
-        if item_file(r, it).exists():
-            key = "tables" if it["kind"] == "table" else "rooms"
-            out[key].append({"id": it["id"], **({"size_m": it["size_m"]} if it["kind"] == "table" else {})})
-    if not out["tables"] or not out["rooms"]:
-        raise ValueError(f"texture library {r}: no tables or no rooms; run `simgen library fetch`")
+    bad = []
+    for it in sorted(load_manifest()["items"], key=lambda i: (i["kind"], i["id"])):
+        f = item_file(r, it)
+        st = f.stat() if f.exists() else None
+        if st is None or not _file_ok(str(f), st.st_size, st.st_mtime_ns, it.get("member_sha256", it["sha256"])):
+            bad.append(f"{it['kind']}/{it['id']}: {'missing' if st is None else 'sha256 mismatch'}")
+            continue
+        key = "tables" if it["kind"] == "table" else "rooms"
+        out[key].append({"id": it["id"], **({"size_m": it["size_m"]} if it["kind"] == "table" else {})})
+    if bad:
+        raise ValueError(f"texture library {r} is incomplete or altered ({len(bad)} items: {', '.join(bad[:5])}"
+                         f"{' ...' if len(bad) > 5 else ''}); run `simgen library fetch` (or set ${ENV})")
     return out
 
 
@@ -142,22 +168,41 @@ def _tile_raw(root: str, tid: str) -> np.ndarray:
     return cv2.cvtColor(cv2.resize(img, (TILE_PX, TILE_PX), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
 
 
-def table_tile(root: str, tid: str, level: float, std_max: float) -> np.ndarray:
-    """(TILE_PX, TILE_PX, 3) uint8 tile with mean grey `level` (a gain: keeps the colour's
-    channel ratios, an offset would wash a dark wood out to pink) and grey std at most
-    `std_max` (contrast reduced about the mean if above)."""
-    g = grey(_tile_raw(root, tid))
+def table_level(native: float, exposure: float) -> float:
+    """Mean grey of a table tile of native mean grey `native` at `exposure`: the asset's own
+    brightness scaled, kept in TABLE_LEVEL (dark tables stay dark, light ones light)."""
+    return float(np.clip(native * exposure, *TABLE_LEVEL))
+
+
+def shoulder(x: np.ndarray) -> np.ndarray:
+    """Per-pixel gain that rolls the brightest channel off above KNEE towards 255 (no channel
+    clips, so the hue is kept): x (..., 3) float >= 0 -> x scaled, max channel < 255."""
+    v = np.maximum(x.max(axis=-1, keepdims=True), 1e-6)
+    over = np.maximum(v - KNEE, 0.0)
+    v2 = np.where(v > KNEE, KNEE + (255.0 - KNEE) * (1.0 - np.exp(-over / (255.0 - KNEE))), v)
+    return x * (v2 / v)
+
+
+def table_tile(root: str, tid: str, exposure: float, std_max: float, size_m: float) -> np.ndarray:
+    """(TILE_PX, TILE_PX, 3) uint8 tile at `exposure` (Task 11b fix round 1): a gain to the
+    mean grey `table_level` (channel ratios kept; highlights rolled off by `shoulder`, not
+    clipped), grey std at most `std_max` (contrast reduced about the mean if above), then a
+    TILE_BLUR_M blur (the physical tile is `size_m` wide: the real wrist images are soft)."""
+    raw = _tile_raw(root, tid)
+    g = grey(raw)
     m, s = float(g.mean()), float(g.std())
+    level = table_level(m, exposure)
     k = level / max(m, 1e-6)
-    t = _tile_raw(root, tid).astype(np.float32) * k
     c = min(1.0, std_max / max(s * k, 1e-6))
-    return np.clip((t - level) * c + level, 0, 255).astype(np.uint8)
+    t = shoulder(np.maximum((raw.astype(np.float32) * k - level) * c + level, 0.0))
+    t = cv2.GaussianBlur(t, (0, 0), TILE_BLUR_M / size_m * TILE_PX)
+    return np.clip(t, 0, 255).astype(np.uint8)
 
 
-@functools.lru_cache(maxsize=24)
+@functools.lru_cache(maxsize=8)
 def _hdr(root: str, rid: str) -> np.ndarray:
     """(PANO_H, PANO_W, 3) float32 linear RGB equirect (azimuth 0 at the image centre,
-    top row = up, as Poly Haven's)."""
+    top row = up, as Poly Haven's), downsampled to the real panoramas' resolution."""
     img = cv2.imread(str(Path(root) / "room" / f"{rid}.hdr"), cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR)
     if img is None:
         raise FileNotFoundError(f"{root}/room/{rid}.hdr")
@@ -200,5 +245,9 @@ def room_ldr(root: str, rid: str, level: float, yaw_deg: float) -> np.ndarray:
     column 0 + half a turn, i.e. the image centre is azimuth 0 as in Poly Haven) rotated by
     `yaw_deg` about the vertical, its band mean grey = `level`."""
     ldr = tonemap(_hdr(root, rid), _exposure(root, rid, round(float(level), 2)))
+    # soft like the real wrist images (SKY_BLUR_DEG); wraps in azimuth
+    s = SKY_BLUR_DEG / 360.0 * PANO_W
+    pad = int(4 * s) + 1
+    ldr = cv2.GaussianBlur(np.concatenate([ldr[:, -pad:], ldr, ldr[:, :pad]], 1), (0, 0), s)[:, pad:-pad]
     shift = int(round(yaw_deg / 360.0 * PANO_W))
     return np.roll(np.clip(ldr, 0, 255).astype(np.uint8), shift, axis=1)

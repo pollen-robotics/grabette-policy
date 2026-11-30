@@ -63,6 +63,11 @@ SKY_M = np.array([
 # directional key light, no specular sheen (prototype values), x the episode's intensity draw
 LOOK_LIGHT = {"head_diffuse": 0.25, "head_ambient": 0.30, "key_diffuse": 0.55, "key_specular": 0.1}
 VIGNETTE_FROM_DEG = 70.0       # the real vignette is applied beyond this off-axis angle only
+# Lens / sensor softness of the wrist camera (Task 11b fix round 1): Gaussian sigma in render
+# pixels (960x720). The renders were 2.2x (green-box look) to 3.3x (library) sharper than the
+# real frames (variance of the Laplacian, 480x360 final frames, central 70 %: real 106-110,
+# pilot_v6 sim 191-347); sigma 1.1 brings the green-box look to the real level (offline sweep)
+LENS_BLUR_PX = 1.1
 QUAD_LIFT = 0.0002             # textured quad above the table box top (no z-fighting)
 # mild per-episode jitter (prototype): table texture and panorama ...
 JITTER = {"bright": 0.10, "contrast": 0.10, "hue_deg": 6.0, "sat": 0.12}
@@ -138,8 +143,9 @@ def sample_look(catalog: dict, rng: np.random.Generator, hide_floor: bool, mix: 
     * real sets (`sets`): one drawn by its real episodes (`_by_real_episodes`); its table
       texture + extent, panorama, tone, object colours;
     * the CC0 library (`library: true`, texture_library.py): a table surface and a room drawn
-      independently (uniform), each at a brightness drawn uniformly within the real sets'
-      range (`real_ranges`), the room turned by a random azimuth; table extent = task.yaml's
+      independently (uniform); the table at an exposure drawn in TABLE_EXPOSURE (its own
+      brightness kept), the room at a brightness drawn within the real panoramas' range
+      (`real_ranges`), turned by a random azimuth; table extent = task.yaml's
       `fallback_rect`, the lens vignette of the task's own set (the first), tone 1.
     None = one source holding every set (the Task 11a draw, same rng use). Then mild jitter of
     the table texture and the panorama, and the objects' colours jittered: an object the
@@ -165,14 +171,14 @@ def sample_look(catalog: dict, rng: np.random.Generator, hide_floor: bool, mix: 
                 "vignette_set": s["name"], "tone": [float(v) for v in s["tone"]]}
         own = s["object_rgba"]
     else:
-        from .texture_library import library_dir, load_library
+        from .texture_library import TABLE_EXPOSURE, library_dir, load_library
         lib = load_library(str(library_dir()))
         rr = real_ranges(catalog["root"])
         t = lib["tables"][int(rng.integers(len(lib["tables"])))]
         r = lib["rooms"][int(rng.integers(len(lib["rooms"])))]
         look = {"set": None, "library": {
                     "dir": lib["dir"], "table": t["id"], "table_size_m": list(t["size_m"]),
-                    "table_level": round(float(rng.uniform(*rr["table_level"])), 2),
+                    "table_exposure": round(float(rng.uniform(*TABLE_EXPOSURE)), 3),
                     "table_std_max": round(rr["table_std_max"], 2), "room": r["id"],
                     "sky_level": round(float(rng.uniform(*rr["sky_level"])), 2),
                     "sky_yaw_deg": round(float(rng.uniform(-180.0, 180.0)), 2)},
@@ -244,10 +250,11 @@ def set_images(root: str, name: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 @functools.lru_cache(maxsize=4)
-def _library_images(lib_dir: str, table: str, level: float, std_max: float, room: str, sky_level: float,
-                    yaw_deg: float) -> tuple[np.ndarray, np.ndarray]:
+def _library_images(lib_dir: str, table: str, exposure: float, std_max: float, size_m: float, room: str,
+                    sky_level: float, yaw_deg: float) -> tuple[np.ndarray, np.ndarray]:
     from .texture_library import room_ldr, table_tile
-    return table_tile(lib_dir, table, level, std_max), sky_faces(room_ldr(lib_dir, room, sky_level, yaw_deg))
+    return (table_tile(lib_dir, table, exposure, std_max, size_m),
+            sky_faces(room_ldr(lib_dir, room, sky_level, yaw_deg)))
 
 
 def look_images(look: dict) -> tuple[np.ndarray, np.ndarray, tuple[float, float]]:
@@ -258,8 +265,8 @@ def look_images(look: dict) -> tuple[np.ndarray, np.ndarray, tuple[float, float]
     if L is None:
         tab, sky = set_images(look["root"], look["set"])
         return tab, sky, (1.0, 1.0)
-    tab, sky = _library_images(L["dir"], L["table"], L["table_level"], L["table_std_max"], L["room"],
-                               L["sky_level"], L["sky_yaw_deg"])
+    tab, sky = _library_images(L["dir"], L["table"], L["table_exposure"], L["table_std_max"],
+                               float(L["table_size_m"][0]), L["room"], L["sky_level"], L["sky_yaw_deg"])
     x0, x1, y0, y1 = look["table_rect"]
     return tab, sky, ((x1 - x0) / L["table_size_m"][0], (y1 - y0) / L["table_size_m"][1])
 

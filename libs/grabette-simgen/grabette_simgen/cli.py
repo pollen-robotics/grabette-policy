@@ -188,8 +188,11 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
               help="Task (dir or task.yaml): its grounded object gets grasp_T_obj, and its "
                    "pose is localized in the wrist images if the object has a `detect:` block.")
 @click.option("--workers", default=WORKERS_DEFAULT, show_default=True, help="Processes for the image localization.")
+@click.option("--fps", type=float, default=None,
+              help="True frame rate when the dataset's label is wrong (e.g. 28 for a pre-fix SLAM export "
+                   "labelled 50): every seconds <-> frames conversion; video seeking keeps the label.")
 def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_dir: Path | None,
-           task: Path | None, workers: int):
+           task: Path | None, workers: int, fps: float | None):
     """Extract grounding.json from a clean-stage dataset; print a summary.
 
     Exits 1 if fewer than 80% of the episodes are kept.
@@ -199,7 +202,7 @@ def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_di
 
     gr = extract_grounding(clean_root, raw_repo, cache_dir or clean_root.parent,
                            orig_root=orig_root, spec=None if task is None else load_task(task),
-                           workers=workers)
+                           workers=workers, fps=fps)
     gr.to_json(out)
     click.echo(gr.summary())
     click.echo(f"-> {out}")

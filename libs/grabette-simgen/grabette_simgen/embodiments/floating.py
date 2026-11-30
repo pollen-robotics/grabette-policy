@@ -129,10 +129,11 @@ class FloatingGripette:
         sim._fisheye = fish
         if look is not None:
             from ..fisheye import install
-            from ..realism import camera_gain
+            from ..realism import LENS_BLUR_PX, camera_gain
             cam = self.rig.camera(*IMG_SIZE)
             install(sim, cam, *IMG_SIZE, gain=lambda: camera_gain(look["root"], look["vignette_set"],
-                                                                  tuple(look["tone"]), cam, *IMG_SIZE))
+                                                                  tuple(look["tone"]), cam, *IMG_SIZE),
+                    blur_px=LENS_BLUR_PX)
         return sim
 
     # --- run --------------------------------------------------------------

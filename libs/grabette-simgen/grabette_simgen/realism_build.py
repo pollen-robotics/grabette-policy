@@ -75,6 +75,7 @@ EDGE_BEYOND = 0.7            # ... seen and not cloth for this fraction: an edge
 EDGE_MIN_FRAC = 0.4          # sides with edge evidence on this fraction of their lines
 POSE_MARGIN = 0.02           # the table extent keeps every object footprint + this
 CALIB_EPISODES = 10
+CALIB_STEP = 15              # calibration frames: also every this many frames of each episode
 VIGNETTE_EPISODES, VIGNETTE_FRAMES = 30, 6
 MASK_EPISODES, MASK_FRAMES = 40, 6
 SEED = 0
@@ -82,6 +83,12 @@ SEED = 0
 COLLECT_PARAMS = {"v": 1, "grid": [GX0, GX1, GY0, GY1, RES], "theta_max": THETA_MAX, "d_max": D_MAX,
                   "inc_max": INC_MAX, "steps": [TABLE_STEP, PANO_STEP], "pano": [PW, PH, PANO_THETA_MAX],
                   "gripper": [GRIPPER_BAND, STATIC_STD, MASK_EPISODES, MASK_FRAMES, SEED]}
+
+
+def _finite_or_none(x) -> float | None:
+    """JSON-safe: NaN / inf -> None (null)."""
+    x = float(x)
+    return x if math.isfinite(x) else None
 
 
 def file_sha256(path: Path) -> str:
@@ -339,7 +346,10 @@ def lattice(img: np.ndarray, mask: np.ndarray):
     peaks = [(ys[i] - MH, xs[i] - MW) for i in order]
     peaks = [p for p in peaks if p[0] > 0 or (p[0] == 0 and p[1] > 0)]     # one of each +- pair
     a = peaks[0]
-    b = next(p for p in peaks[1:] if abs(a[0] * p[1] - a[1] * p[0]) > 0.3 * math.hypot(*a) * math.hypot(*p))
+    b = next((p for p in peaks[1:] if abs(a[0] * p[1] - a[1] * p[0]) > 0.3 * math.hypot(*a) * math.hypot(*p)),
+             None)
+    if b is None:                       # no second, independent period: not a repeating cloth
+        return None
     return np.array(a, float), np.array(b, float)
 
 
@@ -493,11 +503,17 @@ def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
     rect, rect_src = estimate_table_rect(cloth, seen, fallback_rect, footprints, vv, v_seed_p10 - EDGE_DARKER)
     known = cv2.erode(cloth.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0   # drop the blurred rim
     fused = np.where(known[..., None], fused, 0).astype(np.uint8)
-    a, b = lattice(fused, known)
-    filled, kn2 = lattice_fill(fused, known, a, b)
-    rest = ~kn2
-    if rest.any():
-        filled = cv2.inpaint(filled, rest.astype(np.uint8), 5, cv2.INPAINT_TELEA)
+    lat = lattice(fused, known)
+    if lat is not None:
+        a, b = lat
+        filled, kn2 = lattice_fill(fused, known, a, b)
+        rest = ~kn2
+        if rest.any():
+            filled = cv2.inpaint(filled, rest.astype(np.uint8), 5, cv2.INPAINT_TELEA)
+    else:
+        # a surface without a repeat (Task 11b fix round 1: s3's marble): copying "periods"
+        # would make visible bands, so holes take a smooth extension of the observed surface
+        filled, kn2, rest = push_pull(fused, known), known, ~known
     win = rect_window(rect)
     # panorama: episode panoramas rotated by the registration yaw (az_ref = az_e + yaw)
     P, Pm = [], []
@@ -511,11 +527,12 @@ def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
     wgt = np.repeat(np.cos(el)[:, None], PW, 1)
     stats = {"episodes_collected": len(eps), "episodes_registered": len(reg), "registered_sift": n_sift,
              "registered_ecc": len(reg) - n_sift, "reference_episode": int(ref),
-             "reg_err_mm_p50": float(np.nanmedian([1e3 * r[3] for k, r in reg.items() if k != ref] or [0.0])),
+             "reg_err_mm_p50": _finite_or_none(np.nanmedian([1e3 * r[3] for k, r in reg.items() if k != ref]
+                                                            or [0.0])),
              "table_cloth_observed_frac": float(known[win].mean()),
              "table_lattice_fill_frac": float((kn2 & ~known)[win].mean()),
              "table_inpaint_frac": float(rest[win].mean()),
-             "lattice_px": [a.tolist(), b.tolist()],
+             "lattice_px": None if lat is None else [lat[0].tolist(), lat[1].tolist()],
              "v_cloth_threshold": round(v_cloth, 1), "v_edge_beyond_max": round(v_seed_p10 - EDGE_DARKER, 1),
              "v_cloth_seed_p10_50_90": np.percentile(vv[seed], [10, 50, 90]).round(1).tolist(),
              "v_seen_not_cloth_p10_50_90": (np.percentile(vv[seen & ~cloth], [10, 50, 90]).round(1).tolist()
@@ -541,7 +558,10 @@ class Session:
         self.g = Grounding.from_json(self.path)
         self.rig = self.g.rig
         self.clean = Path(self.g.meta["clean_root"])
-        self.actions, self.fps = _clean(self.clean)
+        self.actions, fps = _clean(self.clean)
+        # the grounding's time base (`simgen ground --fps`, Task 11b) for the cam0 pairing;
+        # frames are decoded with the labelled rate (localize.decode_frames)
+        self.fps = self.g.meta.get("fps", fps)
         self.cam = self.rig.camera(IMG_W, IMG_H)
         self.by_id = {e["episode"]: e for e in self.g.episodes}
         # the objects the session was grounded with (grounding meta "task_objects", Task 11b:
@@ -739,7 +759,11 @@ def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict,
             sim_ = emb.make_sim(model, look=look)
             n = len(s.actions[ep])
             g = int(e["grasp_frame"])
-            ks = sorted({2, max(0, g // 2), max(0, g - 20), min(n - 1, int(e["release_frame"]) + 10)})
+            # demo moments + every CALIB_STEP-th frame: the tone sees the whole episode's views
+            # (Task 11b fix round 1: with the 4 moments only, s3 renders came out darker than the
+            # real frames over whole episodes)
+            moments = {2, max(0, g // 2), max(0, g - 20), min(n - 1, int(e["release_frame"]) + 10)}
+            ks = sorted(moments | set(range(0, n, CALIB_STEP)))
             F = {k: s.frames(ep, k, k).get(k) for k in ks}
             roots = s.root_at(ep, ks)
             T_rc = s.camera_in_root(ep)
@@ -766,7 +790,7 @@ def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict,
                         keep &= ~(cv2.dilate(sil.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)
                 real.append(F[k][keep].mean(0))
                 sim.append(img[keep].mean(0))
-                if k > g - 1:                                   # objects: before the grasp only
+                if k > g - 1 or k not in moments:              # objects: the demo moments before the grasp
                     continue
                 hsv = cv2.cvtColor(F[k], cv2.COLOR_RGB2HSV)
                 for oname, ospec in objects.items():

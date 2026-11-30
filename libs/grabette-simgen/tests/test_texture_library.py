@@ -37,10 +37,19 @@ def _hdr(rgb: np.ndarray) -> bytes:
     return cv2.imencode(".hdr", cv2.cvtColor(rgb.astype(np.float32), cv2.COLOR_RGB2BGR))[1].tobytes()
 
 
+# coded tile values CODE0 + u * CODE: mean grey inside texture_library.TABLE_LEVEL (exposure 1
+# keeps them) and below KNEE (no roll-off)
+CODE0, CODE = 40, 150
+
+
 def _coded_tile(n=tl.TILE_PX) -> np.ndarray:
-    """R = column, G = row, B = 128."""
+    """R = column, G = row (CODE0..CODE0 + CODE), B = 120."""
     u, v = np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(n) + 0.5) / n)
-    return np.stack([u * 255, v * 255, np.full_like(u, 128)], -1).round().astype(np.uint8)
+    return np.stack([CODE0 + u * CODE, CODE0 + v * CODE, np.full_like(u, 120)], -1).round().astype(np.uint8)
+
+
+def _png(rgb: np.ndarray) -> bytes:
+    return cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))[1].tobytes()
 
 
 def _sources():
@@ -131,24 +140,27 @@ def mixed(tmp_path, monkeypatch):
     _write_set(root, "s3", 80, {"cube": [0.8, 0.2, 0.2, 1.0]}, 170, 120)
     (root / realism.INDEX).write_text(json.dumps({"version": realism.VERSION, "sets": ["s1", "s2", "s3"]}))
     lib = tmp_path / "lib"
-    man = {"version": 1, "items": [
-        {"kind": "table", "id": "ta", "size_m": [0.25, 0.25]}, {"kind": "table", "id": "tb", "size_m": [0.5, 0.5]},
-        {"kind": "room", "id": "ra"}, {"kind": "room", "id": "rb"}]}
     (lib / "table").mkdir(parents=True)
     (lib / "room").mkdir()
-    for t in ("ta", "tb"):
-        (lib / "table" / f"{t}.jpg").write_bytes(_jpg(_coded_tile(256)))
-    for r, v in (("ra", 0.3), ("rb", 2.0)):
-        (lib / "room" / f"{r}.hdr").write_bytes(_hdr(np.full((64, 128, 3), v)))
+    files = {"table/ta.jpg": _png(_coded_tile()),                     # light, coded (lossless)
+             "table/tb.jpg": _jpg(np.full((256, 256, 3), (45, 28, 18), np.uint8)),   # dark wood
+             "room/ra.hdr": _hdr(np.full((64, 128, 3), 0.3)), "room/rb.hdr": _hdr(np.full((64, 128, 3), 2.0))}
+    for f, b in files.items():
+        (lib / f).write_bytes(b)
+    man = {"version": 1, "items": [
+        {"kind": "table", "id": "ta", "size_m": [0.25, 0.25], "sha256": _sha(files["table/ta.jpg"])},
+        {"kind": "table", "id": "tb", "size_m": [0.5, 0.5], "sha256": _sha(files["table/tb.jpg"])},
+        {"kind": "room", "id": "ra", "sha256": _sha(files["room/ra.hdr"])},
+        {"kind": "room", "id": "rb", "sha256": _sha(files["room/rb.hdr"])}]}
     mpath = tmp_path / "manifest.json"
     mpath.write_text(json.dumps(man))
     monkeypatch.setattr(tl, "MANIFEST", mpath)
     monkeypatch.setenv(tl.ENV, str(lib))
     for f in (realism.load_catalog, realism.set_images, realism.camera_gain, realism.real_ranges,
-              realism._library_images, tl.load_library, tl._tile_raw, tl._hdr, tl._exposure):
+              realism._library_images, tl._tile_raw, tl._hdr, tl._exposure):
         f.cache_clear()
     yield realism.load_catalog(str(root))
-    for f in (tl.load_library, tl._tile_raw, tl._hdr, tl._exposure, realism._library_images, realism.real_ranges):
+    for f in (tl._tile_raw, tl._hdr, tl._exposure, realism._library_images, realism.real_ranges):
         f.cache_clear()
 
 
@@ -175,7 +187,7 @@ def test_look_mix_proportions_and_determinism(mixed):
             L = lk["library"]
             assert lk["set"] is None and lk["table_rect"] == FALLBACK and lk["tone"] == [1.0, 1.0, 1.0]
             assert lk["vignette_set"] == "s1"
-            assert rr["table_level"][0] <= L["table_level"] <= rr["table_level"][1]
+            assert tl.TABLE_EXPOSURE[0] <= L["table_exposure"] <= tl.TABLE_EXPOSURE[1]
             assert rr["sky_level"][0] <= L["sky_level"] <= rr["sky_level"][1]
     lib = [lk["library"] for lk in looks if lk["source"] == "library"]
     pairs = {(L["table"], L["room"]) for L in lib}
@@ -217,16 +229,13 @@ def test_library_look_on_table_and_sky(mixed):
     spec = load_task(RED_CUBE)
     emb = get_embodiment("floating")
     zero = dict.fromkeys(realism.JITTER, 0.0)
-    tile = _coded_tile()
-    m = float(tl.grey(tile).mean())
     lib = str(tl.library_dir())
+    # exposure 1: the coded tile (mean grey ~116, inside TABLE_LEVEL) keeps its values
     look = {"root": mixed["root"], "source": "library", "set": None, "table_rect": FALLBACK,
-            "library": {"dir": lib, "table": "ta", "table_size_m": [0.25, 0.25], "table_level": m,
+            "library": {"dir": lib, "table": "ta", "table_size_m": [0.25, 0.25], "table_exposure": 1.0,
                         "table_std_max": 1000.0, "room": "rb", "sky_level": 100.0, "sky_yaw_deg": 0.0},
             "vignette_set": "s1", "tone": [1.0, 1.0, 1.0], "hide_floor": True,
             "object_rgba": {}, "table_jitter": zero, "sky_jitter": zero}
-    (Path(lib) / "table" / "ta.jpg").write_bytes(cv2.imencode(".png", cv2.cvtColor(tile, cv2.COLOR_RGB2BGR))[1].tobytes())
-    tl._tile_raw.cache_clear()
     scene = SceneSample(poses={"cube": (0.6, 0.55, 0.0), "tray": (0.55, -0.45, 0.0)},
                         start_T_L=default_start_T_L(), table_h0=0.2)
     rand = RandomizationSample(light_intensity=1.0, light_dir=np.array([0.0, 0.0, -1.0]),
@@ -249,15 +258,47 @@ def test_library_look_on_table_and_sky(mixed):
     v, u = np.mgrid[0:IMG_SIZE[1]:4, 0:IMG_SIZE[0]:4]
     rays = emb.rig.camera(*IMG_SIZE).rays(np.c_[u.ravel(), v.ravel()]) @ R.T
     px = img[v.ravel(), u.ravel()]
-    on = (np.abs(px[:, 2] - 128) < 6) & (rays[:, 2] < -0.2)
+    on = (np.abs(px[:, 2] - 120) < 6) & (rays[:, 2] < -0.2)
     assert on.sum() > 2000
     t = (float(emb.T_world_L(scene)[2, 3]) - o[2]) / rays[on, 2]
     hit = o[:2] + t[:, None] * rays[on, :2]
     eu = ((hit[:, 0] - FALLBACK[0]) / 0.25) % 1.0
     ev = ((FALLBACK[3] - hit[:, 1]) / 0.25) % 1.0
-    du = np.abs((px[on, 0] / 255 - eu + 0.5) % 1.0 - 0.5)                # wrapped coordinates
-    dv = np.abs((px[on, 1] / 255 - ev + 0.5) % 1.0 - 0.5)
+    du = np.abs(((px[on, 0] - CODE0) / CODE - eu + 0.5) % 1.0 - 0.5)     # wrapped coordinates
+    dv = np.abs(((px[on, 1] - CODE0) / CODE - ev + 0.5) % 1.0 - 0.5)
     assert np.median(du) < 0.01 and np.median(dv) < 0.01, (np.median(du), np.median(dv))
+
+
+def test_library_refuses_partial_or_altered(mixed):
+    """A missing or replaced library file stops before any draw, naming the fetch command."""
+    lib = Path(tl.library_dir())
+    assert len(tl.load_library(str(lib))["tables"]) == 2
+    (lib / "room" / "ra.hdr").rename(lib / "room" / "ra.bak")
+    with pytest.raises(ValueError, match="simgen library fetch"):
+        tl.load_library(str(lib))
+    (lib / "room" / "ra.bak").rename(lib / "room" / "ra.hdr")
+    (lib / "table" / "tb.jpg").write_bytes(_jpg(np.full((256, 256, 3), 200, np.uint8)))
+    with pytest.raises(ValueError, match="sha256 mismatch"):
+        realism.sample_look(mixed, np.random.default_rng(0), True,
+                            {"l": LookSourceSpec(weight=1, library=True)}, FALLBACK)
+
+
+def test_dark_tables_stay_dark_without_clipping(mixed):
+    """Table brightness (fix round 1): a dark wood stays darker than a light tile at the same
+    exposure, its level is native x exposure inside TABLE_LEVEL, no channel clips, hue kept;
+    a bright tile is rolled off below 255."""
+    lib = str(tl.library_dir())
+    for e in tl.TABLE_EXPOSURE:
+        dark = tl.table_tile(lib, "tb", e, 1000.0, 0.5).astype(float)
+        light = tl.table_tile(lib, "ta", e, 1000.0, 0.25).astype(float)
+        native = float(tl.grey(tl._tile_raw(lib, "tb")).mean())
+        assert tl.grey(dark.astype(np.uint8)).mean() == pytest.approx(tl.table_level(native, e), abs=1.5)
+        assert tl.grey(dark.astype(np.uint8)).mean() < tl.grey(light.astype(np.uint8)).mean()
+        assert dark.max() < 255 and light.max() < 255
+        r = dark.reshape(-1, 3).mean(0)
+        assert r[0] / r[1] == pytest.approx(45 / 28, rel=0.05)         # hue (channel ratio) kept
+    bright = tl.shoulder(np.array([[[300.0, 150.0, 75.0]]]))
+    assert bright.max() < 255 and bright[0, 0, 0] / bright[0, 0, 1] == pytest.approx(2.0)
 
 
 def test_task_asset_sets_load():

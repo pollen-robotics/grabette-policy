@@ -620,8 +620,15 @@ class Grounding:
 def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
                       planes: dict | None = None, orig_root: Path | None = None,
                       thr_frac: float = THR_FRAC, debounce_s: float = DEBOUNCE_S,
-                      spec=None, workers: int = 1, rig: Rig | None = None) -> Grounding:
+                      spec=None, workers: int = 1, rig: Rig | None = None,
+                      fps: float | None = None) -> Grounding:
     """Grounding of a clean-stage dataset.
+
+    fps: the dataset's true frame rate, overriding its labelled one (meta/info.json) for every
+        seconds <-> frames conversion (events, windows, times, cam0 pairing); recorded as meta
+        "fps" (the labelled one as "fps_labelled"). Video seeking keeps the labelled rate
+        (localize.decode_frames: frame index = pts x labelled fps). Task 11b: the blue-box
+        export is labelled 50 fps, its frames come at ~28 fps (one per depth frame).
 
     rig: the recording rig (pose frame, intrinsics); None = resolved from `raw_repo`
         (`rig.rig_for_dataset`), else `rig.default_rig()`. Stored in meta["rig"].
@@ -640,7 +647,8 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
     if rig is None:
         rig = default_rig() if raw_repo is None else rig_for_dataset(raw_repo)
     scene_xml = rig.scene_xml
-    actions, lost, fps = _read_clean(clean_root)
+    actions, lost, fps_labelled = _read_clean(clean_root)
+    fps = fps_labelled if fps is None else fps
     orig_map = None
     if planes is None:
         orig_map = _cvt().match_episodes(actions, _cvt().read_episodes(orig_root, "action"))
@@ -707,6 +715,7 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
     meta = _jsonable({
         "clean_root": str(clean_root), "raw_repo": raw_repo,
         "orig_root": None if orig_root is None else str(orig_root), "fps": fps,
+        **({} if fps == fps_labelled else {"fps_labelled": fps_labelled}),
         "thr_frac": thr_frac, "debounce_s": debounce_s,
         "grasp_point": "fingertip midpoint (thumb_tip, finger_tip) at the grasp-frame angles",
         "frame": f"L: z = table normal, origin = table point below the frame-0 {rig.pose_frame}",
@@ -770,6 +779,12 @@ def load_grounding(task: Path, spec, pool: bool = True) -> Grounding | None:
             raise FileNotFoundError(f"textures.table: from_demos but no {root / INDEX}; run "
                                     f"`simgen realism build`")
         g.realism = load_catalog(str(root))
+        mix = spec.environment.randomize.look_mix or {}
+        if any(src.library for src in mix.values()):
+            # the CC0 library, checked complete before any episode (generate / solve / pool
+            # start here): a partial one would change the seeds' looks (texture_library)
+            from .texture_library import library_dir, load_library
+            load_library(str(library_dir()))
     pool_file = path.parent / STYLE_POOL
     if pool and pool_file.exists():
         d = json.loads(pool_file.read_text())

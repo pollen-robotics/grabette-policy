@@ -229,20 +229,6 @@
   {
    "kind": "table",
    "source": "polyhaven",
-   "id": "gingham_check",
-   "licence": "CC0",
-   "page": "https://polyhaven.com/a/gingham_check",
-   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gingham_check/gingham_check_diff_1k.jpg",
-   "resolution": "1k",
-   "size_m": [
-    0.284,
-    0.297
-   ],
-   "sha256": "648db1890b39063d141c00d5db0f742d7cd63ea7bd80f7ed55340f1a12774821"
-  },
-  {
-   "kind": "table",
-   "source": "polyhaven",
    "id": "rough_linen",
    "licence": "CC0",
    "page": "https://polyhaven.com/a/rough_linen",
@@ -253,20 +239,6 @@
     0.271
    ],
    "sha256": "04897d7611d7390ddf5b2c6f7273f448dfc48341fdbd1f4f207fa30b331d7f57"
-  },
-  {
-   "kind": "table",
-   "source": "polyhaven",
-   "id": "waffle_pique_cotton",
-   "licence": "CC0",
-   "page": "https://polyhaven.com/a/waffle_pique_cotton",
-   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/waffle_pique_cotton/waffle_pique_cotton_diff_1k.jpg",
-   "resolution": "1k",
-   "size_m": [
-    0.281,
-    0.277
-   ],
-   "sha256": "aefa6db3ee7f619f6ffa84ce7093af958faa15d457cb694e7dc540e0524561a8"
   },
   {
    "kind": "table",

@@ -135,9 +135,10 @@ class FullFrameFisheye:
     if smaller). `opt`: the scene option (gripette-sim hides all site groups)."""
 
     def __init__(self, model: mujoco.MjModel, cam_id: int, opt: mujoco.MjvOption, cam: KB8Camera,
-                 width: int, height: int, gain: np.ndarray | None = None):
+                 width: int, height: int, gain: np.ndarray | None = None, blur_px: float = 0.0):
         self.model, self.cam_id, self.opt = model, cam_id, opt
         self.width, self.height = width, height
+        self.blur_px = float(blur_px)            # Gaussian sigma (output px) before the gain
         self.lay = layout(cam, width, height)
         if gain is not None and gain.shape != (height, width, 3):
             raise ValueError(f"gain shape {gain.shape} != {(height, width, 3)}")
@@ -179,6 +180,8 @@ class FullFrameFisheye:
         mujoco.mjr_readPixels(self._atlas, None, self._full, self._con)
         img = cv2.remap(self._atlas, self.lay.map_x, self.lay.map_y, cv2.INTER_LINEAR,
                         borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        if self.blur_px > 0:
+            img = cv2.GaussianBlur(img, (0, 0), self.blur_px)
         if self.gain is not None:
             img = cv2.multiply(img, self.gain, dtype=cv2.CV_8U)
         return img
@@ -190,12 +193,12 @@ class FullFrameFisheye:
             self._gl = None
 
 
-def install(sim, cam: KB8Camera, width: int, height: int, gain=None) -> None:
+def install(sim, cam: KB8Camera, width: int, height: int, gain=None, blur_px: float = 0.0) -> None:
     """Replace `sim.render_camera` (gripette_sim Simulation, this instance only) by the
     full-frame fisheye of its wrist camera (`sim._cam_id`, `sim._cam_opt`), created at the
     first call (a run that never renders creates no GL context) and then kept on
     `sim.full_frame` (None before). gain: None, an array or a callable returning one (also
-    deferred)."""
+    deferred). blur_px: lens / sensor softness, a Gaussian sigma in output pixels."""
     # the closure must not reference `sim` (a sim -> closure -> sim cycle keeps every
     # episode's GL contexts alive until a full garbage collection)
     model, data, cam_id, opt = sim.model, sim.data, sim._cam_id, sim._cam_opt
@@ -204,7 +207,7 @@ def install(sim, cam: KB8Camera, width: int, height: int, gain=None) -> None:
     def render_camera(out_size: tuple[int, int] | None = None) -> np.ndarray:
         if state["ff"] is None:
             g = gain() if callable(gain) else gain
-            state["ff"] = FullFrameFisheye(model, cam_id, opt, cam, width, height, g)
+            state["ff"] = FullFrameFisheye(model, cam_id, opt, cam, width, height, g, blur_px)
             if (s := sim_ref()) is not None:
                 s.full_frame = state["ff"]
         img = state["ff"].render(data)

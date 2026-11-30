@@ -270,6 +270,35 @@ def test_vision_pairs_cam0_frames_with_time_shifted_poses(tmp_path, monkeypatch)
     assert gr.meta["rig"]["cam0_time_offset_s"] == 0.05
 
 
+def test_fps_override_is_the_time_base(tmp_path, monkeypatch):
+    """Task 11b: `fps` (the true rate of a mislabelled export) replaces the labelled one for
+    the times, windows and cam0 pairing, and is recorded with the label."""
+    import dataclasses
+
+    import grabette_simgen.grounding as g
+    from grabette_simgen.frames import interp_poses
+    from grabette_simgen.rig import default_rig
+    eps = _fake_dataset(1)
+    eps[0][:, 0] = np.linspace(0.0, 0.3, len(eps[0]))
+    monkeypatch.setattr(g, "_read_clean", lambda root: (eps, [np.zeros((len(eps[0]), 1))], FPS))
+    seen = {}
+    monkeypatch.setattr(g, "vision_detections", lambda clean_root, jobs, *a, **k: seen.setdefault("jobs", jobs) and {})
+    rig = dataclasses.replace(default_rig(), cam0_time_offset_s=0.05)
+    c = np.cos(np.pi / 4)
+    kw = dict(planes={0: (np.array([0.0, -c, -c]), 0.2)}, spec=_red_cube_spec(detect=True), rig=rig)
+    lab = extract_grounding(tmp_path, None, tmp_path, **kw)
+    seen.clear()
+    true = extract_grounding(tmp_path, None, tmp_path, fps=FPS / 2, **kw)
+    assert lab.meta["fps"] == FPS and "fps_labelled" not in lab.meta
+    assert true.meta["fps"] == FPS / 2 and true.meta["fps_labelled"] == FPS
+    e0, e1 = lab.episodes[0], true.episodes[0]
+    assert e0["grasp_frame"] == e1["grasp_frame"]                     # frames: same events
+    assert e1["t_grasp_s"] == pytest.approx(2 * e0["t_grasp_s"])      # seconds: the true rate
+    (_, lo, hi, T, _), = seen["jobs"]
+    T_L = g.root_poses_L(eps[0], np.asarray(e1["start_T_L"]), rig.pose_origin_offset_m, rig.pose_origin_rotvec_deg)
+    np.testing.assert_allclose(T[lo], interp_poses(T_L, np.array([lo + 0.05 * FPS / 2]))[0], atol=1e-12)
+
+
 @pytest.mark.parametrize("n_kept, code", [(4, 0), (3, 1)])
 def test_cli_ground_exit_code(tmp_path, monkeypatch, n_kept, code):
     from click.testing import CliRunner
