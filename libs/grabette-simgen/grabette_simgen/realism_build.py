@@ -18,9 +18,10 @@ e.g. a second session grounded with `simgen ground`). Per session:
 4. `fuse_session`: SIFT + similarity RANSAC registration of the episode mosaics to a
    reference episode (the most table cells), retries against the composite, a dense ECC
    fallback; per-cell median then the sharpest sample near it; the tablecloth = bright cells
-   (V >= V_CLOTH) connected to the hull of the object poses; the table extent
-   (`estimate_table_rect`: an edge where the cloth ends and the plane beyond is SEEN but is
-   not cloth, else the task.yaml fallback edge); holes inside it filled along the cloth's own
+   (V >= min(V_CLOTH, the session's seed cloth V p10 - V_CLOTH_SEED_MARGIN)) connected to
+   the hull of the object poses; the table extent (`estimate_table_rect`: an edge where the
+   cloth ends and the plane beyond is SEEN, not cloth and clearly darker than the cloth,
+   else the task.yaml fallback edge); holes inside it filled along the cloth's own
    tile lattice (autocorrelation peaks), then inpainting; the panorama = median of the
    episode panoramas rotated by the registration yaw, unseen directions filled by a
    push-pull blur.
@@ -32,7 +33,8 @@ e.g. a second session grounded with `simgen ground`). Per session:
 
 Outputs (realism.py layout): REALISM_DIR/index.json and REALISM_DIR/s<i>/{table.png,
 panorama.jpg, look.json}. Deterministic: fixed frame choices and seeds, no timestamps;
-index.json records the sha256 of every file written and of the input groundings. Needs
+index.json records the sha256 of every file written, each look.json the sha256 of its input
+grounding (provenance). Needs
 EGL (masks and calibration render), CPU work in WORKERS_DEFAULT processes.
 """
 import hashlib
@@ -65,6 +67,8 @@ GRIPPER_BAND = 0.80          # rows below this fraction of the height: the gripp
 STATIC_STD = 22              # grey std below this over sampled frames: never sees the scene
 V_TABLE = 110                # registration features: cells at least this bright
 V_CLOTH = 165                # the cloth is bright (V 170-205), the floor band past the edge 130-160
+V_CLOTH_SEED_MARGIN = 5      # per session: threshold = min(V_CLOTH, seed cloth V p10 - this)
+EDGE_DARKER = 10             # an edge's plane beyond: median V < seed cloth V p10 - this
 OBJ_MARGIN = 0.05            # object-pose hull grown by this (cloth seed)
 EDGE_GAP = (3, 15)           # cells beyond a cloth edge checked (6-30 mm)
 EDGE_BEYOND = 0.7            # ... seen and not cloth for this fraction: an edge there
@@ -362,15 +366,17 @@ def _cell(x, y) -> tuple[int, int]:
     return int(math.floor((x - GX0) / RES)), int(math.floor((GY1 - y) / RES))
 
 
-def estimate_table_rect(cloth: np.ndarray, seen: np.ndarray, fallback, footprints) -> tuple[list, dict]:
+def estimate_table_rect(cloth: np.ndarray, seen: np.ndarray, fallback, footprints,
+                        v: np.ndarray | None = None, v_beyond_max: float | None = None) -> tuple[list, dict]:
     """Table extent [x0, x1, y0, y1] (L, m, on the grid) and the source of each edge.
 
     A side is estimated where the cloth stops and the plane beyond it (EDGE_GAP cells) is
-    seen but is not cloth for >= EDGE_BEYOND of those cells, on >= EDGE_MIN_FRAC of the
-    cloth's lines (columns for y edges, rows for x edges): the edge is the median of those
-    lines' last cloth cell. Other sides keep the task.yaml `fallback` edge. Every object
-    footprint (x0, x1, y0, y1 rectangles) + POSE_MARGIN is kept on the table (a side is moved
-    out if needed: source "...+poses")."""
+    seen but is not cloth for >= EDGE_BEYOND of those cells (and, given the brightness `v`,
+    its median brightness is below `v_beyond_max`: clearly darker than the cloth, not
+    merely darker cloth), on >= EDGE_MIN_FRAC of the cloth's lines (columns for y edges,
+    rows for x edges): the edge is the median of those lines' last cloth cell. Other sides
+    keep the task.yaml `fallback` edge. Every object footprint (x0, x1, y0, y1 rectangles) +
+    POSE_MARGIN is kept on the table (a side is moved out if needed: source "...+poses")."""
     names = ("x0", "x1", "y0", "y1")
     rect, src = dict(zip(names, map(float, fallback))), {n: "task.yaml" for n in names}
     g0, g1 = EDGE_GAP
@@ -380,13 +386,20 @@ def estimate_table_rect(cloth: np.ndarray, seen: np.ndarray, fallback, footprint
         view = {"x1": lambda a: a, "x0": lambda a: a[:, ::-1],
                 "y0": lambda a: a.T, "y1": lambda a: a.T[:, ::-1]}[side]
         c, s = view(cloth), view(seen)
+        vb = None if v is None else view(v)
         lines = np.flatnonzero(c.any(axis=1))
         vals = []
         for i in lines:
             last = int(np.flatnonzero(c[i])[-1])
             beyond = slice(last + g0, last + g1 + 1)
-            if last + g1 < c.shape[1] and (s[i, beyond] & ~c[i, beyond]).mean() >= EDGE_BEYOND:
-                vals.append(last)
+            if last + g1 >= c.shape[1]:
+                continue
+            floor = s[i, beyond] & ~c[i, beyond]
+            if floor.mean() < EDGE_BEYOND:
+                continue
+            if vb is not None and np.median(vb[i, beyond][floor]) >= v_beyond_max:
+                continue
+            vals.append(last)
         if len(lines) and len(vals) >= EDGE_MIN_FRAC * len(lines):
             e = int(np.median(vals))                           # index of the last cloth cell
             rect[side] = {"x1": GX0 + (e + 1) * RES, "x0": GX1 - (e + 1) * RES,
@@ -449,11 +462,17 @@ def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
     k_obj = 2 * int(OBJ_MARGIN / RES) + 1
     seed = seen & (cv2.dilate(hull, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_obj, k_obj))) > 0)
     vv = cv2.medianBlur(cv2.cvtColor(fused, cv2.COLOR_RGB2HSV)[..., 2], 15)
-    cand = cv2.morphologyEx((seen & (vv >= V_CLOTH)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((21, 21), np.uint8))
+    # per-session brightness (Task 11a fix round 1): a darker session's cloth falls under
+    # the absolute V_CLOTH (session 2: seed cloth p10 159 vs 173), so the threshold follows
+    # the seed cloth's 10th percentile, and an edge needs the plane beyond it clearly darker
+    # than that cloth (EDGE_DARKER), else the side keeps task.yaml's edge
+    v_seed_p10 = float(np.percentile(vv[seed], 10))
+    v_cloth = min(V_CLOTH, v_seed_p10 - V_CLOTH_SEED_MARGIN)
+    cand = cv2.morphologyEx((seen & (vv >= v_cloth)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((21, 21), np.uint8))
     _, labs = cv2.connectedComponents(cand | seed.astype(np.uint8))
     ids = sorted(set(np.unique(labs[seed]).tolist()) - {0})
     cloth = (np.isin(labs, ids) & seen & (cand > 0)) | seed
-    rect, rect_src = estimate_table_rect(cloth, seen, fallback_rect, footprints)
+    rect, rect_src = estimate_table_rect(cloth, seen, fallback_rect, footprints, vv, v_seed_p10 - EDGE_DARKER)
     known = cv2.erode(cloth.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0   # drop the blurred rim
     fused = np.where(known[..., None], fused, 0).astype(np.uint8)
     a, b = lattice(fused, known)
@@ -479,6 +498,7 @@ def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
              "table_lattice_fill_frac": float((kn2 & ~known)[win].mean()),
              "table_inpaint_frac": float(rest[win].mean()),
              "lattice_px": [a.tolist(), b.tolist()],
+             "v_cloth_threshold": round(v_cloth, 1), "v_edge_beyond_max": round(v_seed_p10 - EDGE_DARKER, 1),
              "v_cloth_seed_p10_50_90": np.percentile(vv[seed], [10, 50, 90]).round(1).tolist(),
              "v_seen_not_cloth_p10_50_90": (np.percentile(vv[seen & ~cloth], [10, 50, 90]).round(1).tolist()
                                             if (seen & ~cloth).any() else None),
@@ -824,7 +844,8 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
                                "clean_root": str(s.clean), "raw_repo": s.g.meta.get("raw_repo"),
                                "episodes_collected": eps, "devices": sorted(masks, key=str),
                                "parameters": {"stride": stride, "table_step": TABLE_STEP, "pano_step": PANO_STEP,
-                                              "v_cloth": V_CLOTH, "edge_gap_cells": list(EDGE_GAP),
+                                              "v_cloth": V_CLOTH, "v_cloth_seed_margin": V_CLOTH_SEED_MARGIN,
+                                              "edge_darker": EDGE_DARKER, "edge_gap_cells": list(EDGE_GAP),
                                               "edge_beyond": EDGE_BEYOND, "edge_min_frac": EDGE_MIN_FRAC,
                                               "pose_margin_m": POSE_MARGIN}}}
         (d / "look.json").write_text(json.dumps(look, indent=1) + "\n")

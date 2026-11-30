@@ -1,36 +1,36 @@
 {
  "table_rect": [
   -0.048,
-  0.54,
+  0.65,
   -0.224,
-  0.54
+  0.6
  ],
  "table_rect_source": {
   "x0": "demos+poses",
-  "x1": "demos",
+  "x1": "task.yaml",
   "y0": "demos+poses",
-  "y1": "demos+poses"
+  "y1": "task.yaml"
  },
  "res": 0.002,
  "real_episodes": 44,
  "object_rgba": {
   "cube": [
-   0.8116,
-   0.1484,
-   0.1871,
+   0.8241,
+   0.1501,
+   0.1895,
    1.0
   ],
   "tray": [
-   0.1108,
-   0.3125,
-   0.188,
+   0.1125,
+   0.3162,
+   0.1904,
    1.0
   ]
  },
  "tone": [
-  1.0665,
-  1.064,
-  1.11
+  1.0504,
+  1.0517,
+  1.0962
  ],
  "vignette": {
   "theta_deg": [
@@ -591,28 +591,30 @@
   "registered_ecc": 0,
   "reference_episode": 28,
   "reg_err_mm_p50": 4.170475878167048,
-  "table_cloth_observed_frac": 0.7115521601310681,
-  "table_lattice_fill_frac": 0.28844783986893185,
+  "table_cloth_observed_frac": 0.737787576153782,
+  "table_lattice_fill_frac": 0.26221242384621807,
   "table_inpaint_frac": 0.0,
   "lattice_px": [
    [
-    109.0,
+    80.0,
     10.0
    ],
    [
-    80.0,
-    -54.0
+    79.0,
+    74.0
    ]
   ],
+  "v_cloth_threshold": 154.0,
+  "v_edge_beyond_max": 149.0,
   "v_cloth_seed_p10_50_90": [
    159.0,
    187.0,
    208.0
   ],
   "v_seen_not_cloth_p10_50_90": [
-   117.0,
-   144.0,
-   172.0
+   115.0,
+   137.0,
+   167.0
   ],
   "pano_coverage_solid_angle": 0.5472125884530264,
   "calibration": {
@@ -635,14 +637,14 @@
     115.25
    ],
    "sim_mean_before": [
-    109.1,
-    114.27,
-    103.83
+    110.78,
+    115.6,
+    105.14
    ],
    "sim_mean_after": [
-    116.36,
-    119.19,
-    114.97
+    116.41,
+    119.24,
+    115.08
    ],
    "objects": {
     "cube": {
@@ -660,7 +662,7 @@
      "sim_median_after": [
       111.0,
       20.0,
-      27.0
+      26.0
      ]
     },
     "tray": {
@@ -678,7 +680,7 @@
      "sim_median_after": [
       14.0,
       38.0,
-      23.0
+      24.0
      ]
     }
    }
@@ -721,6 +723,8 @@
    "table_step": 3,
    "pano_step": 8,
    "v_cloth": 165,
+   "v_cloth_seed_margin": 5,
+   "edge_darker": 10,
    "edge_gap_cells": [
     3,
     15

@@ -2,7 +2,7 @@
  "table_rect": [
   -0.048,
   0.65,
-  -0.23,
+  -0.228,
   0.6
  ],
  "table_rect_source": {
@@ -15,22 +15,22 @@
  "real_episodes": 163,
  "object_rgba": {
   "cube": [
-   0.6231,
+   0.6229,
    0.0962,
    0.1159,
    1.0
   ],
   "tray": [
-   0.1211,
-   0.5187,
+   0.121,
+   0.5185,
    0.313,
    1.0
   ]
  },
  "tone": [
-  0.9761,
-  0.9785,
-  1.0
+  0.9764,
+  0.9788,
+  1.0002
  ],
  "vignette": {
   "theta_deg": [
@@ -895,8 +895,8 @@
   "registered_ecc": 0,
   "reference_episode": 137,
   "reg_err_mm_p50": 3.81208753672479,
-  "table_cloth_observed_frac": 0.7265232851175476,
-  "table_lattice_fill_frac": 0.27347671488245245,
+  "table_cloth_observed_frac": 0.7282781722796672,
+  "table_lattice_fill_frac": 0.27172182772033276,
   "table_inpaint_frac": 0.0,
   "lattice_px": [
    [
@@ -908,6 +908,8 @@
     57.0
    ]
   ],
+  "v_cloth_threshold": 165,
+  "v_edge_beyond_max": 163.0,
   "v_cloth_seed_p10_50_90": [
    173.0,
    186.0,
@@ -939,14 +941,14 @@
     126.57
    ],
    "sim_mean_before": [
-    130.08,
-    134.74,
-    126.57
+    130.04,
+    134.7,
+    126.54
    ],
    "sim_mean_after": [
     127.0,
     130.95,
-    127.15
+    127.12
    ],
    "objects": {
     "cube": {
@@ -1086,6 +1088,8 @@
    "table_step": 3,
    "pano_step": 8,
    "v_cloth": 165,
+   "v_cloth_seed_margin": 5,
+   "edge_darker": 10,
    "edge_gap_cells": [
     3,
     15

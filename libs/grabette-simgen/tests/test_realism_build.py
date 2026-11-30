@@ -65,7 +65,18 @@ def _render(tex: np.ndarray, T_world_cam: np.ndarray) -> np.ndarray:
 
 @pytest.fixture(scope="module")
 def collected():
-    tex = _texture()
+    return _collect(1.0)
+
+
+@pytest.fixture(scope="module")
+def collected_dark():
+    """A darker session (Task 11a fix round 1: session 2's cloth fell under the absolute
+    V_CLOTH): the same cloth at 0.82 x the brightness, the same floor."""
+    return _collect(0.82)
+
+
+def _collect(gain: float):
+    tex = np.clip(_texture().astype(float) * gain, 0, 255).astype(np.uint8)
     mask = np.zeros((B.IMG_H, B.IMG_W), bool)
     mask[int(B.GRIPPER_BAND * B.IMG_H):] = True
     eps, object_xy = {}, {}
@@ -82,7 +93,17 @@ def collected():
 
 
 def test_fuse_deterministic_and_finds_edge(collected):
-    eps, object_xy = collected
+    _check_fusion(*collected)
+
+
+def test_darker_session_edges(collected_dark):
+    """A darker session: the cloth threshold follows its own cloth (below V_CLOTH), the -y
+    edge is still found where it is, and no side is estimated anywhere else."""
+    a = _check_fusion(*collected_dark)
+    assert a["stats"]["v_cloth_threshold"] < B.V_CLOTH
+
+
+def _check_fusion(eps, object_xy) -> dict:
     fallback = (-0.15, 0.65, -0.6, 0.6)
     footprints = [[0.2, 0.3, -0.05, 0.05]]
     a = B.fuse_session(eps, object_xy, fallback, footprints)
@@ -104,6 +125,7 @@ def test_fuse_deterministic_and_finds_edge(collected):
             assert a["rect_source"][side] == "task.yaml" and abs(a["rect"][i] - fallback[i]) < B.RES
     rows, cols = B.rect_window(a["rect"])
     assert a["table"].shape == (rows.stop - rows.start, cols.stop - cols.start, 3)
+    return a
 
 
 def test_rect_keeps_object_footprints():
