@@ -57,9 +57,11 @@ environment:
     # not used, the sim tray stays green); library: CC0 table x room (texture_library.py,
     # `simgen library fetch`), drawn independently. A missing set or library is an error (no
     # silent fallback); without s3, edit this to green_box 0.6 / library 0.4.
+    # User ruling 2026-11-30: blue_box lowered 0.2 -> 0.1 (green_box 0.5 -> 0.6) while the s3
+    # look registers poorly (Task 11b concerns).
     look_mix:
-      green_box: {weight: 0.5, sets: [s1, s2]}
-      blue_box: {weight: 0.2, sets: [s3]}
+      green_box: {weight: 0.6, sets: [s1, s2]}
+      blue_box: {weight: 0.1, sets: [s3]}
       library: {weight: 0.3, library: true}
     distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [cube, tray]}
     camera_jitter_m: 0.01
