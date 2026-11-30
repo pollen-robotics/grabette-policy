@@ -244,16 +244,16 @@ def test_trim_rest():
 def test_pilot_rotation_jump_plan_fixed():
     """Task 14b regression: pilot episode 3 (seed 3) drew the style of grounding episode 76,
     whose demo path jumps 116 deg in one sample in its retreat; its plan turned 55-58 deg per
-    30 fps frame there. With the path cut before the glitch no plan step exceeds 8.33 deg."""
+    30 fps frame there. With the path cut before the glitch no plan step exceeds 8.33 deg.
+    (Since Task 11b seed 3 draws another style; the scene of seed 3 and episode 76's style,
+    without jitter, are taken directly.)"""
     from scipy.spatial.transform import Rotation
     import grabette_simgen.runner as runner
-    from grabette_simgen.randomize import sample_randomization
-    from grabette_simgen.sampling import sample_scene
+    from grabette_simgen.sampling import episode_style, sample_scene
     spec, g = load_task(RED_CUBE), _grounding()
-    rng = np.random.default_rng(3)
-    scene = sample_scene(spec, g, rng)
-    sample_randomization(spec.environment.randomize, scene, spec, rng, runner.rig_mounts(g.rig), g.realism)
-    style = runner._style(g, rng, scene, spec)
+    scene = sample_scene(spec, g, np.random.default_rng(3))
+    e76 = next(e for e in g.episodes if e["episode"] == 76)
+    style = episode_style(e76, path=g.demo_paths[76])
     assert style.demo is not None and style.demo.t[-1] < 6.0 + 1e-6      # episode 76, cut at 6.0 s
     plan = runner.plan_episode(spec, scene, style, g.rig.scene_xml)
     R = Rotation.from_matrix(np.stack([plan.sample(k / 30)[0][:3, :3]
@@ -266,7 +266,9 @@ def test_gripper_blocked_fails_episode(monkeypatch):
     twisted ~107 deg off the plan, then snaps back at up to 52 deg per frame. The episode now
     fails as "gripper_blocked" (was a success with that rotation jump in its data).
     Task 11a: seed 1001 was such a case (a 7.3 cm box at (0.22, -0.09) on the reach); since
-    fix round 1 distractors keep off the hand's way, so a box is put on the start -> cube chord."""
+    fix round 1 distractors keep off the hand's way, so a box is put on the start -> cube chord
+    (seed 1000 since Task 11b: the distractor child stream changed seed 1001's style, which
+    now passes beside the box)."""
     import dataclasses
     import grabette_simgen.runner as runner
     from grabette_simgen.runner import MAX_TRACK_ROT_DEG
@@ -281,7 +283,7 @@ def test_gripper_blocked_fails_episode(monkeypatch):
         return dataclasses.replace(r, distractors=[box])
     monkeypatch.setattr(runner, "sample_randomization", with_box)
     g = _grounding()
-    _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating", rig=g.rig), 1001,
+    _, ok, info = run_episode(load_task(RED_CUBE), get_embodiment("floating", rig=g.rig), 1000,
                               grounding=g, render=False)
     assert info["max_track_rot_deg"] > MAX_TRACK_ROT_DEG
     assert not ok and info["reason"] == "gripper_blocked"

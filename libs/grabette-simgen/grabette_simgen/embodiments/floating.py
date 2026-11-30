@@ -131,7 +131,8 @@ class FloatingGripette:
             from ..fisheye import install
             from ..realism import camera_gain
             cam = self.rig.camera(*IMG_SIZE)
-            install(sim, cam, *IMG_SIZE, gain=lambda: camera_gain(look["root"], look["set"], cam, *IMG_SIZE))
+            install(sim, cam, *IMG_SIZE, gain=lambda: camera_gain(look["root"], look["vignette_set"],
+                                                                  tuple(look["tone"]), cam, *IMG_SIZE))
         return sim
 
     # --- run --------------------------------------------------------------

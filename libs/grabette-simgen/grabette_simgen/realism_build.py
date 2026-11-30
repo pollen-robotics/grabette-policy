@@ -90,13 +90,30 @@ def file_sha256(path: Path) -> str:
 
 # --- per-episode collection (pure arrays) ---------------------------------------------------
 
-def colour_mask(img: np.ndarray) -> np.ndarray:
-    """Red cube / green tray pixels (HSV), dilated: never part of the table."""
+# object colour classes (HSV, OpenCV units) excluded from the table mosaic: the red cube and
+# green tray of Task 11a; blue for a session whose tray is blue (Task 11b, s3)
+COLOUR_RULES = {
+    "red": lambda h, s, v: ((h <= 10) | (h >= 168)) & (s >= 100) & (v >= 40),
+    "green": lambda h, s, v: (h >= 45) & (h <= 95) & (s >= 70) & (v >= 15),
+    "blue": lambda h, s, v: (h >= 95) & (h <= 130) & (s >= 70) & (v >= 15),
+}
+DEFAULT_COLOURS = ("green", "red")
+
+
+def colour_class(rgba) -> str:
+    """"red" / "green" / "blue": the dominant channel of an object's rgba."""
+    return ("red", "green", "blue")[int(np.argmax(np.asarray(rgba[:3], float)))]
+
+
+def colour_mask(img: np.ndarray, colours=DEFAULT_COLOURS) -> np.ndarray:
+    """Pixels of the session's object colours (HSV, COLOUR_RULES), dilated: never part of
+    the table."""
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
     h, s, v = hsv[..., 0].astype(int), hsv[..., 1], hsv[..., 2]
-    red = ((h <= 10) | (h >= 168)) & (s >= 100) & (v >= 40)
-    green = (h >= 45) & (h <= 95) & (s >= 70) & (v >= 15)
-    return cv2.dilate((red | green).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+    m = np.zeros(h.shape, bool)
+    for c in colours:
+        m |= COLOUR_RULES[c](h, s, v)
+    return cv2.dilate(m.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
 
 
 def _theta(P: np.ndarray) -> np.ndarray:
@@ -123,10 +140,11 @@ def _nanmedian_rows(vals: np.ndarray, valid: np.ndarray, chunk: int = 64) -> np.
 
 
 def collect_episode(frames: dict[int, np.ndarray], poses: dict[int, np.ndarray], cam: KB8Camera,
-                    gripper_mask: np.ndarray) -> dict:
+                    gripper_mask: np.ndarray, colours=DEFAULT_COLOURS) -> dict:
     """Table mosaic and room panorama of one episode (module doc, step 3).
     frames: {k: (IMG_H, IMG_W, 3) RGB}; poses: {k: (4,4) optical frame (x right, y down,
-    z forward) in the episode's L}; cam: KB8 at IMG_W x IMG_H. Returns {mosaic (MH, MW, 3),
+    z forward) in the episode's L}; cam: KB8 at IMG_W x IMG_H; colours: the session's object
+    colour classes (`colour_mask`). Returns {mosaic (MH, MW, 3),
     count (MH, MW) samples per cell, score (best-view score, inf = none), pano (PH, PW, 3),
     pcount}."""
     xs = GX0 + (np.arange(MW) + 0.5) * RES
@@ -166,7 +184,7 @@ def collect_episode(frames: dict[int, np.ndarray], poses: dict[int, np.ndarray],
         uv[ok] = cam.project(Pc[ok])
         mx, my = uv[:, 0].reshape(X.shape).astype(np.float32), uv[:, 1].reshape(X.shape).astype(np.float32)
         img = frames[k]
-        excl = (gripper_mask | colour_mask(img)).astype(np.uint8)
+        excl = (gripper_mask | colour_mask(img, colours)).astype(np.uint8)
         samp = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         bad = cv2.remap(excl, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=1)
         v = ok.reshape(X.shape) & (bad == 0)
@@ -526,6 +544,14 @@ class Session:
         self.actions, self.fps = _clean(self.clean)
         self.cam = self.rig.camera(IMG_W, IMG_H)
         self.by_id = {e["episode"]: e for e in self.g.episodes}
+        # the objects the session was grounded with (grounding meta "task_objects", Task 11b:
+        # e.g. a blue tray of another size); None = a grounding without it (the build task's)
+        from pydantic import TypeAdapter
+
+        from .spec import ObjectSpec
+        objs = self.g.meta.get("task_objects")
+        self.objects = None if objs is None else {n: TypeAdapter(ObjectSpec).validate_python(o)
+                                                  for n, o in objs.items()}
 
     def root_poses(self, ep: int) -> np.ndarray:
         """(N, 4, 4) root pose in the episode's L per action frame."""
@@ -563,10 +589,10 @@ def _session(path) -> Session:
 
 
 def _collect_job(args) -> tuple[int, dict]:
-    path, ep, mask = args
+    path, ep, mask, colours = args
     s = _session(path)
     F = s.frames(ep)
-    return ep, collect_episode(F, s.cam_poses(ep, sorted(F)), s.cam, mask)
+    return ep, collect_episode(F, s.cam_poses(ep, sorted(F)), s.cam, mask, colours)
 
 
 def gripper_masks(s: Session) -> dict[str, np.ndarray]:
@@ -676,6 +702,15 @@ def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict,
                   key=lambda k: (np.linalg.norm(np.asarray(reg[str(k)]["A"])[:, 2]) + abs(reg[str(k)]["yaw"]), k))
     eps = cand[:CALIB_EPISODES]
     objects = {n: o for n, o in spec.objects.items() if o.shape in ("box", "tray")}
+    # an object of another colour in this session (Task 11b: s3's blue tray) is not measured
+    # (no look colour: realism.sample_look borrows one) and is left out of the tone means
+    # (its silhouettes, the session's and the task's shapes, are masked in both images)
+    sess = spec.objects if s.objects is None else s.objects
+    foreign = {n: sess[n] for n, o in objects.items()
+               if n in sess and colour_class(sess[n].rgba) != colour_class(o.rgba)}
+    objects = {n: o for n, o in objects.items() if n not in foreign}
+    if foreign:
+        log(f"  not measured (other colour in this session): {sorted(foreign)}")
 
     def render_pass(tone, rgba) -> tuple[list, list, dict]:
         look_json = root / name / "look.json"
@@ -684,7 +719,8 @@ def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict,
         look_json.write_text(json.dumps(d, indent=1) + "\n")
         realism.load_catalog.cache_clear()
         realism.camera_gain.cache_clear()
-        look = {"root": str(root), "set": name, "table_rect": fused["rect"], "hide_floor": True,
+        look = {"root": str(root), "source": name, "set": name, "library": None, "table_rect": fused["rect"],
+                "vignette_set": name, "tone": [float(v) for v in tone], "hide_floor": True,
                 "object_rgba": rgba, "table_jitter": dict.fromkeys(realism.JITTER, 0.0),
                 "sky_jitter": dict.fromkeys(realism.JITTER, 0.0)}
         real, sim, obj = [], [], {n: {"real": [], "sim": []} for n in objects}
@@ -722,12 +758,17 @@ def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict,
                 d_.qpos[adr:adr + 3], d_.qpos[adr + 3:adr + 7] = Tw[:3, 3], q
                 sim_.reset_joints(real_grip_to_sim(s.actions[ep][k:k + 1, 6:8])[0])
                 img = sim_.render_camera(out_size=(IMG_W, IMG_H))
-                real.append(F[k].reshape(-1, 3).mean(0))
-                sim.append(img.reshape(-1, 3).mean(0))
+                T_cam = T_ref @ roots[k] @ T_rc
+                keep = np.ones((IMG_H, IMG_W), bool)
+                for oname, fspec in foreign.items():
+                    for o in (fspec, spec.objects[oname]):
+                        sil = _silhouette(s.cam, T_cam, _footprint_corners(o, scene.poses[oname]))
+                        keep &= ~(cv2.dilate(sil.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)
+                real.append(F[k][keep].mean(0))
+                sim.append(img[keep].mean(0))
                 if k > g - 1:                                   # objects: before the grasp only
                     continue
                 hsv = cv2.cvtColor(F[k], cv2.COLOR_RGB2HSV)
-                T_cam = T_ref @ roots[k] @ T_rc
                 for oname, ospec in objects.items():
                     sil = _silhouette(s.cam, T_cam, _footprint_corners(ospec, scene.poses[oname]))
                     sel = sil & ~mask & _HUE[_hue_of(ospec.rgba)](hsv[..., 0].astype(int), hsv[..., 1])
@@ -804,11 +845,15 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
         masks = gripper_masks(s)
         vig = vignette_curve(s, masks)
         eps = [e["episode"] for e in s.g.episodes][::stride]
+        objs = spec.objects if s.objects is None else s.objects
+        colours = tuple(sorted({colour_class(o.rgba) for o in objs.values() if o.shape in ("box", "tray")}))
         # per-episode collection (the slow part), optionally cached: keyed by the grounding file
         # and the collection parameters, so a re-build that only changes the fusion reuses it
+        # (the masked object colours join the key when not the default red / green)
         cache = None
         if cache_dir is not None:
-            key = hashlib.sha256(json.dumps([file_sha256(gfile), COLLECT_PARAMS]).encode()).hexdigest()[:16]
+            kp = [file_sha256(gfile), COLLECT_PARAMS] + ([list(colours)] if colours != DEFAULT_COLOURS else [])
+            key = hashlib.sha256(json.dumps(kp).encode()).hexdigest()[:16]
             cache = Path(cache_dir) / key
             cache.mkdir(parents=True, exist_ok=True)
         collected = {}
@@ -816,7 +861,7 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
             if cache is not None and (cache / f"ep_{ep:04d}.npz").exists():
                 with np.load(cache / f"ep_{ep:04d}.npz") as z:
                     collected[ep] = {k: z[k] for k in z.files}
-        jobs = [(str(gfile), ep, masks[s.by_id[ep].get("device_id")]) for ep in eps if ep not in collected]
+        jobs = [(str(gfile), ep, masks[s.by_id[ep].get("device_id")], colours) for ep in eps if ep not in collected]
         if workers <= 1:
             limit_process(1)
             new = dict(map(_collect_job, jobs))

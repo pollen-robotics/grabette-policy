@@ -255,6 +255,24 @@ def realism_build(task: Path, extra: tuple, stride: int, preview_dir: Path | Non
     click.echo(f"sets {index['sets']}, {len(index['files'])} files")
 
 
+@main.group()
+def library():
+    """The CC0 table / room library of the from_demos look (texture_library.py)."""
+
+
+@library.command("fetch")
+@click.option("--dir", "root", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="Library directory [default: $SIMGEN_TEXTURE_LIBRARY, else "
+                   "~/grabette-work/simgen_texture_library].")
+def library_fetch(root: Path | None):
+    """Download the manifest's tables and rooms (assets/texture_library.json) into the
+    library directory; idempotent, every file checked against its sha256."""
+    from .texture_library import fetch, library_dir, load_manifest
+    root = library_dir() if root is None else root
+    n = fetch(root, load_manifest(), log=click.echo)
+    click.echo(f"{root}: {n['present']} present, {n['fetched']} fetched")
+
+
 @main.command("tray-shape")
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.argument("clean_root", type=click.Path(exists=True, file_okay=False, path_type=Path))

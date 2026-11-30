@@ -14,8 +14,11 @@ REALISM_DIR with one ASSET SET per recording session (`index.json` lists them):
                       matches the real wrist frames' mean), vignette (the real lens'
                       brightness vs off-axis angle), build statistics and provenance
 
-A scene with `environment.randomize.textures.table: from_demos` draws one set per episode
-plus mild jitter (`sample_look`, from its own child rng stream). Its scene gets:
+A scene with `environment.randomize.textures.table: from_demos` draws one look per episode
+plus mild jitter (`sample_look`, from its own child rng stream): a source of the task's
+`look_mix` (Task 11b: real asset sets, or the CC0 library of texture_library.py, whose
+table tile repeats at its physical size over task.yaml's table and whose room is an HDRI
+tone-mapped into the real sets' brightness range), then an asset within it. Its scene gets:
 * a textured visual quad (mesh with explicit texture coordinates) QUAD_LIFT above the
   table top over `table_rect`, on a visual slab of that extent coloured like the cloth's
   mean (the table's sides); the colliding table box keeps task.yaml's extent, invisible
@@ -103,17 +106,88 @@ def _jitter_rgba(rgba, rng: np.random.Generator) -> list[float]:
     return [round(float(c), 4) for c in colorsys.hsv_to_rgb(h, s, v)] + [float(rgba[3])]
 
 
-def sample_look(catalog: dict, rng: np.random.Generator, hide_floor: bool) -> dict:
-    """One episode's look: an asset set drawn in proportion to its real episodes (look.json
-    `real_episodes`, as the sessions' share of the real data; uniform if absent), jitter of its
-    table texture and panorama, its object colours jittered. JSON-able; deterministic in `rng`."""
-    w = np.array([float(x.get("real_episodes", 1)) for x in catalog["sets"]])
-    s = catalog["sets"][int(rng.choice(len(w), p=w / w.sum()))]
+def _by_real_episodes(sets: list[dict], rng: np.random.Generator) -> dict:
+    """One of `sets`, drawn in proportion to its real episodes (look.json `real_episodes`, the
+    session's share of the real data; uniform if absent)."""
+    w = np.array([float(x.get("real_episodes", 1)) for x in sets])
+    return sets[int(rng.choice(len(w), p=w / w.sum()))]
+
+
+@functools.lru_cache(maxsize=4)
+def real_ranges(root: str) -> dict:
+    """Brightness range of the real asset sets (Task 11b), the targets of the library looks:
+    table texture mean grey [min, max] and max grey std over the sets' table.png; room
+    panorama band mean grey [min, max] (texture_library.band_weights) over their panorama.jpg."""
+    from .texture_library import band_weights, grey
+    tm, ts, sm = [], [], []
+    for s in load_catalog(root)["sets"]:
+        g = grey(read_rgb(Path(root) / s["name"] / "table.png"))
+        tm.append(float(g.mean()))
+        ts.append(float(g.std()))
+        p = grey(read_rgb(Path(root) / s["name"] / "panorama.jpg"))
+        sm.append(float((p * band_weights(*p.shape)).sum()))
+    return {"table_level": [min(tm), max(tm)], "table_std_max": max(ts), "sky_level": [min(sm), max(sm)]}
+
+
+def sample_look(catalog: dict, rng: np.random.Generator, hide_floor: bool, mix: dict | None = None,
+                fallback_rect=None) -> dict:
+    """One episode's look. JSON-able; deterministic in `rng`.
+
+    mix: {source name: LookSourceSpec} (task.yaml `look_mix`, Task 11b); a source is drawn by
+    weight, then within it:
+    * real sets (`sets`): one drawn by its real episodes (`_by_real_episodes`); its table
+      texture + extent, panorama, tone, object colours;
+    * the CC0 library (`library: true`, texture_library.py): a table surface and a room drawn
+      independently (uniform), each at a brightness drawn uniformly within the real sets'
+      range (`real_ranges`), the room turned by a random azimuth; table extent = task.yaml's
+      `fallback_rect`, the lens vignette of the task's own set (the first), tone 1.
+    None = one source holding every set (the Task 11a draw, same rng use). Then mild jitter of
+    the table texture and the panorama, and the objects' colours jittered: an object the
+    drawn set has no colour for (a library look; a session whose object has another colour,
+    e.g. the blue tray of s3) takes the colour of a set that has one, drawn by real episodes."""
+    from .spec import LookSourceSpec
+    sets = {s["name"]: s for s in catalog["sets"]}
+    if mix is None:
+        mix = {"real": LookSourceSpec(weight=1.0, sets=list(sets))}
+    names = list(mix)
+    src = names[0]
+    if len(names) > 1:
+        w = np.array([mix[n].weight for n in names])
+        src = names[int(rng.choice(len(w), p=w / w.sum()))]
+    spec = mix[src]
+    if spec.sets:
+        missing = [n for n in spec.sets if n not in sets]
+        if missing:
+            raise ValueError(f"look_mix source '{src}': no asset set {missing} in {catalog['root']} "
+                             f"(sets {sorted(sets)}); rerun `simgen realism build`")
+        s = _by_real_episodes([sets[n] for n in spec.sets], rng)
+        look = {"set": s["name"], "library": None, "table_rect": list(s["table_rect"]),
+                "vignette_set": s["name"], "tone": [float(v) for v in s["tone"]]}
+        own = s["object_rgba"]
+    else:
+        from .texture_library import library_dir, load_library
+        lib = load_library(str(library_dir()))
+        rr = real_ranges(catalog["root"])
+        t = lib["tables"][int(rng.integers(len(lib["tables"])))]
+        r = lib["rooms"][int(rng.integers(len(lib["rooms"])))]
+        look = {"set": None, "library": {
+                    "dir": lib["dir"], "table": t["id"], "table_size_m": list(t["size_m"]),
+                    "table_level": round(float(rng.uniform(*rr["table_level"])), 2),
+                    "table_std_max": round(rr["table_std_max"], 2), "room": r["id"],
+                    "sky_level": round(float(rng.uniform(*rr["sky_level"])), 2),
+                    "sky_yaw_deg": round(float(rng.uniform(-180.0, 180.0)), 2)},
+                "table_rect": [float(v) for v in fallback_rect],
+                "vignette_set": catalog["sets"][0]["name"], "tone": [1.0, 1.0, 1.0]}
+        own = {}
     table_j, sky_j = _jitter_params(rng), _jitter_params(rng)
-    rgba = {name: _jitter_rgba(c, rng) for name, c in sorted(s["object_rgba"].items())}
-    return {"root": catalog["root"], "set": s["name"], "table_rect": list(s["table_rect"]),
-            "hide_floor": bool(hide_floor), "object_rgba": rgba,
-            "table_jitter": table_j, "sky_jitter": sky_j}
+    rgba = {}
+    for name in sorted({n for x in catalog["sets"] for n in x["object_rgba"]}):
+        c = own.get(name)
+        if c is None:
+            c = _by_real_episodes([x for x in catalog["sets"] if name in x["object_rgba"]], rng)["object_rgba"][name]
+        rgba[name] = _jitter_rgba(c, rng)
+    return {"root": catalog["root"], "source": src, **look, "hide_floor": bool(hide_floor),
+            "object_rgba": rgba, "table_jitter": table_j, "sky_jitter": sky_j}
 
 
 def jitter_image(img: np.ndarray, j: dict) -> np.ndarray:
@@ -169,18 +243,39 @@ def set_images(root: str, name: str) -> tuple[np.ndarray, np.ndarray]:
     return read_rgb(d / "table.png"), sky_faces(read_rgb(d / "panorama.jpg"))
 
 
+@functools.lru_cache(maxsize=4)
+def _library_images(lib_dir: str, table: str, level: float, std_max: float, room: str, sky_level: float,
+                    yaw_deg: float) -> tuple[np.ndarray, np.ndarray]:
+    from .texture_library import room_ldr, table_tile
+    return table_tile(lib_dir, table, level, std_max), sky_faces(room_ldr(lib_dir, room, sky_level, yaw_deg))
+
+
+def look_images(look: dict) -> tuple[np.ndarray, np.ndarray, tuple[float, float]]:
+    """(table texture, skybox data, texture repeats (u along +x, v along -y) over the table
+    extent) of a look, before jitter: a real set's table.png covers its extent once; a
+    library tile repeats every `table_size_m`."""
+    L = look.get("library")
+    if L is None:
+        tab, sky = set_images(look["root"], look["set"])
+        return tab, sky, (1.0, 1.0)
+    tab, sky = _library_images(L["dir"], L["table"], L["table_level"], L["table_std_max"], L["room"],
+                               L["sky_level"], L["sky_yaw_deg"])
+    x0, x1, y0, y1 = look["table_rect"]
+    return tab, sky, ((x1 - x0) / L["table_size_m"][0], (y1 - y0) / L["table_size_m"][1])
+
+
 @functools.lru_cache(maxsize=8)
-def camera_gain(root: str, name: str, cam, width: int, height: int) -> np.ndarray:
-    """(height, width, 3) float32 gain of the set's camera: the real vignette (normalized at
-    VIGNETTE_FROM_DEG, applied beyond it) x the per-channel tone. `cam`: the KB8 camera at
-    width x height (rig.Rig.camera)."""
+def camera_gain(root: str, vignette_set: str, tone: tuple, cam, width: int, height: int) -> np.ndarray:
+    """(height, width, 3) float32 camera gain: the real vignette of `vignette_set` (normalized
+    at VIGNETTE_FROM_DEG, applied beyond it) x the per-channel `tone`. `cam`: the KB8 camera
+    at width x height (rig.Rig.camera)."""
     from .fisheye import layout
-    s = next(x for x in load_catalog(root)["sets"] if x["name"] == name)
+    s = next(x for x in load_catalog(root)["sets"] if x["name"] == vignette_set)
     th = layout(cam, width, height).theta_deg
     deg, g = np.asarray(s["vignette"]["theta_deg"], float), np.asarray(s["vignette"]["gain"], float)
     g0 = np.interp(VIGNETTE_FROM_DEG, deg, g)
     vig = np.where(th > VIGNETTE_FROM_DEG, np.clip(np.interp(th, deg, g) / g0, 0.0, 1.0), 1.0)
-    return (vig[..., None] * np.asarray(s["tone"], float)[None, None, :]).astype(np.float32)
+    return (vig[..., None] * np.asarray(tone, float)[None, None, :]).astype(np.float32)
 
 
 # --- scene ------------------------------------------------------------------------------------
@@ -192,17 +287,18 @@ def apply_to_spec(ms: mujoco.MjSpec, look: dict, T_world_L: np.ndarray) -> None:
     if not np.allclose(T[:3, :3], np.eye(3), atol=1e-9):
         raise NotImplementedError("from_demos look: the panorama assumes L axes = world axes")
     x0, x1, y0, y1 = look["table_rect"]
-    tab, _ = set_images(look["root"], look["set"])
+    tab, _, (ru, rv) = look_images(look)
     h, w = tab.shape[:2]
     ms.add_texture(name=NAMES["tex"], type=mujoco.mjtTexture.mjTEXTURE_2D, width=w, height=h,
                    builtin=mujoco.mjtBuiltin.mjBUILTIN_FLAT, rgb1=[0.5, 0.5, 0.5], rgb2=[0.5, 0.5, 0.5])
     mat = ms.add_material(name=NAMES["mat"], specular=0.0, shininess=0.0, reflectance=0.0)
     mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = NAMES["tex"]
     # quad in L at z = QUAD_LIFT; texture coordinate (u, v) = (0, 0) at the texture's first
-    # stored pixel (top-left of table.png = (x0, y1)), u along +x, v along -y
+    # stored pixel (top-left of table.png = (x0, y1)), u along +x, v along -y; a library tile
+    # repeats (ru, rv) times (the texture wraps)
     ms.add_mesh(name=NAMES["mesh"], inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL,
                 uservert=[x0, y1, 0, x1, y1, 0, x1, y0, 0, x0, y0, 0],
-                usertexcoord=[0, 0, 1, 0, 1, 1, 0, 1], userface=[0, 3, 2, 0, 2, 1])
+                usertexcoord=[0, 0, ru, 0, ru, rv, 0, rv], userface=[0, 3, 2, 0, 2, 1])
     ms.worldbody.add_geom(name=NAMES["geom"], type=mujoco.mjtGeom.mjGEOM_MESH, meshname=NAMES["mesh"],
                           material=NAMES["mat"], pos=(T[:3, 3] + [0, 0, QUAD_LIFT]).tolist(),
                           contype=0, conaffinity=0, mass=0, density=0, rgba=[1, 1, 1, 1])
@@ -236,7 +332,7 @@ def apply_to_model(model: mujoco.MjModel, look: dict, intensity: float, light_di
         model.light_specular[i] = LOOK_LIGHT["key_specular"]
         if model.light_type[i] == mujoco.mjtLightType.mjLIGHT_DIRECTIONAL:
             model.light_dir[i] = light_dir
-    tab, sky = set_images(look["root"], look["set"])
+    tab, sky, _ = look_images(look)
     tab, sky = jitter_image(tab, look["table_jitter"]), jitter_image(sky, look["sky_jitter"])
     n_sky = 0
     for i in range(model.ntex):

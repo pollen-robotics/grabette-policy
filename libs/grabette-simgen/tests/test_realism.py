@@ -43,14 +43,15 @@ def _write_set(root: Path) -> None:
 @pytest.fixture
 def catalog(tmp_path):
     _write_set(tmp_path / "realism")
-    for f in (realism.load_catalog, realism.set_images, realism.camera_gain):
+    for f in (realism.load_catalog, realism.set_images, realism.camera_gain, realism.real_ranges):
         f.cache_clear()
     return realism.load_catalog(str(tmp_path / "realism"))
 
 
 def _look(catalog) -> dict:
     zero = dict.fromkeys(realism.JITTER, 0.0)
-    return {"root": catalog["root"], "set": "s1", "table_rect": RECT, "hide_floor": True,
+    return {"root": catalog["root"], "source": "real", "set": "s1", "library": None, "table_rect": RECT,
+            "vignette_set": "s1", "tone": [1.0, 1.0, 1.0], "hide_floor": True,
             "object_rgba": RGBA, "table_jitter": zero, "sky_jitter": zero}
 
 
@@ -111,7 +112,7 @@ def test_textures_and_skybox_through_the_wrist_camera(catalog):
 
 def test_sample_look_deterministic_and_bounds_distractors(catalog):
     spec = load_task(RED_CUBE)
-    cfg = spec.environment.randomize.model_copy(update={"textures": spec.environment.randomize.textures.model_copy(
+    cfg = spec.environment.randomize.model_copy(update={"look_mix": None, "textures": spec.environment.randomize.textures.model_copy(
         update={"table": "from_demos", "floor": "from_demos"})})
     scene = SceneSample(poses={"cube": (0.2, 0.0, 0.0), "tray": (0.2, 0.3, 0.4)}, start_T_L=np.eye(4))
     a = sample_randomization(cfg, scene, spec, np.random.default_rng(5), [], catalog)
@@ -132,11 +133,11 @@ def test_look_keeps_camera_stream():
     """The look's child stream is the second spawn: the camera mount draw is the same as
     with procedural textures."""
     spec = load_task(RED_CUBE)
-    cfg = spec.environment.randomize
+    cfg = spec.environment.randomize.model_copy(update={"look_mix": None})
     proc = cfg.model_copy(update={"textures": cfg.textures.model_copy(update={"table": "procedural"})})
     mounts = [np.array([1.0, 0.0, 0.0]), np.array([0.0, 2.0, 0.0])]
     scene = SceneSample(poses={"cube": (0.2, 0.0, 0.0), "tray": (0.2, 0.3, 0.4)}, start_T_L=np.eye(4))
-    cat = {"root": "x", "sets": [{"name": "s1", "table_rect": RECT, "object_rgba": RGBA}]}
+    cat = {"root": "x", "sets": [{"name": "s1", "table_rect": RECT, "object_rgba": RGBA, "tone": [1.0, 1.0, 1.0]}]}
     demo = cfg.model_copy(update={"textures": cfg.textures.model_copy(update={"table": "from_demos", "floor": "none"})})
     for seed in range(5):
         a = sample_randomization(proc, scene, spec, np.random.default_rng(seed), mounts)

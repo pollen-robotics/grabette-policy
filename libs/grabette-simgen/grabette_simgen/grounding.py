@@ -713,6 +713,9 @@ def extract_grounding(clean_root: Path, raw_repo: str | None, cache_dir: Path,
         "rig": rig.to_meta(),                       # incl. the pose correction and cam0 dt
         "fingertip_crosscheck_m": xc,
         "object": obj_name,
+        # the task objects (shape, size, colour) the poses were localized with (Task 11b: a
+        # session grounded with another tray colour / size, read by realism_build)
+        "task_objects": None if spec is None else {n: o.model_dump(mode="json") for n, o in spec.objects.items()},
         "object_pose": (None if ospec is None else
                         f"{'vision (localize.py), fingertip fallback' if ospec.detect else 'fingertip'}; "
                         f"window [grasp - {VISION_FROM_S} s, grasp - {VISION_TO_S} s]"),

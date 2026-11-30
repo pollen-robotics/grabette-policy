@@ -150,8 +150,8 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
     `rng` is left exactly as without camera noise.
     looks: the task's realism catalog (`realism.load_catalog`, Grounding.realism), needed
     by textures.table: from_demos. The look is drawn from a second child stream (the
-    camera's stays the first child); its table extent bounds the distractors and its
-    distractors are muted colours."""
+    camera's stays the first child); its table extent bounds the distractors, drawn from a
+    third child stream (muted colours), so the parent stream does not depend on the look."""
     lo, hi = cfg.lighting.intensity
     intensity = float(rng.uniform(lo, hi))
     light_dir = _sample_unit_vector_in_cone(
@@ -165,8 +165,15 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
             raise ValueError("textures.table: from_demos needs the task's realism assets "
                              "(`simgen realism build`, Grounding.realism)")
         from .realism import sample_look
-        crng, lrng = rng.spawn(2)               # crng: the camera child below (first spawn)
-        look = sample_look(looks, lrng, hide_floor=cfg.textures.floor == "from_demos")
+        from .scene import default_table_rect
+        # crng: the camera child below (first spawn); drng: the distractors (Task 11b), so the
+        # look's table extent (rejection sampling inside it) never shifts the parent stream,
+        # i.e. the scene's later draws (the runner's style) do not depend on the look
+        crng, lrng, drng = rng.spawn(3)
+        look = sample_look(looks, lrng, hide_floor=cfg.textures.floor == "from_demos", mix=cfg.look_mix,
+                           fallback_rect=default_table_rect(spec))
+    else:
+        drng = rng
 
     cam = rng.uniform(-cfg.camera_jitter_m, cfg.camera_jitter_m, 3) \
         if cfg.camera_jitter_m > 0 else np.zeros(3)
@@ -176,7 +183,7 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
     x0, x1, y0, y1 = default_table_rect(spec) if look is None else look["table_rect"]
     sx, sy = x1 - x0, y1 - y0
     dcfg = cfg.distractors
-    n = int(rng.integers(dcfg.count[0], dcfg.count[1] + 1))
+    n = int(drng.integers(dcfg.count[0], dcfg.count[1] + 1))
     start_xy = np.asarray(scene.start_T_L)[:2, 3]
     keep_out = []      # (cx, cy, yaw, hx, hy) rectangles of avoided task objects
     for name in dcfg.avoid:
@@ -186,7 +193,7 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
 
     placed, dropped = [], []
     for _ in range(n):
-        d = _sample_distractor_shape(dcfg.shapes, dcfg.size, rng, muted=look is not None)
+        d = _sample_distractor_shape(dcfg.shapes, dcfg.size, drng, muted=look is not None)
         half = d["size"] / 2                      # max half-extent (box edge, cylinder/sphere diameter)
         clear = half + CLEARANCE_MARGIN
         reach = half * math.sqrt(2)               # circumscribed radius: bounds the yawed footprint
@@ -194,9 +201,9 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
             dropped.append(d)
             continue
         for _try in range(MAX_TRIES):
-            x = float(rng.uniform(x0 + reach, x1 - reach))
-            y = float(rng.uniform(y0 + reach, y1 - reach))
-            yaw = float(rng.uniform(-math.pi, math.pi))
+            x = float(drng.uniform(x0 + reach, x1 - reach))
+            y = float(drng.uniform(y0 + reach, y1 - reach))
+            yaw = float(drng.uniform(-math.pi, math.pi))
             if math.hypot(x - start_xy[0], y - start_xy[1]) < clear:
                 continue
             if any(_dist_point_rect(x, y, *k) < clear for k in keep_out):

@@ -143,15 +143,38 @@ class DistractorsSpec(_Model):
     avoid: list[str] = []                          # task objects to keep clear of
 
 
+class LookSourceSpec(_Model):
+    """One source of the from_demos look mix (Task 11b): real asset sets (`simgen realism
+    build`, drawn by their real episode count) or the CC0 library (texture_library.py)."""
+    weight: float = Field(gt=0)
+    sets: list[str] = []
+    library: bool = False
+
+    @model_validator(mode="after")
+    def _one_kind(self):
+        if bool(self.sets) == self.library:
+            raise ValueError("a look source has either `sets` or `library: true`")
+        return self
+
+
 class RandomizeSpec(_Model):
     """Per-episode visual randomization (all channels default to off)."""
     lighting: LightingSpec = LightingSpec()
     textures: TexturesSpec = TexturesSpec()
+    # textures.table: from_demos - per episode a look source drawn by weight (realism.sample_look);
+    # None: every real asset set, by its real episode count (Task 11a)
+    look_mix: dict[str, LookSourceSpec] | None = None
     distractors: DistractorsSpec = DistractorsSpec()
     camera_jitter_m: float = 0.0
     # wrist-camera rotation noise (deg, per axis, optical frame) added to a measured unit
     # mount drawn per episode (randomize.sample_randomization)
     camera_rot_jitter_deg: float = 0.0
+
+    @model_validator(mode="after")
+    def _mix_needs_demo_look(self):
+        if self.look_mix is not None and self.textures.table != "from_demos":
+            raise ValueError("look_mix needs textures.table: from_demos")
+        return self
 
 
 class EnvironmentSpec(_Model):
@@ -212,6 +235,8 @@ class TaskSpec(_Model):
         rnd = d["environment"]["randomize"]                   # same for an unset rotation noise
         if rnd.get("camera_rot_jitter_deg") == 0.0:
             rnd.pop("camera_rot_jitter_deg")
+        if rnd.get("look_mix") is None:                        # same for an unset look mix
+            rnd.pop("look_mix", None)
         canon = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canon.encode()).hexdigest()[:12]
 
