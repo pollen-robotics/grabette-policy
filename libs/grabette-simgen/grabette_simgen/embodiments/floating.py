@@ -74,6 +74,19 @@ OPEN_RAMP_S = 0.4
 # in 1/120 s steps. Result: 58.3 ms for both joints (task-10c report).
 TRACK_LEAD_S = 0.058
 
+# Wrist camera vs the gripper's own geometry (Task 11d). The camera's optical centre lies INSIDE
+# its module mesh (arducam_fisheye; first surface 3 mm away), which MuJoCo used to hide only by
+# its near clipping plane, znear x extent = 20.7 mm in a generated scene. That plane also cut the
+# white housing shell (grip_shell_r, 11.8 mm from the lens at the nominal mount) and showed its
+# inside and the navy Orbbec behind it in the bottom-left corner of every wrist image, where the
+# real frames show the white housing (task-11d report). Now the module is hidden from the render
+# (HIDDEN_GEOM_GROUP: not among the drawn groups 0-2; physics and the clearance check do not use
+# geom groups) and the near plane is WRIST_NEAR_M, below the closest housing surface over the
+# whole camera jitter range (test_wrist_view).
+CAMERA_MODULE_MESH = "arducam_fisheye"
+HIDDEN_GEOM_GROUP = 5
+WRIST_NEAR_M = 0.005
+
 
 class FloatingGripette:
     name = "floating"
@@ -91,8 +104,13 @@ class FloatingGripette:
 
     # --- scene ------------------------------------------------------------
     def edit_spec(self, ms: mujoco.MjSpec) -> None:
-        """Name the finger-tip collision geoms (meshes grip_soft_tip_r / distal_soft_tip)
-        and cap the finger actuators' torque at GRIP_TORQUE_CAP."""
+        """Name the finger-tip collision geoms (meshes grip_soft_tip_r / distal_soft_tip),
+        cap the finger actuators' torque at GRIP_TORQUE_CAP and hide the wrist camera's own
+        module from the render (CAMERA_MODULE_MESH -> HIDDEN_GEOM_GROUP)."""
+        module = [g for g in ms.geoms if g.meshname == CAMERA_MODULE_MESH]
+        if len(module) != 1:
+            raise ValueError(f"expected one geom on mesh '{CAMERA_MODULE_MESH}', got {len(module)}")
+        module[0].group = HIDDEN_GEOM_GROUP
         for name in self.finger_tip_geoms:
             mesh = name.removesuffix("_collision")
             hits = [g for g in ms.geoms if g.meshname == mesh and g.contype != 0]
@@ -120,7 +138,9 @@ class FloatingGripette:
         Simulation's signature.
         With a from_demos `look` (RandomizationSample.look), `render_camera` is the
         full-frame fisheye instead (fisheye.py: the whole KB8 frame at IMG_SIZE, the set's
-        vignette x tone gain), built at its first call (none for render=False runs)."""
+        vignette x tone gain), built at its first call (none for render=False runs).
+        The near clipping plane is set to WRIST_NEAR_M (MuJoCo's is znear x the scene extent)."""
+        model.vis.map.znear = WRIST_NEAR_M / model.stat.extent
         sim = Simulation.from_model(model, arm_joint_names=[])
         fish = FisheyeCamera(calib=self.rig.intrinsics)
         if (fish.pinhole_width, fish.pinhole_height) != (sim._fisheye.pinhole_width,
