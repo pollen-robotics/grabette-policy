@@ -307,7 +307,13 @@
                     <!-- Frame gripper_base -->
                     <site group="3" name="gripper_base" pos="-0 -0.0495 -0.0205" quat="0.5 -0.5 -0.5 -0.5"/>
                     <!-- Frame oak_l -->
-                    <site group="3" name="oak_l" pos="0.0530246 -0.078833 -0.0240486" quat="0.5 0.5 -0.5 0.5"/>
+                    <!-- HAND-CORRECTED 2026-12-01 to the Orbbec dataset pose frame P (Gemini dcam_left +
+                         rig hand-eye correction), pending the Onshape fix; the name stays oak_l (= gripette_core
+                         CONTROL_FRAME). Onshape export was pos="0.0530246 -0.078833 -0.0240486"
+                         quat="0.5 0.5 -0.5 0.5"; new = old . X, X = T_oakl_P = t (-12.049, -5.977, -11.446) mm,
+                         rotvec (-1.164, -0.593, -0.871) deg (grabette_simgen openarm.control_from_pose_frame,
+                         rig_corrections.json dcam_left, Task 21). Keep identical to robot.urdf joint oak_l_frame. -->
+                    <site group="3" name="oak_l" pos="0.0590019170979 -0.067387485573 -0.0360976345602" quat="0.506247530533 0.501263493063 -0.503817848719 0.488483289033"/>
                     <!-- Frame oak_r -->
                     <site group="3" name="oak_r" pos="0.0530246 -0.078833 -0.00404864" quat="0.5 0.5 -0.5 0.5"/>
                     <!-- Frame gripper_center -->
