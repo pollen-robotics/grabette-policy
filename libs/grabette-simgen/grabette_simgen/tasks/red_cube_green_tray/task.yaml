@@ -124,8 +124,12 @@ environment:
     # (rig cam0 mounts) + uniform [-1, 1] deg per axis (optical frame)
     camera_rot_jitter_deg: 1.0
 solver:
-  - pick: {object: cube, style: grounding}
-  - place: {object: cube, target: tray, style: grounding}
+  # approach_roll_cap_deg (Task 22, user ruling 2026-12-01): the demos grasp rolled about the
+  # approach axis (p10/p50/p90 -54/-36/-25 deg at the grasp, -63/-49/-38 at the release; task-20
+  # report), which drives the OpenArm wrist roll into its limit. Rolls within +-30 deg are kept,
+  # larger ones are brought back to +-30 (skills._roll_target); rolling to 0 breaks the pinch.
+  - pick: {object: cube, style: grounding, approach_roll_cap_deg: 30}
+  - place: {object: cube, target: tray, style: grounding, approach_roll_cap_deg: 30}
 success:
   all:
     - inside: {object: cube, container: tray}

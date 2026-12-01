@@ -734,3 +734,84 @@ def test_no_roll_param_is_unchanged():
     state.T_L = style.demo.T[0]
     a, b = pick(state, "cube", style), pick(state, "cube", style, approach_roll_deg=None)
     assert all(np.array_equal(x.T_L, y.T_L) and x.t == y.t for x, y in zip(a, b))
+
+
+# --- approach roll cap (Task 22) ---------------------------------------------------
+
+def test_roll_target_cap():
+    """The cap keeps |roll| <= cap (None: no correction) and brings larger rolls back to
+    sign(roll) x cap; a constant target and a cap together are refused."""
+    from grabette_simgen.skills import _roll_target
+    assert _roll_target(np.radians(-25.0), None, 30.0) is None
+    assert _roll_target(np.radians(29.9), None, 30.0) is None
+    assert np.degrees(_roll_target(np.radians(-36.0), None, 30.0)) == pytest.approx(-30.0)
+    assert np.degrees(_roll_target(np.radians(55.0), None, 30.0)) == pytest.approx(30.0)
+    assert np.degrees(_roll_target(np.radians(-36.0), -10.0, None)) == pytest.approx(-10.0)
+    assert _roll_target(np.radians(-36.0), None, None) is None
+    with pytest.raises(ValueError):
+        _roll_target(0.0, -10.0, 30.0)
+
+
+def _capped_plan(style, cap):
+    """(pick, place) waypoints from the synthetic demo's start, with approach_roll_cap_deg = cap."""
+    state = _state(CUBE, TRAY)
+    state.T_L = style.demo.T[0]
+    picked = pick(state, "cube", style, approach_roll_cap_deg=cap)
+    state.T_L, state.t = picked[-1].T_L, picked[-1].t
+    return picked, place(state, "cube", "tray", style, approach_roll_cap_deg=cap)
+
+
+def test_roll_cap_within_is_unchanged():
+    """A cap above the demo's grasp and release rolls changes nothing: the plan is the
+    unstraightened one, bit for bit."""
+    from grabette_simgen.skills import approach_roll
+    style = default_style()
+    style.demo = _synthetic_demo(style)
+    base_p, base_c = _plan(style)
+    roll = abs(np.degrees(approach_roll(base_p[-1].T_L[:3, :3])))
+    rel = abs(np.degrees(approach_roll(next(w for w in base_c if w.grip == "open").T_L[:3, :3])))
+    p, c = _capped_plan(style, max(roll, rel) + 1.0)
+    for a, b in ((base_p, p), (base_c, c)):
+        assert len(a) == len(b)
+        assert all(np.array_equal(x.T_L, y.T_L) and x.t == y.t and x.grip == y.grip for x, y in zip(a, b))
+
+
+def test_roll_cap_beyond(no_ease):
+    """A cap below the demo rolls: the grasp and the release are rolled to sign(roll) x cap
+    about their approach axes (z axes kept), the reach is untouched until the motion onset,
+    the retreat keeps the release's correction (its z axes are the unstraightened ones)."""
+    from grabette_simgen.skills import _grasp_straight, approach_roll
+    style = default_style()
+    style.demo = D = _synthetic_demo(style)
+    base_p, base_c = _plan(style)
+    r_grasp = np.degrees(approach_roll(base_p[-1].T_L[:3, :3]))
+    assert abs(r_grasp) > 15                           # the default style's grasp is rolled
+    cap = abs(r_grasp) - 10.0
+    p, c = _capped_plan(style, cap)
+    state = _state(CUBE, TRAY)
+    T_g, _, _, th = _grasp_straight(state, "cube", style, roll_cap_deg=cap)
+    assert np.degrees(th) == pytest.approx(np.sign(r_grasp) * cap - r_grasp, abs=1e-6)
+    np.testing.assert_allclose(p[-1].T_L, T_g, atol=1e-9)
+    assert np.degrees(approach_roll(p[-1].T_L[:3, :3])) == pytest.approx(np.sign(r_grasp) * cap, abs=1e-6)
+    np.testing.assert_allclose(p[-1].T_L[:3, 2], base_p[-1].T_L[:3, 2], atol=1e-9)
+    i0 = D.index(D.t_onset)
+    for k in range(1, i0 + 1):
+        np.testing.assert_allclose(p[k - 1].T_L, base_p[k - 1].T_L, atol=1e-9)
+    ic, ir = D.index(D.t_contact), D.index(D.t_release)
+    release = c[ir - ic - 1].T_L
+    assert c[ir - ic].grip == "open"
+    r_rel = np.degrees(approach_roll(base_c[ir - ic - 1].T_L[:3, :3]))
+    assert abs(r_rel) > cap
+    assert np.degrees(approach_roll(release[:3, :3])) == pytest.approx(np.sign(r_rel) * cap, abs=1e-6)
+    retreat, retreat0 = c[ir - ic + 2:], base_c[ir - ic + 2:]
+    assert len(retreat) == len(retreat0)
+    for w, w0 in zip(retreat, retreat0):
+        np.testing.assert_allclose(w.T_L[:3, 2], w0.T_L[:3, 2], atol=1e-6)
+
+
+def test_red_cube_task_caps_roll_at_30():
+    """Task 22 ruling: the red-cube task's pick and place cap the approach roll at 30 deg."""
+    spec = load_task(RED_CUBE)
+    params = {name: p for call in spec.solver for name, p in call.items()}
+    assert params["pick"]["approach_roll_cap_deg"] == 30
+    assert params["place"]["approach_roll_cap_deg"] == 30
