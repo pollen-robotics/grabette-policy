@@ -1404,8 +1404,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
+  <!-- HAND-CORRECTED 2026-12-01 to the Orbbec dataset pose frame P (Gemini dcam_left + rig
+       hand-eye correction), pending the Onshape fix; the name stays oak_l (= gripette_core
+       CONTROL_FRAME). Onshape export was xyz="0.0530246 -0.078833 -0.0240486" rpy="1.5708 -1.5708 0";
+       new = old . X, X = T_oakl_P = t (-12.049, -5.977, -11.446) mm, rotvec (-1.164, -0.593, -0.871) deg
+       (grabette_simgen openarm.control_from_pose_frame, rig_corrections.json dcam_left, Task 21).
+       Keep identical to robot.xml site oak_l. -->
   <joint name="oak_l_frame" type="fixed">
-    <origin xyz="0.0530246 -0.078833 -0.0240486" rpy="1.5708 -1.5708 0"/>
+    <origin xyz="0.0590019170979 -0.067387485573 -0.0360976345602" rpy="2.15816366411 -1.55239840612 -0.607687143771"/>
     <parent link="j8_a_2_step"/>
     <child link="oak_l"/>
     <axis xyz="0 0 0"/>

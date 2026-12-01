@@ -29,6 +29,8 @@ uv run python postprocess_mujoco.py            # REQUIRED after every generation
 
 > A re-export can silently regress collision classes, gains, axes, and joint ranges. After regenerating, verify the model in the sim (a `cartesian_square` run + a grasp episode) before trusting it — don't assume the export is drop-in.
 
+> **Hand edit pending the Onshape fix (2026-12-01):** the `oak_l` frame (the control frame) was moved by hand in robot.urdf and robot.xml to the Orbbec dataset pose frame (Gemini `dcam_left` + rig hand-eye correction). A re-export restores the old OAK pose until the CAD is corrected; `openarm_gripette_simu/tests/test_control_frame_orbbec.py` catches it.
+
 ## Attribution
 
 The arm description is derived from **OpenArm** (Enactic, Inc., Apache-2.0) —
