@@ -15,7 +15,9 @@ Contract (= the training data's, read from the checkpoint or the dataset; DECISI
   (frames.root_from_pose). A chunk-relative policy's offsets are composed onto the
   COMMANDED pose at the chunk start (= evaluate.py's integrator target, where its deltas
   cancel the reference) before that.
-  Gripper (g0, g1): raw real angles (proximal, distal, rad), or with a grasp projection
+  Gripper (g0, g1): raw real angles (proximal, distal, rad; commanded with no lead, unlike
+  generation's track mode, TRACK_LEAD_S ahead: raw replays lag the demo fingers ~2 frames),
+  or with a grasp projection
   (strategy, closure) decoded by grabette_dataset_tools' GraspProjection (the converter's
   code); then writer.real_grip_to_sim, clipped to the joint ranges (generation's close
   limits), through the eval's provisional servo model: command slew EVAL_FINGER_SPEED_RAD_S,
@@ -199,6 +201,9 @@ class SimEvalEnv:
         # sag^-1, sag = mocap^-1 . hand at frame 0. Replay of 50 pilot episodes (start
         # "record"): 48/50 succeed with it, 43/50 without (7 table_penetration; rotation
         # tracking error p50 0.62 vs 1.04 deg).
+        # Approximation: a constant BODY-frame offset, while gravity sag is world-frame (it
+        # points slightly wrong once the hand has rotated far from its frame-0 attitude); with
+        # start "record" it also holds the dynamic lag of the already-moving frame-0 hand.
         self.sag_inv = np.linalg.inv(np.linalg.inv(T_wP_mocap) @ self.T_wP0)
         self.cmd_pose = ANCHOR_POSE.copy()      # commanded re-anchored pose (6,)
         self.k = 0
@@ -435,7 +440,10 @@ def detect_grasp_projection(ckpt: Path) -> bool:
     if not files:
         raise ValueError(f"no normaliser stats in {ckpt}: cannot tell the gripper representation")
     amax = load_file(str(files[0]))["action.max"].flatten()[-2:]
-    return bool(all(float(v) <= 1.0 + 1e-3 for v in amax))
+    projected = bool(all(float(v) <= 1.0 + 1e-3 for v in amax))
+    print(f"grasp projection detection: action.max[-2:] = {[round(float(v), 4) for v in amax]} -> "
+          f"{'projected (strategy, closure)' if projected else 'raw angles'}", flush=True)
+    return projected
 
 
 def load_policy(checkpoint: str, device: str):
@@ -454,6 +462,10 @@ def load_policy(checkpoint: str, device: str):
     cfg = PreTrainedConfig.from_pretrained(str(ckpt))
     if hasattr(cfg, "compile_model"):
         cfg.compile_model = False
+    # lerobot's from_pretrained loads the weights on cfg.device (the TRAINING device saved in
+    # the checkpoint, "cuda" for HF Jobs runs) before any .to(): ask for the eval device here,
+    # or --device cpu still puts a big policy on the display GPU first
+    cfg.device = str(device)
     policy = get_policy_class(cfg.type).from_pretrained(str(ckpt), config=cfg)
     if cfg.type in ("pi05", "pi0"):
         policy = policy.to(dtype=torch.float32)
@@ -509,6 +521,13 @@ def run_episode(env: SimEvalEnv, agent, seed: int, timeout_s: float = TIMEOUT_S,
                 video: bool = False) -> tuple[dict, list]:
     """One closed-loop episode -> (per-episode result, video frames (wrist | third person))."""
     t0 = time.perf_counter()
+    try:
+        return _run_episode(env, agent, seed, timeout_s, video, t0)
+    finally:
+        env.close()                      # GL contexts released now, also on an exception
+
+
+def _run_episode(env, agent, seed, timeout_s, video, t0):
     obs = env.reset(seed, third_person=video)
     agent.reset(seed)
     frames = []
@@ -533,7 +552,6 @@ def run_episode(env: SimEvalEnv, agent, seed: int, timeout_s: float = TIMEOUT_S,
             res["reason"] = env.timeout_reason(info["predicates"])
     res.update(seed=int(seed), steps=env.k, time_s=env.k / FPS, n_inferences=agent.n_inferences,
                wall_s=time.perf_counter() - t0, **env.stats())
-    env.close()
     return res, frames
 
 
@@ -591,10 +609,11 @@ def write_mp4(path: Path, frames: list, fps: int = FPS) -> None:
 
 
 def evaluate(env: SimEvalEnv, agent, seeds, out: Path, n_video: int = 0,
-             timeout_s=TIMEOUT_S, log=print) -> dict:
+             timeout_s=TIMEOUT_S, log=print, extra: dict | None = None) -> dict:
     """Run `agent` on `seeds`, write out/episodes/*.json, out/videos/*.mp4 (the first
     n_video episodes) and out/summary.json; returns the summary. timeout_s: seconds, or a
-    callable seed -> seconds."""
+    callable seed -> seconds. extra: fields added to the summary (the replay dataset, the
+    replay ceiling a policy score is read against)."""
     out = Path(out)
     (out / "episodes").mkdir(parents=True, exist_ok=True)
     results = []
@@ -611,6 +630,6 @@ def evaluate(env: SimEvalEnv, agent, seeds, out: Path, n_video: int = 0,
         log(f"seed {seed}: {'ok' if res['success'] else res['reason']} "
             f"({res['time_s']:.1f} s sim, {res['wall_s']:.1f} s wall, "
             f"track p95 {res['track_pos_mm']['p95']:.1f} mm)")
-    summary = summarize(results)
+    summary = {**summarize(results), **(extra or {})}
     (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     return summary

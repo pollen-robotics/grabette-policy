@@ -1,4 +1,5 @@
 """`simgen` command line."""
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -437,10 +438,13 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
 @click.option("--device", default=None, help="Policy torch device [default: cuda if available].")
 @click.option("--timeout", "timeout_s", default=None, type=float,
               help="Policy episode limit, s of sim time [default: simeval.TIMEOUT_S].")
+@click.option("--ceiling", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="summary.json of a --replay run of the policy's training data: its rate (the "
+                   "env's ceiling for that data) is stored and printed next to the policy's.")
 @click.option("--embodiment", type=click.Choice(["floating"]), default="floating", show_default=True)
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
-             embodiment: str):
+             ceiling: Path | None, embodiment: str):
     """Closed-loop evaluation of a policy in TASK's generated scenes (simeval.py): success
     rate with a 95 % interval, failure reasons, mean episode time, per-episode JSON and
     sample videos."""
@@ -455,7 +459,17 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     spec = load_task(task)
     grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment, **_rig_kw(grounding))
+    extra = {}
+    if ceiling is not None:
+        c = json.loads(ceiling.read_text())
+        extra["replay_ceiling"] = {k: c.get(k) for k in ("success_rate", "ci95", "episodes",
+                                                         "replay_dataset")}
+        extra["replay_ceiling"]["summary"] = str(ceiling.resolve())
     if replay_root is not None:
+        if seed0 is not None or timeout_s is not None:
+            click.echo("note: --seed0 / --timeout are ignored with --replay (the dataset's seeds "
+                       "and record lengths are used)")
+        extra["replay_dataset"] = str(replay_root.resolve())
         contract = simeval.dataset_contract(replay_root)
         seeds_all, acts = simeval.dataset_episodes(replay_root)
         sel = evenly_spaced(len(seeds_all), episodes)
@@ -468,23 +482,34 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     else:
         import torch
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        if device == "cpu":
-            torch.set_num_threads(WORKERS_DEFAULT)      # leave the user cores (pool.py)
+        torch.set_num_threads(WORKERS_DEFAULT)          # leave the user cores (pool.py)
         agent = simeval.PolicyAgent.from_checkpoint(checkpoint, device, spec.language)
         contract = agent.contract
         s0 = simeval.EVAL_SEED0 if seed0 is None else seed0
         seeds = list(range(s0, s0 + episodes))
+        if s0 < simeval.EVAL_SEED0:
+            click.echo(f"warning: seeds {s0}..{s0 + episodes - 1} are below the held-out block "
+                       f"(>= {simeval.EVAL_SEED0}); generation/training seeds start at 0")
         timeout = simeval.TIMEOUT_S if timeout_s is None else timeout_s
         env = simeval.SimEvalEnv(spec, emb, grounding, contract)
     click.echo(f"contract: image {contract.image_hw}, gripper "
                f"{'(strategy, closure)' if contract.projection is not None else 'raw angles'}, "
                f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses")
-    s = simeval.evaluate(env, agent, seeds, out, n_video=video, timeout_s=timeout, log=click.echo)
+    s = simeval.evaluate(env, agent, seeds, out, n_video=video, timeout_s=timeout, log=click.echo,
+                         extra=extra)
     lo, hi = s["ci95"]
-    click.echo(f"{spec.name}: {s['successes']}/{s['episodes']} = {s['success_rate']:.0%} "
-               f"(95 % CI {lo:.0%}-{hi:.0%}), mean episode {s['mean_time_s']:.1f} s")
+    click.echo(f"{spec.name}: {s['successes']}/{s['episodes']} = {s['success_rate']:.1%} "
+               f"(95 % CI {lo:.1%}-{hi:.1%}), mean episode {s['mean_time_s']:.1f} s")
+    if "replay_ceiling" in s:
+        c = s["replay_ceiling"]
+        click.echo(f"  replay ceiling (the env on {c['replay_dataset'] or c['summary']}): {c['success_rate']:.1%} "
+                   f"(95 % CI {c['ci95'][0]:.1%}-{c['ci95'][1]:.1%}, {c['episodes']} episodes)")
+    elif checkpoint is not None:
+        click.echo("  no --ceiling given: read this rate against the env's replay ceiling of the "
+                   "training data (simgen eval --replay); pilot_v12: projected 92.6 %, raw 93.8 %")
     for reason, count in sorted(s["failure_reasons"].items(), key=lambda kv: -kv[1]):
         click.echo(f"  {count:4d}  {reason}")
     if s["invalid_start_seeds"]:
-        click.echo(f"  not counted (start already penetrating the table): {s['invalid_start_seeds']}")
+        click.echo(f"  not counted (start already penetrating the table; generation would count them "
+                   f"as table_penetration): {s['invalid_start_seeds']}")
     click.echo(f"-> {out}")

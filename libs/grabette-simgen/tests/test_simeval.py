@@ -146,10 +146,12 @@ def test_replay_pilot_episodes(tmp_path):
     lens = {seeds[i]: len(acts[i]) for i in sel}
     s = simeval.evaluate(env, agent, [seeds[i] for i in sel], tmp_path,
                          timeout_s=lambda sd: (lens[sd] - 1) / simeval.FPS + simeval.REPLAY_HOLD_S,
-                         log=lambda m: None)
+                         log=lambda m: None, extra={"replay_dataset": str(PILOT_RAW)})
     assert s["successes"] >= 4, s
     assert s["track_pos_mm_median_of_p50"] < 2.0, s
     assert len(list((tmp_path / "episodes").glob("*.json"))) == 5
+    import json
+    assert json.loads((tmp_path / "summary.json").read_text())["replay_dataset"] == str(PILOT_RAW)
 
 
 def test_eval_servo_model_is_eval_only():
@@ -246,9 +248,9 @@ def test_policy_agent_chunk_relative_decoding():
     assert agent.n_inferences == 3
 
 
-def test_tiny_act_checkpoint_loads(tmp_path):
-    """A (random-weight) chunk-relative ACT checkpoint saved like ACT/train.py loads through
-    load_policy: contract from the checkpoint, inverse step removed, one action decoded."""
+def _tiny_act_checkpoint(path):
+    """A random-weight chunk-relative ACT checkpoint saved like ACT/train.py (48x64 images,
+    projected gripper stats)."""
     import torch
     from grabette_chunkrel.chunk_relative_processor import insert_chunk_relative
     from lerobot.configs.types import FeatureType, PolicyFeature
@@ -271,10 +273,16 @@ def test_tiny_act_checkpoint_loads(tmp_path):
              "observation.state": st([0, 0], [1, 1]),
              img: {"mean": torch.full((3, 1, 1), 0.5), "std": torch.full((3, 1, 1), 0.25)}}
     pre, post = insert_chunk_relative(*make_act_pre_post_processors(cfg, stats))
-    ACTPolicy(cfg).save_pretrained(tmp_path)
-    pre.save_pretrained(tmp_path)
-    post.save_pretrained(tmp_path)
+    ACTPolicy(cfg).save_pretrained(path)
+    pre.save_pretrained(path)
+    post.save_pretrained(path)
 
+
+def test_tiny_act_checkpoint_loads(tmp_path):
+    """The checkpoint loads through load_policy: contract from the checkpoint, inverse step
+    removed, one action decoded."""
+    img = "observation.images.cam0"
+    _tiny_act_checkpoint(tmp_path)
     agent = simeval.PolicyAgent.from_checkpoint(str(tmp_path), "cpu", "task")
     c = agent.contract
     assert c.image_hw == (48, 64) and c.chunk_relative and c.projection is not None
@@ -283,6 +291,19 @@ def test_tiny_act_checkpoint_loads(tmp_path):
     agent.reset()
     a = agent.act(obs, simeval.ANCHOR_POSE)
     assert a.shape == (8,) and np.isfinite(a).all() and agent.n_inferences == 1
+
+
+def test_checkpoint_trained_on_cuda_loads_on_the_requested_device(tmp_path):
+    """A checkpoint whose saved config says device "cuda" (HF Jobs) is loaded on the device
+    asked for: lerobot loads the weights on config.device, so it must be set first."""
+    import json
+    _tiny_act_checkpoint(tmp_path)
+    cfg = json.loads((tmp_path / "config.json").read_text())
+    cfg["device"] = "cuda"
+    (tmp_path / "config.json").write_text(json.dumps(cfg))
+    policy, _pre, _post, _c = simeval.load_policy(str(tmp_path), "cpu")
+    assert policy.config.device == "cpu"
+    assert {p.device.type for p in policy.parameters()} == {"cpu"}
 
 
 def test_wilson():
