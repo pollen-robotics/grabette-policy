@@ -441,8 +441,18 @@ def gripper_R(heading: float, tilt: float) -> np.ndarray:
     return _rz(heading) @ R0
 
 
-def _grasp(state: SceneState, obj: str, style: SkillStyle):
-    """(T_L of the root at the grasp, object centre in L, unit approach direction in L)."""
+def _grasp(state: SceneState, obj: str, style: SkillStyle, roll_deg: float | None = None):
+    """(T_L of the root at the grasp, object centre in L, unit approach direction in L);
+    roll_deg: the straightened grasp's approach roll (Task 20, `_grasp_straight`)."""
+    return _grasp_straight(state, obj, style, roll_deg)[:3]
+
+
+def _grasp_straight(state: SceneState, obj: str, style: SkillStyle, roll_deg: float | None = None):
+    """`_grasp` + the straightening angle (rad) it applied: (T, centre, a, theta).
+    roll_deg None: the demo grasp (theta 0). Else (Task 20) the demo grasp is rolled about
+    its own approach axis through the object centre (`_body_roll`) by theta, so that its
+    `approach_roll` is roll_deg; its pitch, heading and the object centre's place between
+    the fingers are kept. The table-clearance raise comes after, on the final pose."""
     from .writer import real_grip_to_sim         # lazy: writer -> spec -> skills
     x, y, yaw = state.poses[obj]
     ospec = state.objects[obj]
@@ -458,10 +468,14 @@ def _grasp(state: SceneState, obj: str, style: SkillStyle):
     T_L_obj = np.eye(4)
     T_L_obj[:3, :3], T_L_obj[:3, 3] = Rpsi, centre
     T = T_L_obj @ np.asarray(style.grasp_T_obj, dtype=float)
+    theta = 0.0
+    if roll_deg is not None:
+        theta = _wrap_pi(math.radians(roll_deg) - approach_roll(T[:3, :3]))
+        T = _body_roll(T, (np.linalg.inv(T) @ np.r_[centre, 1.0])[:3], theta)
     # raise if any gripper geometry, visual meshes included (open, or at the close
     # target) would come within TABLE_CLEARANCE of the table
     _clear_table(T, [table_points_in_root(*q, state.scene_xml) for q in ((0.0, 0.0), q_sim)])
-    return T, centre, a / np.linalg.norm(a)
+    return T, centre, a / np.linalg.norm(a), theta
 
 
 def _clear_table(T: np.ndarray, point_sets) -> None:
@@ -497,6 +511,44 @@ def _minjerk(s):
     velocity and acceleration at both ends."""
     s = np.clip(s, 0.0, 1.0)
     return s ** 3 * (10.0 - 15.0 * s + 6.0 * s ** 2)
+
+
+# --- approach roll straightening (Task 20) ----------------------------------------
+# The demos approach the cube "crooked": rolled about the approach axis by -36 deg at the
+# contact (p10/p50/p90 -54/-36/-25 deg over 163 grounding episodes) and -49 deg at the
+# release, so that the pinch line (thumb -> finger, 34 deg off the jaw axis toward the
+# approach axis) is near horizontal. The OpenArm wrist roll saturates at its 37 deg IK limit
+# on such poses (task-20 report). With `approach_roll_deg` set on the pick / place skill
+# calls (task.yaml), the grasp / release poses are rolled about their own approach axis
+# (root z) through the object centre to that roll; along the warped paths the roll
+# correction is blended in with a minimum-jerk weight: over the demo's motion onset ->
+# pre-grasp for the reach (the window the start correction fades out in), over its
+# lift-off -> release for the carry (from the grasp's correction to the release's); the
+# retreat keeps the release's correction.
+
+def approach_roll(R: np.ndarray) -> float:
+    """Approach roll (rad) of a root rotation R (3,3) in L: the signed angle, right-handed
+    about the approach axis z, from the "straight" jaw axis x_ref = unit(z x up) to the jaw
+    axis x. Roll 0 = the jaw axis horizontal, i.e. the gripper only pitches and yaws (as
+    `gripper_R`). Undefined for a vertical z (the demo grasps pitch 30-49 deg below the horizon)."""
+    R = np.asarray(R, dtype=float)
+    x, z = R[:, 0], R[:, 2]
+    xr = np.cross(z, [0.0, 0.0, 1.0])
+    xr /= np.linalg.norm(xr)
+    return float(math.atan2(np.dot(np.cross(xr, x), z), np.dot(xr, x)))
+
+
+def _wrap_pi(a: float) -> float:
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def _body_roll(T: np.ndarray, o: np.ndarray, theta: float) -> np.ndarray:
+    """Root pose T (4,4) rotated by theta (rad) about its own z axis through the root-frame
+    point o (3,): T . [Rz(theta) | o - Rz(theta) o]. Keeps z (pitch, heading) and the point o."""
+    D = np.eye(4)
+    D[:3, :3] = _rz(theta)
+    D[:3, 3] = np.asarray(o, dtype=float) - D[:3, :3] @ np.asarray(o, dtype=float)
+    return np.asarray(T, dtype=float) @ D
 
 
 class _Chain:
@@ -687,12 +739,17 @@ def _eased(T0: np.ndarray, d: np.ndarray, off: np.ndarray, W: np.ndarray,
     return taus[order], np.array(poses)[order]
 
 
-def _reach_warp(state: SceneState, style: SkillStyle, T_grasp: np.ndarray):
+def _reach_warp(state: SceneState, style: SkillStyle, T_grasp: np.ndarray, roll_theta: float = 0.0,
+                pivot: np.ndarray | None = None):
     """Warped reach + push (module doc): ((offsets from state.t (n,), poses (n,4,4))
     of the demo samples after its frame 0 up to its contact, the last = T_grasp) or
     None (fallback), and info {"reason": None | "no_demo" | "no_motion" | "correction"
     | "clearance", "trans_frac": correction / chord, "rot_deg", "clearance_raise_m": the
-    largest z raise keeping the open gripper TABLE_CLEARANCE above the table}."""
+    largest z raise keeping the open gripper TABLE_CLEARANCE above the table}.
+    roll_theta (rad), pivot (3,): T_grasp is a grasp straightened by roll_theta about its
+    approach axis through the root-frame point pivot (Task 20, `_grasp_straight`): the
+    path is anchored on the unstraightened grasp and the roll blended in over the demo's
+    onset -> pre-grasp (minimum-jerk), so it still ends exactly at T_grasp."""
     D = style.demo
     if D is None:
         return None, {"reason": "no_demo"}
@@ -702,9 +759,12 @@ def _reach_warp(state: SceneState, style: SkillStyle, T_grasp: np.ndarray):
     t = np.asarray(D.t[:ic + 1], dtype=float)
     # the demo path in its object frame attached to the sim object: re-anchored so its
     # contact pose is the sim grasp (grasp_T_obj = that demo pose in its object frame)
-    P = T_grasp @ np.linalg.inv(D.T[ic]) @ D.T[:ic + 1]
+    T_anchor = T_grasp if not roll_theta else _body_roll(T_grasp, pivot, -roll_theta)
+    P = T_anchor @ np.linalg.inv(D.T[ic]) @ D.T[:ic + 1]
     # start correction: full until the motion onset, fading to 0 at the pre-grasp
     w = 1.0 - _minjerk((t - D.t_onset) / (D.t_pregrasp - D.t_onset))
+    if roll_theta:                                 # straightening: 0 until the onset, full at the pre-grasp
+        P = np.array([_body_roll(T, pivot, (1.0 - wi) * roll_theta) for T, wi in zip(P, w)])
     S = np.asarray(state.T_L, dtype=float)
     W, dp, dr = _corrected(P, S, w)
     chord = max(float(np.linalg.norm(T_grasp[:3, 3] - S[:3, 3])), 1e-9)
@@ -723,13 +783,18 @@ def _reach_warp(state: SceneState, style: SkillStyle, T_grasp: np.ndarray):
     return (off[1:], W[1:]), info
 
 
-def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_release: float):
+def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_release: float,
+                roll_deg: float | None = None):
     """Warped carry and retreat (module doc), from state.T_L (the grasp pose):
     ((carry offsets, poses), (retreat offsets, poses) or None) or None (fallback), offsets
     from the start of each part (the retreat starts at the release pose, the carry's
     last); info {"reason": None | "no_demo" | "no_vision" | "no_motion" | "correction" |
     "clearance" | "tray_wall", "trans_frac" (the correction before the release raise, over
-    the chord), "rot_deg", "clearance_raise_m", "release_raise_m"}."""
+    the chord), "rot_deg", "clearance_raise_m", "release_raise_m"}.
+    roll_deg (Task 20): the release pose's approach roll; the mapped demo path is rolled
+    about its approach axis through the held object's centre, from the grasp's roll
+    difference at the lift-off to roll_deg at the release (minimum-jerk), the retreat with
+    the release's correction. None: the demo's own rolls."""
     from .localize import tray_period
     from .writer import real_grip_to_sim         # lazy: writer -> spec -> skills
     D = style.demo
@@ -747,6 +812,11 @@ def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_r
     P = _tray_map(state.poses[target], D.tray_pose, tray_period(tspec)) @ D.T[ic:]
     # held object in the root frame, as `pick` grasped it (it rests on the table there)
     O = np.linalg.inv(T0) @ _pose_T(*state.poses[obj], z=_half_height(ospec))
+    if roll_deg is not None:                       # straightening (Task 20), about the held object's centre
+        th0 = _wrap_pi(approach_roll(T0[:3, :3]) - approach_roll(P[0, :3, :3]))
+        th1 = _wrap_pi(math.radians(roll_deg) - approach_roll(P[k, :3, :3]))
+        s = _minjerk((t - D.t_carry) / (D.t_release - D.t_carry))      # 1 from the release on
+        P = np.array([_body_roll(T, O[:3, 3], th0 + (th1 - th0) * si) for T, si in zip(P, s)])
     # scene mismatch (the fallback criterion): the grasp vs the mapped demo lift-off pose,
     # before the release raise (a rule, not a mismatch)
     dp = float(np.linalg.norm(T0[:3, 3] - P[0, :3, 3]))
@@ -791,16 +861,20 @@ def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_r
 # --- skills ------------------------------------------------------------------
 
 @register_skill("pick")
-def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoint]:
+def pick(scene_state: SceneState, object: str, style: SkillStyle,
+         approach_roll_deg: float | None = None) -> list[Waypoint]:
     """Reach the grasp pose, fingers open, along the style demo's warped hand path
     (fallback: start -> pre-grasp -> grasp, minimum-jerk), come to rest, pause
     PRE_CLOSE_PAUSE_S, then close with the hand still ("track": open -> the demo's
     closing-onset angles over OPEN_TO_ONSET_S, its closing ramp to contact, its
     squeeze (the last grip_traj_real angles) GRIP_SETTLE_S later). Ends at the grasp
-    pose holding that squeeze (a later "hold" keeps it)."""
-    T_grasp, _, a = _grasp(scene_state, object, style)
+    pose holding that squeeze (a later "hold" keeps it).
+    approach_roll_deg (Task 20, task.yaml): straighten the grasp to this approach roll
+    (`_grasp_straight`, blended in along the reach); None = the demo's roll."""
+    T_grasp, centre, a, theta = _grasp_straight(scene_state, object, style, approach_roll_deg)
     ch = _Chain(scene_state.T_L, scene_state.t, style)
-    warped, _ = _reach_warp(scene_state, style, T_grasp)
+    warped, _ = _reach_warp(scene_state, style, T_grasp, theta,
+                            (np.linalg.inv(T_grasp) @ np.r_[centre, 1.0])[:3])
     if warped is not None:
         # ends at rest at the grasp: eased (Task 10g). Its start is not: the demo hand is
         # ~still at frame 0 (step there p50 0.014 m/s over 100 mixed draws, under 0.02)
@@ -825,26 +899,30 @@ def pick(scene_state: SceneState, object: str, style: SkillStyle) -> list[Waypoi
 
 
 @register_skill("place")
-def place(scene_state: SceneState, object: str, target: str, style: SkillStyle) -> list[Waypoint]:
+def place(scene_state: SceneState, object: str, target: str, style: SkillStyle,
+          approach_roll_deg: float | None = None) -> list[Waypoint]:
     """Carry the held object along the style demo's warped carry (fallback: lift, carry
     over the target at transit height, lower it to `place_release_h` above the
     target's support, minimum-jerk), rest, open (settle_s, then grip_s), then retreat
     along the demo's tray-frame path (fallback: back out, up).
+    approach_roll_deg (Task 20, task.yaml): the warped release pose's approach roll
+    (`_carry_warp`); None = the demo's roll.
 
-    Assumes the object is held as `pick` grasped it (same gripper-object pose); the
-    fallback carry keeps the gripper orientation, so the object moves by pure translation.
+    Assumes the object is held as `pick` grasped it (same gripper-object pose: the
+    current pose `scene_state.T_L`); the fallback carry keeps the gripper orientation, so
+    the object moves by pure translation.
     """
-    T_grasp, c_pick, a = _grasp(scene_state, object, style)
+    _, c_pick, a = _grasp(scene_state, object, style)
     tx, ty, _ = scene_state.poses[target]
     z_release = _support_top(scene_state.objects[target]) + \
         _half_height(scene_state.objects[object]) + style.place_release_h
     T = scene_state.T_L
 
     def gripper_for(c):                          # gripper pose putting the object centre at c
-        return _moved(T_grasp, np.asarray(c) - c_pick)
+        return _moved(T, np.asarray(c) - c_pick)
 
     ch = _Chain(T, scene_state.t, style)
-    warped, _ = _carry_warp(scene_state, object, target, style, z_release)
+    warped, _ = _carry_warp(scene_state, object, target, style, z_release, approach_roll_deg)
     if warped is not None:                       # from rest at the grasp to rest at the release:
         D = style.demo                           # both ends eased (Task 10g)
         ic, ir = D.index(D.t_carry), D.index(D.t_release)

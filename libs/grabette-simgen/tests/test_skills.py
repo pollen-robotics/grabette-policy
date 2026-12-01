@@ -654,3 +654,83 @@ def test_warp_time_scale_follows_rotation():
     assert _scaled_dur(path(36.0), demo, 1.0, 0.0) == pytest.approx(1.2)          # total rotation
     assert _scaled_dur(path(30.0, peak_at=5), demo, 1.0, 0.0) > 1.4                # local peak
     assert _scaled_dur(path(90.0), demo, 1.0, 0.0) == pytest.approx(WARP_TIME_SCALE[1])
+
+
+# --- approach roll straightening (Task 20) ---------------------------------------
+
+def test_approach_roll_definition():
+    """gripper_R (jaw axis horizontal) has roll 0; rolling it about its own z by a gives a."""
+    from grabette_simgen.skills import approach_roll, gripper_R
+    for heading, tilt in [(0.0, 0.9), (1.2, 0.6), (-2.5, 1.1)]:
+        R = gripper_R(heading, tilt)
+        assert abs(approach_roll(R)) < 1e-9
+        for a in (-0.7, 0.3, 1.5):
+            assert approach_roll(R @ _rz(a)) == pytest.approx(a, abs=1e-9)
+
+
+def test_straightened_grasp_keeps_pitch_heading_and_object(monkeypatch):
+    """approach_roll_deg: the grasp is the demo grasp rolled about its approach axis (root z)
+    through the cube centre: roll = the target, z (pitch, heading) and the cube centre in the
+    root frame unchanged (table-clearance raise disabled here; it only adds a z shift)."""
+    import grabette_simgen.skills as sk
+    from grabette_simgen.skills import _grasp_straight, approach_roll
+    monkeypatch.setattr(sk, "TABLE_CLEARANCE", -1.0)
+    style = default_style()
+    for cube in [(0.20, 0.05, -0.4), (0.25, -0.05, 0.6)]:
+        state = _state(cube)
+        T0, c, _, th0 = _grasp_straight(state, "cube", style)
+        assert th0 == 0.0
+        for target in (0.0, -10.0):
+            T, _, _, th = _grasp_straight(state, "cube", style, target)
+            assert np.degrees(approach_roll(T[:3, :3])) == pytest.approx(target, abs=1e-6)
+            assert np.degrees(th) == pytest.approx(target - np.degrees(approach_roll(T0[:3, :3])), abs=1e-6)
+            np.testing.assert_allclose(T[:3, 2], T0[:3, 2], atol=1e-9)
+            np.testing.assert_allclose(np.linalg.inv(T) @ np.r_[c, 1.0], np.linalg.inv(T0) @ np.r_[c, 1.0],
+                                       atol=1e-9)
+
+
+def test_straightened_warp(no_ease):
+    """With approach_roll_deg 0 on pick and place: the reach is the demo's until its motion
+    onset, ends exactly at the straightened grasp and is the anchored demo path rolled by the
+    full correction from the pre-grasp on (same z axes); the carry starts at the grasp and the
+    release pose has roll 0; the retreat keeps the release's correction (rigid, same z axes as
+    the unstraightened retreat)."""
+    from grabette_simgen.skills import _body_roll, _grasp_straight, approach_roll
+    style = default_style()
+    style.demo = D = _synthetic_demo(style)
+    cube, tray = (0.23, 0.02, -0.25), (0.30, 0.25, 0.1)
+    start = _moved(D.T[0], [0.03, -0.02, 0.02])
+    base_p, base_c = _plan(style, cube, tray, start)
+    state = _state(cube, tray)
+    state.T_L = start
+    picked = pick(state, "cube", style, approach_roll_deg=0.0)
+    T_g, c, _, th = _grasp_straight(state, "cube", style, 0.0)
+    assert abs(np.degrees(th)) > 5                                   # the demo grasp is rolled
+    ic, ip, i0, ir = D.index(D.t_contact), D.index(D.t_pregrasp), D.index(D.t_onset), D.index(D.t_release)
+    for k in range(1, i0 + 1):                                       # untouched until the onset
+        np.testing.assert_allclose(picked[k - 1].T_L, base_p[k - 1].T_L, atol=1e-9)
+    np.testing.assert_allclose(picked[ic - 1].T_L, T_g, atol=1e-9)    # ends at the straight grasp
+    o = (np.linalg.inv(T_g) @ np.r_[c, 1.0])[:3]
+    anchored = _body_roll(T_g, o, -th) @ np.linalg.inv(D.T[ic]) @ D.T
+    for k in range(ip, ic + 1):                                      # full roll from the pre-grasp
+        np.testing.assert_allclose(picked[k - 1].T_L, _body_roll(anchored[k], o, th), atol=1e-9)
+        np.testing.assert_allclose(picked[k - 1].T_L[:3, 2], base_p[k - 1].T_L[:3, 2], atol=1e-6)
+    state.T_L, state.t = picked[-1].T_L, picked[-1].t
+    placed = place(state, "cube", "tray", style, approach_roll_deg=0.0)
+    release = placed[ir - ic - 1].T_L
+    assert placed[ir - ic].grip == "open"
+    assert abs(np.degrees(approach_roll(release[:3, :3]))) < 1e-6
+    retreat, retreat0 = placed[ir - ic + 2:], base_c[ir - ic + 2:]
+    assert len(retreat) == len(retreat0)
+    for w, w0 in zip(retreat, retreat0):
+        np.testing.assert_allclose(w.T_L[:3, 2], w0.T_L[:3, 2], atol=1e-6)
+
+
+def test_no_roll_param_is_unchanged():
+    """approach_roll_deg None (absent from task.yaml) = the pre-Task-20 plan, exactly."""
+    style = default_style()
+    style.demo = _synthetic_demo(style)
+    state = _state(CUBE, TRAY)
+    state.T_L = style.demo.T[0]
+    a, b = pick(state, "cube", style), pick(state, "cube", style, approach_roll_deg=None)
+    assert all(np.array_equal(x.T_L, y.T_L) and x.t == y.t for x, y in zip(a, b))
