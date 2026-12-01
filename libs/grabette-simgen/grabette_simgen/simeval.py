@@ -18,8 +18,9 @@ Contract (= the training data's, read from the checkpoint or the dataset; DECISI
   Gripper (g0, g1): raw real angles (proximal, distal, rad), or with a grasp projection
   (strategy, closure) decoded by grabette_dataset_tools' GraspProjection (the converter's
   code); then writer.real_grip_to_sim, clipped to the joint ranges (generation's close
-  limits), slew-limited so a full-range move takes CLOSE_RAMP_S / OPEN_RAMP_S (generation's
-  ramps), through the scene's torque-capped (GRIP_TORQUE_CAP) finger actuators.
+  limits), through the eval's provisional servo model: command slew EVAL_FINGER_SPEED_RAD_S,
+  finger actuators capped at EVAL_GRIP_CAP_NM (eval only; generation keeps its own ramps and
+  GRIP_TORQUE_CAP).
 * observation: `observation.images.cam0` = the 960x720 render resized to the contract size
   with swscale lanczos (the dataset conversion's `ffmpeg scale=W:H:flags=lanczos`);
   `observation.state` = the finger angles, sim -> real, with the generation's sensor noise
@@ -36,7 +37,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from .embodiments.floating import CLOSE_RAMP_S, FPS, IMG_SIZE, OPEN_RAMP_S, _pos_quat
+from .embodiments.floating import FPS, IMG_SIZE, _pos_quat
 from .frames import R_ANCHOR, T_to_pose, pose_from_root, pose_to_T, root_from_pose
 from .predicates import evaluate_success
 from .runner import (GRIP_NOISE_RAD, LEAD_TRIM_S, LIFT_CHECK_H, MAX_TABLE_PENETRATION, MAX_TRACK_ROT_DEG,
@@ -49,6 +50,19 @@ from .writer import real_grip_to_sim, sim_grip_to_real
 EVAL_SEED0 = 100_000
 TIMEOUT_S = 30.0            # policy episode limit (sim time); generated episodes are ~9 s p50
 REPLAY_HOLD_S = 3.0         # replay: the last action is held this long after the record
+# Provisional servo model of the Gripette fingers, EVAL ONLY (generation keeps its demo-tracked
+# closes, CLOSE_RAMP_S / OPEN_RAMP_S and GRIP_TORQUE_CAP 1.6 N.m; the scene XML is unchanged).
+# The real stack sends a decoded grasp-projection closure as a POSITION STEP to the STS3215
+# servos (no client ramp, no speed profile) under a torque limit of 0.25-0.5 of the servo
+# max, ~0.5-1.5 N.m (stall torque supply-dependent, not measured on the Gripette), and the
+# object stops the fingers. The sim position actuators have no speed limit and the finger
+# joints a 0.1 kg.m^2 armature: a full close (c = 1) slammed the cube out of the pinch at
+# ~4.8 rad/s (projected replay 134/500). Here the finger command moves at most
+# EVAL_FINGER_SPEED_RAD_S (the demonstrated closes peak at ~1.0 rad/s, real p50) and the
+# actuators are capped at EVAL_GRIP_CAP_NM: projected replay 463/500 (task-16 report).
+# To be replaced by an identified actuator model (e.g. Rhoban BAM's STS3215, if available).
+EVAL_FINGER_SPEED_RAD_S = 1.0
+EVAL_GRIP_CAP_NM = 0.8
 # Success = the task's predicates all true for this long (the generation evaluates once,
 # after a SETTLE_S open pause).
 SUCCESS_HOLD_S = SETTLE_S
@@ -148,6 +162,8 @@ class SimEvalEnv:
         self._lo = np.array([m.joint("proximal").range[0], m.joint("distal").range[0]])
         self._hi = np.array([m.joint("proximal").range[1], m.joint("distal").range[1]])
         self._table = m.geom(TABLETOP_GEOM).id
+        for a in ("proximal", "distal"):            # provisional servo torque (see above)
+            m.actuator_forcerange[m.actuator(a).id] = [-EVAL_GRIP_CAP_NM, EVAL_GRIP_CAP_NM]
         self._verts = _gripper_mesh_verts(m, idx.gripper_bodies)
         self._picked = [p["object"] for call in self.spec.solver for n, p in call.items()
                         if n == "pick"]
@@ -207,10 +223,7 @@ class SimEvalEnv:
         target = np.clip(real_grip_to_sim(grip_command_real(a[6:8], self.contract.projection)[None])[0],
                          self._lo, self._hi)
         dt = 1.0 / FPS
-        # generation's ramps: a full-range move takes CLOSE_RAMP_S closing (|q| grows),
-        # OPEN_RAMP_S opening
-        ramp = np.where(np.abs(target) > np.abs(self.grip_cmd), CLOSE_RAMP_S, OPEN_RAMP_S)
-        lim = (self._hi - self._lo) * dt / ramp
+        lim = EVAL_FINGER_SPEED_RAD_S * dt          # provisional servo speed (see above)
         self.grip_cmd = self.grip_cmd + np.clip(target - self.grip_cmd, -lim, lim)
         self._physics_step()
         self.k += 1

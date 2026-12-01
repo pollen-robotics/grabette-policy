@@ -152,6 +152,48 @@ def test_replay_pilot_episodes(tmp_path):
     assert len(list((tmp_path / "episodes").glob("*.json"))) == 5
 
 
+def test_eval_servo_model_is_eval_only():
+    """The provisional servo model (finger cap, command speed) applies to the eval env's
+    model only: a scene built for generation keeps GRIP_TORQUE_CAP and its ramps."""
+    from grabette_simgen.embodiments.floating import CLOSE_RAMP_S, GRIP_TORQUE_CAP
+    from grabette_simgen.scene import build_scene
+    from grabette_dataset_tools.grasp_projection import GraspProjection
+    spec, g, emb = _ctx()
+    env = simeval.SimEvalEnv(spec, emb, g, simeval.Contract(None, GraspProjection()), render=False)
+    env.reset(3)
+    m = env.sim.model
+    for a in ("proximal", "distal"):
+        np.testing.assert_allclose(m.actuator_forcerange[m.actuator(a).id],
+                                   [-simeval.EVAL_GRIP_CAP_NM, simeval.EVAL_GRIP_CAP_NM])
+    env.step(np.concatenate([env.cmd_pose, [0.5, 1.0]]))            # full close commanded
+    np.testing.assert_allclose(np.abs(env.grip_cmd), simeval.EVAL_FINGER_SPEED_RAD_S / simeval.FPS)
+    env.close()
+    scene, rand, _ = sample_episode(spec, g, 3, emb.rig)
+    gm, _ = build_scene(spec, emb, scene, rand)
+    for a in ("proximal", "distal"):
+        np.testing.assert_allclose(gm.actuator_forcerange[gm.actuator(a).id],
+                                   [-GRIP_TORQUE_CAP[a], GRIP_TORQUE_CAP[a]])
+    assert (GRIP_TORQUE_CAP["proximal"], CLOSE_RAMP_S) == (1.6, 0.4)
+
+
+@pytest.mark.skipif(not PILOT_GP.is_dir(), reason="pilot conversion absent")
+def test_replay_projected_pilot_episodes(tmp_path):
+    """The grasp-projected training actions (full close c = 1), replayed through the eval's
+    servo model, grasp and place (500-episode run: see the task-16 report)."""
+    spec, g, emb = _ctx()
+    seeds, acts = simeval.dataset_episodes(PILOT_GP)
+    sel = [0, 100, 200, 300, 400]
+    env = simeval.SimEvalEnv(spec, emb, g, simeval.dataset_contract(PILOT_GP), render=False,
+                             start="record")
+    assert env.contract.projection is not None
+    lens = {seeds[i]: len(acts[i]) for i in sel}
+    s = simeval.evaluate(env, simeval.ReplayAgent({seeds[i]: acts[i] for i in sel}),
+                         [seeds[i] for i in sel], tmp_path,
+                         timeout_s=lambda sd: (lens[sd] - 1) / simeval.FPS + simeval.REPLAY_HOLD_S,
+                         log=lambda m: None)
+    assert s["successes"] >= 4, s
+
+
 class _ChunkPolicy:
     """A stand-in LeRobot policy: chunks of a recorded absolute action stream, made
     chunk-relative as the training processor does (offsets from the chunk's first row),
