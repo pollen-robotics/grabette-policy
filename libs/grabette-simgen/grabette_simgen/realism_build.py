@@ -37,6 +37,7 @@ index.json records the sha256 of every file written, each look.json the sha256 o
 grounding (provenance). Needs
 EGL (masks and calibration render), CPU work in WORKERS_DEFAULT processes.
 """
+import functools
 import hashlib
 import json
 import math
@@ -617,19 +618,44 @@ def _collect_job(args) -> tuple[int, dict]:
 
 def gripper_masks(s: Session) -> dict[str, np.ndarray]:
     """{device: (IMG_H, IMG_W) bool} where the wrist image never sees the scene (step 1)."""
+    return {dev: m[0] for dev, m in _device_masks(s).items()}
+
+
+def housing_masks(s: Session) -> dict[str, np.ndarray]:
+    """{device: (IMG_H, IMG_W) bool} the static gripper housing (Task 11f): static in the real
+    frames AND covered by the sim gripper (as Task 11d's outline), not the dark lens corners,
+    eroded 9 px."""
+    return {dev: m[1] for dev, m in _device_masks(s).items()}
+
+
+@functools.lru_cache(maxsize=4)
+def _device_masks_cached(path: str) -> dict:
+    return _device_masks_uncached(_session(path))
+
+
+def _device_masks(s: Session) -> dict:
+    return _device_masks_cached(str(s.path.resolve()))
+
+
+def _device_masks_uncached(s: Session) -> dict:
+    """{device: (gripper mask, housing mask)} (gripper_masks, housing_masks)."""
     from .localize import TRAY_OCCLUSION_DISTAL, TRAY_OCCLUSION_PROXIMAL, gripper_occlusion_mask
     rng = np.random.default_rng(SEED)
     out = {}
     for dev in sorted({e.get("device_id") for e in s.g.episodes}, key=str):
         eps = [e["episode"] for e in s.g.episodes if e.get("device_id") == dev]
         eps = sorted(rng.choice(eps, size=min(MASK_EPISODES, len(eps)), replace=False).tolist())
-        grey = []
+        grey, resid = [], []
         for ep in eps:
             n = len(s.actions[ep])
+            g_ep = []
             for k in sorted(rng.choice(n, size=min(MASK_FRAMES, n), replace=False).tolist()):
                 f = s.frames(ep, k, k).get(k)
                 if f is not None:
-                    grey.append(cv2.cvtColor(f, cv2.COLOR_RGB2GRAY).astype(np.float32))
+                    g_ep.append(cv2.cvtColor(f, cv2.COLOR_RGB2GRAY).astype(np.float32))
+            grey += g_ep
+            if g_ep:      # within-episode change (the housing's level changes between rooms)
+                resid += [g - np.mean(g_ep, axis=0) for g in g_ep]
         static = (np.stack(grey).std(axis=0) < STATIC_STD).astype(np.uint8)
         n_cc, lab, st, _ = cv2.connectedComponentsWithStats(static)
         big = np.isin(lab, [i for i in range(1, n_cc) if st[i, cv2.CC_STAT_AREA] > 3000])
@@ -637,7 +663,12 @@ def gripper_masks(s: Session) -> dict[str, np.ndarray]:
         band = np.zeros_like(sim)
         band[int(GRIPPER_BAND * IMG_H):] = True
         m = (big | sim | band).astype(np.uint8)
-        out[dev] = cv2.dilate(m, np.ones((13, 13), np.uint8)) > 0
+        # housing: static within the episodes (its level changes between bright and dark rooms),
+        # covered by the sim gripper, not the black lens corners
+        steady = np.sqrt(np.mean(np.square(resid), axis=0)) < STATIC_STD
+        dark = np.stack(grey).mean(axis=0) < 40
+        body = cv2.erode((steady & sim & ~dark).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        out[dev] = (cv2.dilate(m, np.ones((13, 13), np.uint8)) > 0, body)
     return out
 
 
@@ -707,17 +738,10 @@ def _hue_of(rgba) -> str:
     return "red" if rgba[0] > max(rgba[1], rgba[2]) else "green"
 
 
-def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict, log) -> dict:
-    """Module doc, step 5: tone and object colours of set `name` (its look.json must exist with
-    tone [1, 1, 1] and the spec's colours). Returns {"tone", "object_rgba", "check"}."""
-    from .embodiments.floating import FloatingGripette
-    from .randomize import RandomizationSample
-    from .replay import scene_from_episode
-    from .scene import build_scene
-    from .writer import real_grip_to_sim
-    emb = FloatingGripette(s.rig)
+def _calib_setup(s: Session, spec, fused: dict, log):
+    """Calibration episodes (registered, closest to the reference L first), the measured objects
+    and the session's objects of another colour (masked, not measured)."""
     reg = fused["registration"]
-    # registered episodes closest to the reference L (identity) first
     cand = sorted((k for k in map(int, reg) if k in s.by_id),
                   key=lambda k: (np.linalg.norm(np.asarray(reg[str(k)]["A"])[:, 2]) + abs(reg[str(k)]["yaw"]), k))
     eps = cand[:CALIB_EPISODES]
@@ -731,80 +755,102 @@ def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict,
     objects = {n: o for n, o in objects.items() if n not in foreign}
     if foreign:
         log(f"  not measured (other colour in this session): {sorted(foreign)}")
+    return eps, objects, foreign
 
-    def render_pass(tone, rgba) -> tuple[list, list, dict]:
-        look_json = root / name / "look.json"
-        d = json.loads(look_json.read_text())
-        d["tone"], d["object_rgba"] = [float(v) for v in tone], rgba
-        look_json.write_text(json.dumps(d, indent=1) + "\n")
-        realism.load_catalog.cache_clear()
-        realism.camera_gain.cache_clear()
-        look = {"root": str(root), "source": name, "set": name, "library": None, "table_rect": fused["rect"],
-                "vignette_set": name, "tone": [float(v) for v in tone], "hide_floor": True,
-                "object_rgba": rgba, "table_jitter": dict.fromkeys(realism.JITTER, 0.0),
-                "sky_jitter": dict.fromkeys(realism.JITTER, 0.0)}
-        real, sim, obj = [], [], {n: {"real": [], "sim": []} for n in objects}
-        for ep in eps:
-            e = s.by_id[ep]
-            A = np.asarray(reg[str(ep)]["A"])                    # L_e -> L_ref (planar)
-            T_ref = np.eye(4)
-            T_ref[:2, :2], T_ref[:2, 3] = A[:, :2], A[:, 2]
-            dyaw = math.atan2(A[1, 0], A[0, 0])
-            scene = scene_from_episode(spec, e, s.rig)
-            scene = replace(scene, poses={n: (*(A[:, :2] @ np.asarray(p[:2]) + A[:, 2]), p[2] + dyaw)
-                                          for n, p in scene.poses.items()})
-            rand = RandomizationSample(light_intensity=1.0, light_dir=np.array([0.0, 0.0, -1.0]),
-                                       table_texture=None, floor_texture=None, look=look)
-            model, _ = build_scene(spec, emb, scene, rand)
-            sim_ = emb.make_sim(model, look=look)
-            n = len(s.actions[ep])
-            g = int(e["grasp_frame"])
-            # demo moments + every CALIB_STEP-th frame: the tone sees the whole episode's views
-            # (Task 11b fix round 1: with the 4 moments only, s3 renders came out darker than the
-            # real frames over whole episodes)
-            moments = {2, max(0, g // 2), max(0, g - 20), min(n - 1, int(e["release_frame"]) + 10)}
-            ks = sorted(moments | set(range(0, n, CALIB_STEP)))
-            F = {k: s.frames(ep, k, k).get(k) for k in ks}
-            roots = s.root_at(ep, ks)
-            T_rc = s.camera_in_root(ep)
-            mask = masks[e.get("device_id")]
-            for k in ks:
-                if F[k] is None:
-                    continue
-                emb.reset(sim_, scene)
-                Tw = emb.T_world_L(scene) @ T_ref @ roots[k]
-                q = np.zeros(4)
-                mujoco.mju_mat2Quat(q, np.ascontiguousarray(Tw[:3, :3]).ravel())
-                m, d_ = sim_.model, sim_.data
-                mid = int(m.body("grabette_mocap").mocapid[0])
-                d_.mocap_pos[mid], d_.mocap_quat[mid] = Tw[:3, 3], q
-                adr = m.joint("grabette_freejoint").qposadr[0]
-                d_.qpos[adr:adr + 3], d_.qpos[adr + 3:adr + 7] = Tw[:3, 3], q
-                sim_.reset_joints(real_grip_to_sim(s.actions[ep][k:k + 1, 6:8])[0])
-                img = sim_.render_camera(out_size=(IMG_W, IMG_H))
-                T_cam = T_ref @ roots[k] @ T_rc
-                keep = np.ones((IMG_H, IMG_W), bool)
-                for oname, fspec in foreign.items():
-                    for o in (fspec, spec.objects[oname]):
-                        sil = _silhouette(s.cam, T_cam, _footprint_corners(o, scene.poses[oname]))
-                        keep &= ~(cv2.dilate(sil.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)
-                real.append(F[k][keep].mean(0))
-                sim.append(img[keep].mean(0))
-                if k > g - 1 or k not in moments:              # objects: the demo moments before the grasp
-                    continue
-                hsv = cv2.cvtColor(F[k], cv2.COLOR_RGB2HSV)
-                for oname, ospec in objects.items():
-                    sil = _silhouette(s.cam, T_cam, _footprint_corners(ospec, scene.poses[oname]))
-                    sel = sil & ~mask & _HUE[_hue_of(ospec.rgba)](hsv[..., 0].astype(int), hsv[..., 1])
-                    if sel.sum() >= 50:
-                        obj[oname]["real"].append(np.median(F[k][sel], axis=0))
-                        obj[oname]["sim"].append(np.median(img[sel], axis=0))
-            if sim_.full_frame is not None:
-                sim_.full_frame.close()
-        return real, sim, obj
 
+def _render_pass(s: Session, spec, root: Path, name: str, fused: dict, masks: dict, eps, objects, foreign,
+                 tone, rgba) -> tuple[list, list, dict, list]:
+    """Sim renders of set `name` (its look.json rewritten with `tone`, `rgba`) at the calibration
+    frames vs the real frames: whole-image means (real, sim), object medians, and per frame
+    (episode, real, sim) mean grey of the room band ROOM_TOP (room_tone).
+    The renders use the look's nominal light (LOOK_LIGHT, no light rig): the rig (Task 11e,
+    randomize.sample_light_rig) normalizes the table top's light to it, so the tone measured
+    here holds under the rig; the room band is the unlit skybox."""
+    from .embodiments.floating import FloatingGripette
+    from .randomize import RandomizationSample
+    from .replay import scene_from_episode
+    from .scene import build_scene
+    from .writer import real_grip_to_sim
+    emb = FloatingGripette(s.rig)
+    reg = fused["registration"]
+    look_json = root / name / "look.json"
+    d = json.loads(look_json.read_text())
+    d["tone"], d["object_rgba"] = [float(v) for v in tone], rgba
+    look_json.write_text(json.dumps(d, indent=1) + "\n")
+    realism.load_catalog.cache_clear()
+    realism.camera_gain.cache_clear()
+    look = {"root": str(root), "source": name, "set": name, "library": None, "table_rect": fused["rect"],
+            "vignette_set": name, "tone": [float(v) for v in tone], "hide_floor": True,
+            "object_rgba": rgba, "table_jitter": dict.fromkeys(realism.JITTER, 0.0),
+            "sky_jitter": dict.fromkeys(realism.JITTER, 0.0)}
+    real, sim, obj, tops = [], [], {n: {"real": [], "sim": []} for n in objects}, []
+    for ep in eps:
+        e = s.by_id[ep]
+        A = np.asarray(reg[str(ep)]["A"])                    # L_e -> L_ref (planar)
+        T_ref = np.eye(4)
+        T_ref[:2, :2], T_ref[:2, 3] = A[:, :2], A[:, 2]
+        dyaw = math.atan2(A[1, 0], A[0, 0])
+        scene = scene_from_episode(spec, e, s.rig)
+        scene = replace(scene, poses={n: (*(A[:, :2] @ np.asarray(p[:2]) + A[:, 2]), p[2] + dyaw)
+                                      for n, p in scene.poses.items()})
+        rand = RandomizationSample(light_intensity=1.0, light_dir=np.array([0.0, 0.0, -1.0]),
+                                   table_texture=None, floor_texture=None, look=look)
+        model, _ = build_scene(spec, emb, scene, rand)
+        sim_ = emb.make_sim(model, look=look)
+        n = len(s.actions[ep])
+        g = int(e["grasp_frame"])
+        # demo moments + every CALIB_STEP-th frame: the tone sees the whole episode's views
+        # (Task 11b fix round 1: with the 4 moments only, s3 renders came out darker than the
+        # real frames over whole episodes)
+        moments = {2, max(0, g // 2), max(0, g - 20), min(n - 1, int(e["release_frame"]) + 10)}
+        ks = sorted(moments | set(range(0, n, CALIB_STEP)))
+        F = {k: s.frames(ep, k, k).get(k) for k in ks}
+        roots = s.root_at(ep, ks)
+        T_rc = s.camera_in_root(ep)
+        mask = masks[e.get("device_id")]
+        for k in ks:
+            if F[k] is None:
+                continue
+            emb.reset(sim_, scene)
+            Tw = emb.T_world_L(scene) @ T_ref @ roots[k]
+            q = np.zeros(4)
+            mujoco.mju_mat2Quat(q, np.ascontiguousarray(Tw[:3, :3]).ravel())
+            m, d_ = sim_.model, sim_.data
+            mid = int(m.body("grabette_mocap").mocapid[0])
+            d_.mocap_pos[mid], d_.mocap_quat[mid] = Tw[:3, 3], q
+            adr = m.joint("grabette_freejoint").qposadr[0]
+            d_.qpos[adr:adr + 3], d_.qpos[adr + 3:adr + 7] = Tw[:3, 3], q
+            sim_.reset_joints(real_grip_to_sim(s.actions[ep][k:k + 1, 6:8])[0])
+            img = sim_.render_camera(out_size=(IMG_W, IMG_H))
+            T_cam = T_ref @ roots[k] @ T_rc
+            keep = np.ones((IMG_H, IMG_W), bool)
+            for oname, fspec in foreign.items():
+                for o in (fspec, spec.objects[oname]):
+                    sil = _silhouette(s.cam, T_cam, _footprint_corners(o, scene.poses[oname]))
+                    keep &= ~(cv2.dilate(sil.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)
+            real.append(F[k][keep].mean(0))
+            sim.append(img[keep].mean(0))
+            tops.append((ep, _room_grey(F[k]), _room_grey(img)))
+            if k > g - 1 or k not in moments:              # objects: the demo moments before the grasp
+                continue
+            hsv = cv2.cvtColor(F[k], cv2.COLOR_RGB2HSV)
+            for oname, ospec in objects.items():
+                sil = _silhouette(s.cam, T_cam, _footprint_corners(ospec, scene.poses[oname]))
+                sel = sil & ~mask & _HUE[_hue_of(ospec.rgba)](hsv[..., 0].astype(int), hsv[..., 1])
+                if sel.sum() >= 50:
+                    obj[oname]["real"].append(np.median(F[k][sel], axis=0))
+                    obj[oname]["sim"].append(np.median(img[sel], axis=0))
+        if sim_.full_frame is not None:
+            sim_.full_frame.close()
+    return real, sim, obj, tops
+
+
+def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict, log) -> dict:
+    """Module doc, step 5: tone and object colours of set `name` (its look.json must exist with
+    tone [1, 1, 1] and the spec's colours). Returns {"tone", "object_rgba", "check", "room_frames"}."""
+    eps, objects, foreign = _calib_setup(s, spec, fused, log)
     base = {n: [float(v) for v in o.rgba] for n, o in objects.items()}
-    real, sim, obj = render_pass([1.0, 1.0, 1.0], base)
+    real, sim, obj, _ = _render_pass(s, spec, root, name, fused, masks, eps, objects, foreign, [1.0, 1.0, 1.0], base)
     R, S = np.mean(real, axis=0), np.mean(sim, axis=0)
     tone = (R / S).round(4)
     rgba, colours = {}, {}
@@ -819,13 +865,133 @@ def calibrate(s: Session, spec, root: Path, name: str, fused: dict, masks: dict,
         colours[n] = {"frames": len(o["real"]), "real_median": r_med.round(1).tolist(),
                       "sim_median_spec_rgba": s_med.round(1).tolist()}
     log(f"  tone {tone.tolist()} (real mean {R.round(1).tolist()}, sim {S.round(1).tolist()}), rgba {rgba}")
-    real2, sim2, obj2 = render_pass(tone, rgba)
+    real2, sim2, obj2, tops = _render_pass(s, spec, root, name, fused, masks, eps, objects, foreign, tone, rgba)
     check = {"frames": len(real2), "episodes": eps, "real_mean": np.mean(real2, 0).round(2).tolist(),
              "sim_mean_before": S.round(2).tolist(), "sim_mean_after": np.mean(sim2, 0).round(2).tolist(),
              "objects": {n: dict(colours[n] or {}, sim_median_after=(np.median(o["sim"], 0).round(1).tolist()
                                                                      if o["sim"] else None))
                          for n, o in obj2.items()}}
-    return {"tone": tone.tolist(), "object_rgba": rgba, "check": check}
+    return {"tone": tone.tolist(), "object_rgba": rgba, "check": check, "room_frames": tops}
+
+
+# --- room tone (Task 11f) --------------------------------------------------------------------------
+# The room skybox (panorama.jpg, the per-direction median of the session's frames) is unlit; the
+# real sessions mix a bright room with a dark one (room lights off, lamps near the table: the
+# camera's auto-exposure then shows a darker room and a brighter gripper housing at the same
+# table brightness; Task 11e review). Per set, look.json "room" (room_tone):
+#   dark_share the share of the session's real dark-room episodes (room_tone: dark room band AND
+#              bright housing); randomize.sample_light_rig draws the regime with this share
+#   sky_gain   skybox gain to the real BRIGHT room: real / sim mean grey of the room band ROOM_TOP
+#              over the calibration frames of bright-room episodes; with fewer than
+#              ROOM_MIN_EPISODES of them, over all calibration frames x the session's bright / all
+#              real band medians (when it has ROOM_MIN_EPISODES bright episodes)
+#   dark_sky   the dark / bright real room band medians (dark / all when the session has fewer
+#              than ROOM_MIN_EPISODES bright episodes); None when fewer dark ones
+#              (realism.sample_look borrows another set's)
+# realism.apply_to_model multiplies the skybox by sky_gain (x dark_sky in a dark-room episode).
+ROOM_TOP = (slice(40, 160), slice(240, 720))   # rows / cols at IMG_W x IMG_H: the band above the table
+# a dark-room episode: real room band median below ROOM_DARK_BAND and housing median (housing_masks,
+# a mostly near-white region) above ROOM_DARK_HOUSING (s1: band 41-107 vs 112-171, housing p5 209 in
+# the dark-band episodes; s3 housing <= 188, s2 >= 206; scratchpad t11f/split.json)
+ROOM_DARK_BAND = 110.0
+ROOM_DARK_HOUSING = 200.0
+ROOM_EVERY = 30              # real frames per episode for the split: every this many
+ROOM_MIN_EPISODES = 3
+
+
+def _room_grey(img: np.ndarray) -> float:
+    return float(cv2.cvtColor(np.ascontiguousarray(img[ROOM_TOP]), cv2.COLOR_RGB2GRAY).mean())
+
+
+def room_split(s: Session, stride: int = 2) -> dict[int, tuple[float, float]]:
+    """{episode: (room band, housing) median grey over every ROOM_EVERY-th real frame}, every
+    `stride`-th grounding episode."""
+    body = housing_masks(s)
+    out = {}
+    for e in s.g.episodes[::stride]:
+        F = s.frames(e["episode"])
+        m = body[e.get("device_id")]
+        ks = sorted(F)[::ROOM_EVERY]
+        out[e["episode"]] = (float(np.median([_room_grey(F[k]) for k in ks])),
+                             float(np.median([cv2.cvtColor(F[k], cv2.COLOR_RGB2GRAY)[m].mean() for k in ks])))
+    return out
+
+
+def room_tone(split: dict[int, tuple[float, float]], frames: list) -> dict:
+    """look.json "room" of a set from its real split (room_split) and its calibration frames
+    ((episode, real band grey, sim band grey) of calibrate / _render_pass). A dark-room episode:
+    room band median < ROOM_DARK_BAND and housing median > ROOM_DARK_HOUSING (the two move in
+    opposite directions with the room light: s1 correlation -0.73, task-11f report)."""
+    eps = list(split)
+    band = np.array([split[e][0] for e in eps])
+    house = np.array([split[e][1] for e in eps])
+    dark = (band < ROOM_DARK_BAND) & (house > ROOM_DARK_HOUSING)
+    n_dark, n_bright = int(dark.sum()), int((~dark).sum())
+    bright_eps = {e for e, d in zip(eps, dark) if not d}
+    fb = [(r, s_) for ep, r, s_ in frames if ep in bright_eps]
+    calib_bright = len({ep for ep, _, _ in frames if ep in bright_eps})
+    if calib_bright >= ROOM_MIN_EPISODES:          # sim sky -> the real bright room, same frames
+        gain = float(np.mean([r for r, _ in fb]) / np.mean([s_ for _, s_ in fb]))
+    else:                                          # all calibration frames, then all -> bright room
+        gain = float(np.mean([r for _, r, _ in frames]) / np.mean([s_ for _, _, s_ in frames]))
+        if n_bright >= ROOM_MIN_EPISODES:
+            gain *= float(np.median(band[~dark]) / np.median(band))
+    if n_dark < ROOM_MIN_EPISODES:
+        dark_sky = None
+    elif n_bright < ROOM_MIN_EPISODES:
+        dark_sky = round(float(np.median(band[dark]) / np.median(band)), 4)    # gain is the all-room one
+    else:
+        dark_sky = round(float(np.median(band[dark]) / np.median(band[~dark])), 4)
+
+    def med(x):
+        return round(float(np.median(x)), 1) if len(x) else None
+    return {"sky_gain": round(gain, 4), "dark_share": round(float(dark.mean()), 4), "dark_sky": dark_sky,
+            "real_band_median": {"all": med(band), "bright": med(band[~dark]), "dark": med(band[dark])},
+            "real_housing_median": {"bright": med(house[~dark]), "dark": med(house[dark])},
+            "episodes": len(eps), "calibration_bright_episodes": calib_bright,
+            "dark_band": ROOM_DARK_BAND, "dark_housing": ROOM_DARK_HOUSING, "every": ROOM_EVERY}
+
+
+
+def room(task: Path, log=print) -> dict:
+    """`simgen realism room`: (re)compute the "room" block of every existing asset set of the task
+    (room_split + one calibration render pass at the set's stored tone and colours; the tone,
+    colours and other assets are unchanged). Returns {set: room}."""
+    from .grounding import grounding_path
+    from .spec import load_task
+    spec = load_task(task)
+    root = realism.realism_dir(grounding_path(task, spec))
+    out = {}
+    for name in json.loads((root / realism.INDEX).read_text())["sets"]:
+        look_json = root / name / "look.json"
+        look = json.loads(look_json.read_text())
+        s = _session((root / look["provenance"]["grounding"]).resolve())
+        masks = gripper_masks(s)
+        fused = {"registration": look["registration"], "rect": look["table_rect"]}
+        eps, objects, foreign = _calib_setup(s, spec, fused, log)
+        *_, tops = _render_pass(s, spec, root, name, fused, masks, eps, objects, foreign, look["tone"],
+                                look["object_rgba"])
+        split = room_split(s, look["provenance"]["parameters"]["stride"])
+        look = json.loads(look_json.read_text())           # as _render_pass rewrote it (same values)
+        look["room"] = room_tone(split, tops)
+        look_json.write_text(json.dumps(look, indent=1) + "\n")
+        out[name] = look["room"]
+        log(f"[{name}] room {look['room']}")
+    _rehash(root)
+    return out
+
+
+
+def _rehash(root: Path) -> None:
+    """index.json: the sha256 of every set file, as written by build."""
+    idx = json.loads((root / realism.INDEX).read_text())
+    idx["files"] = {f"{n}/{f}": file_sha256(root / n / f) for n in idx["sets"]
+                    for f in ("table.png", "panorama.jpg", "look.json")}
+    (root / realism.INDEX).write_text(json.dumps(idx, indent=1) + "\n")
+    realism.load_catalog.cache_clear()
+    realism.camera_gain.cache_clear()
+    realism.set_images.cache_clear()
+    realism.real_ranges.cache_clear()
 
 
 # --- build ---------------------------------------------------------------------------------------
@@ -924,6 +1090,7 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
         cal = calibrate(s, spec, root, name, fused, masks, log)
         look.update(tone=cal["tone"], object_rgba=cal["object_rgba"])
         look["stats"]["calibration"] = cal["check"]
+        look["room"] = room_tone(room_split(s, stride), cal["room_frames"])
         (d / "look.json").write_text(json.dumps(look, indent=1) + "\n")
         if preview_dir is not None:
             _preview(Path(preview_dir), name, fused)

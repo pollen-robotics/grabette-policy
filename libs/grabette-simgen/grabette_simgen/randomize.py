@@ -60,7 +60,7 @@ _DOWN = np.array([0.0, 0.0, -1.0])
 # render (fisheye.py), so at most this many casters per episode.
 MAX_SHADOW_LIGHTS = 2
 LIGHT_PREFIX = "simgen_light_"      # rig light names: <prefix>key, <prefix>side<i>, <prefix>bounce
-SPOT_EXPONENT = 2.0                 # spot falloff (cos^exponent within the cutoff)
+SPOT_EXPONENT = 1.0                 # spot falloff (cos^exponent within the cutoff; 11e: 2)
 DIR_LIGHT_DIST = 1.5                # m: a directional light's position from the workspace centre
 #                                     (MuJoCo centres its shadow map on the light's position)
 # The look's headlight (realism.LOOK_LIGHT head_diffuse, a directional light along the camera
@@ -256,8 +256,12 @@ def sample_randomization(cfg: RandomizeSpec, scene, spec: TaskSpec,
     # scene, distractor, camera, look and style draws are the same with or without the rig.
     lights = None
     if cfg.lighting.rig is not None:
+        rig = cfg.lighting.rig
         target = np.mean(path, axis=0)               # workspace centre: mean of the hand's way
-        lights = sample_light_rig(cfg.lighting.rig, intensity, [*target, 0.0], rng.spawn(1)[0])
+        # the hand's way in L: the start pose, then the pick / place objects on the table
+        way = [np.asarray(scene.start_T_L, float)[:3, 3]] + [np.array([*p, 0.0]) for p in path[1:]]
+        share = rig.dark_room.share if look is None else look["room"]["dark_share"]
+        lights = sample_light_rig(rig, intensity, [*target, 0.0], way, share, rng.spawn(1)[0])
 
     return RandomizationSample(
         light_intensity=intensity, light_dir=light_dir, table_texture=table_tex,
@@ -282,9 +286,27 @@ def light_tint(kelvin: float, ref_kelvin: float) -> np.ndarray:
     return c / float(c @ _LUMA)
 
 
-def sample_light_rig(cfg, exposure: float, target_L, rng: np.random.Generator) -> dict:
+def _dist_to_way(p: np.ndarray, way: list) -> float:
+    """Distance from point p to the polyline `way` (3D)."""
+    d = np.linalg.norm(p - way[0])
+    for a, b in zip(way, way[1:]):
+        ab = b - a
+        t = 0.0 if not ab.any() else float(np.clip((p - a) @ ab / (ab @ ab), 0.0, 1.0))
+        d = min(d, float(np.linalg.norm(p - (a + t * ab))))
+    return float(d)
+
+
+def sample_light_rig(cfg, exposure: float, target_L, way_L, dark_share: float,
+                     rng: np.random.Generator) -> dict:
     """One episode's light rig (spec.LightRigSpec). JSON-able; deterministic in `rng` (the
-    same number of draws whatever is switched on). Positions / directions are in L.
+    same draws whatever is switched on or drawn: every light draws all its values). Positions /
+    directions are in L; way_L: the hand's way (start, pick, place points).
+
+    Room regime (Task 11f): dark with probability `dark_share` (the look's real dark-room share):
+    cfg.dark_room's ambient, spot_prob and spot distances replace the bright-room ones; the
+    skybox is dimmed by the look's dark_sky (apply_to_model). A spot lamp is moved out along its
+    direction (1 cm steps) until it is at least cfg.lamp_min_dist_m from the hand's way and the
+    workspace centre.
 
     The nominal look light puts E_nom = LOOK_LIGHT head_ambient + key_diffuse + head_diffuse x
     HEADLIGHT_TABLE_COS on the (upward) table top. With the rig the headlight's diffuse is off
@@ -295,20 +317,23 @@ def sample_light_rig(cfg, exposure: float, target_L, rng: np.random.Generator) -
     that this is cfg.table_light x exposure x E_nom. The bounce light shines upwards, so it
     never reaches the table top."""
     from .realism import LOOK_LIGHT
-    e_table = cfg.table_light * exposure * (LOOK_LIGHT["head_ambient"] + LOOK_LIGHT["key_diffuse"]
-                                            + LOOK_LIGHT["head_diffuse"] * HEADLIGHT_TABLE_COS)
-    ambient = float(rng.uniform(*cfg.ambient)) * e_table
+    dark = bool(rng.random() < dark_share)
+    reg = cfg.dark_room if dark else cfg   # ambient, key elevation, spot_prob, spot_distance_m of the regime
+    e_nom = LOOK_LIGHT["head_ambient"] + LOOK_LIGHT["key_diffuse"] + LOOK_LIGHT["head_diffuse"] * HEADLIGHT_TABLE_COS
+    e_table = cfg.table_light * (cfg.dark_room.table_light if dark else 1.0) * exposure * e_nom
+    ambient = float(rng.uniform(*reg.ambient)) * e_table
     ref_k = sum(cfg.color_temp_k) / 2
     target = np.asarray(target_L, float)
+    way = [np.asarray(p, float) for p in way_L] + [target]
     lights, n_shadow = [], 0
     for i in range(1 + cfg.side_lights):
         key = i == 0
-        el = float(rng.uniform(*(cfg.key_elevation_deg if key else cfg.side_elevation_deg)))
+        el = float(rng.uniform(*(reg.key_elevation_deg if key else cfg.side_elevation_deg)))
         az = float(rng.uniform(-180.0, 180.0))
         on = key or bool(rng.random() < cfg.side_on_prob)
         shadow = key or bool(rng.random() < cfg.shadow_prob)
-        spot = bool(rng.random() < cfg.spot_prob)
-        dist = float(rng.uniform(*cfg.spot_distance_m)) if spot else DIR_LIGHT_DIST
+        spot = bool(rng.random() < reg.spot_prob)
+        dist = float(rng.uniform(*reg.spot_distance_m))
         cutoff = float(rng.uniform(*cfg.spot_cutoff_deg))
         weight = 1.0 if key else float(rng.uniform(*cfg.side_weight))
         kelvin = float(rng.uniform(*cfg.color_temp_k))
@@ -317,6 +342,11 @@ def sample_light_rig(cfg, exposure: float, target_L, rng: np.random.Generator) -
         n_shadow += castshadow
         e, a = math.radians(el), math.radians(az)
         u = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])  # towards it
+        if spot:      # a lamp keeps its distance from the hand (no hot spot on the gripper)
+            while _dist_to_way(target + dist * u, way) < cfg.lamp_min_dist_m:
+                dist += 0.01
+        else:
+            dist = DIR_LIGHT_DIST
         lights.append({"name": LIGHT_PREFIX + ("key" if key else f"side{i - 1}"), "on": on,
                        "type": "spot" if spot else "directional", "elevation_deg": el, "azimuth_deg": az,
                        "pos": (target + dist * u).tolist(), "dir": (-u).tolist(), "cutoff_deg": cutoff,
@@ -324,10 +354,13 @@ def sample_light_rig(cfg, exposure: float, target_L, rng: np.random.Generator) -
     reach = sum(x["weight"] * math.sin(math.radians(x["elevation_deg"])) for x in lights if x["on"])
     scale = (e_table - ambient) / reach          # > 0: the ambient share is < 1 (LightRigSpec)
     for x in lights:
+        # not clipped to [0, 1] (unlike the legacy scene-light path, which still clips): the table's
+        # light budget must hold for low lamps; OpenGL clamps the final colour only
         x["diffuse"] = (scale * x["weight"] * light_tint(x["kelvin"], ref_k)).tolist() if x["on"] else [0.0] * 3
     strength = float(rng.uniform(*cfg.bounce))
     up = _sample_unit_vector_in_cone(-_DOWN, math.radians(cfg.bounce_tilt_deg), rng)
-    return {"ambient": ambient, "exposure": exposure, "table_light": e_table, "target": target.tolist(),
+    return {"dark_room": dark, "sky_scale": cfg.dark_room.sky_scale if dark else 1.0, "ambient": ambient, "exposure": exposure, "table_light": e_table,
+            "target": target.tolist(),
             "lights": lights, "bounce": {"name": LIGHT_PREFIX + "bounce", "strength": strength,
                                          "dir": up.tolist()}}
 
@@ -435,13 +468,15 @@ def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
     """Lights, camera jitter and mount rotation (plain model fields, after compile).
     Applied once per model. With a look: its lights and texture data (realism.py).
     With a light rig (rand.lights; its lights were added by apply_to_spec): the model's lights
-    are left as compiled, the headlight ambient is the rig's and its diffuse is off (in the
-    rig's table light budget, sample_light_rig)."""
+    are left as compiled, the headlight ambient is the rig's, its diffuse and specular are off
+    (the diffuse is in the rig's table light budget, sample_light_rig); a dark-room episode
+    dims the look's skybox by its dark_sky."""
     k = rand.light_intensity
     rig = rand.lights is not None
     if rand.look is not None:
         from .realism import apply_to_model as apply_look
-        apply_look(model, rand.look, k, rand.light_dir, scene_lights=not rig)
+        dim = rand.look["room"]["dark_sky"] * rand.lights["sky_scale"] if rig and rand.lights["dark_room"] else 1.0
+        apply_look(model, rand.look, k, rand.light_dir, scene_lights=not rig, sky_scale=dim)
     elif not rig:
         model.vis.headlight.diffuse[:] = np.clip(model.vis.headlight.diffuse * k, 0, 1)
         model.vis.headlight.ambient[:] = np.clip(model.vis.headlight.ambient * k, 0, 1)
@@ -452,6 +487,7 @@ def apply_to_model(model: mujoco.MjModel, rand: RandomizationSample) -> None:
     if rig:
         model.vis.headlight.ambient[:] = rand.lights["ambient"]
         model.vis.headlight.diffuse[:] = 0.0
+        model.vis.headlight.specular[:] = 0.0
 
     cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, CAMERA_NAME)
     if cam < 0:

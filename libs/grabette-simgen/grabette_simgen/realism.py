@@ -123,7 +123,8 @@ def _by_real_episodes(sets: list[dict], rng: np.random.Generator) -> dict:
 def real_ranges(root: str) -> dict:
     """Brightness range of the real asset sets (Task 11b), the targets of the library looks:
     table texture mean grey [min, max] and max grey std over the sets' table.png; room
-    panorama band mean grey [min, max] (texture_library.band_weights) over their panorama.jpg."""
+    panorama band mean grey [min, max] (texture_library.band_weights) over their panorama.jpg,
+    x the set's room sky_gain (Task 11f: the bright room)."""
     from .texture_library import band_weights, grey
     tm, ts, sm = [], [], []
     for s in load_catalog(root)["sets"]:
@@ -131,8 +132,28 @@ def real_ranges(root: str) -> dict:
         tm.append(float(g.mean()))
         ts.append(float(g.std()))
         p = grey(read_rgb(Path(root) / s["name"] / "panorama.jpg"))
-        sm.append(float((p * band_weights(*p.shape)).sum()))
+        sm.append(float((p * band_weights(*p.shape)).sum()) * room_of(s, load_catalog(root))["sky_gain"])
     return {"table_level": [min(tm), max(tm)], "table_std_max": max(ts), "sky_level": [min(sm), max(sm)]}
+
+
+# a set's room tone (Task 11f, look.json "room", realism_build.room_tone); a set without one
+ROOM_DEFAULT = {"sky_gain": 1.0, "dark_share": 0.0, "dark_sky": 1.0}
+
+
+def room_of(s: dict | None, catalog: dict) -> dict:
+    """{sky_gain, dark_share, dark_sky} of set  (None: a library look: its room level is drawn in
+    the real bright-room range, gain 1; the sets' dark-room share by real episodes). A set without
+    its own dark_sky borrows the median of the others' (1.0 if none)."""
+    rooms = [(x.get("room") or {}, float(x.get("real_episodes", 1))) for x in catalog["sets"]]
+    skies = [r["dark_sky"] for r, _ in rooms if r.get("dark_sky") is not None]
+    dark_sky = float(np.median(skies)) if skies else 1.0
+    if s is None:
+        w = np.array([n for _, n in rooms])
+        share = float(np.dot([r.get("dark_share", 0.0) for r, _ in rooms], w) / w.sum())
+        return {"sky_gain": 1.0, "dark_share": round(share, 4), "dark_sky": dark_sky}
+    r = s.get("room") or {}
+    return {"sky_gain": float(r.get("sky_gain", 1.0)), "dark_share": float(r.get("dark_share", 0.0)),
+            "dark_sky": float(r["dark_sky"]) if r.get("dark_sky") is not None else dark_sky}
 
 
 def sample_look(catalog: dict, rng: np.random.Generator, hide_floor: bool, mix: dict | None = None,
@@ -169,7 +190,7 @@ def sample_look(catalog: dict, rng: np.random.Generator, hide_floor: bool, mix: 
                              f"(sets {sorted(sets)}); rerun `simgen realism build`")
         s = _by_real_episodes([sets[n] for n in spec.sets], rng)
         look = {"set": s["name"], "library": None, "table_rect": list(s["table_rect"]),
-                "vignette_set": s["name"], "tone": [float(v) for v in s["tone"]]}
+                "vignette_set": s["name"], "tone": [float(v) for v in s["tone"]], "room": room_of(s, catalog)}
         own = s["object_rgba"]
     else:
         from .texture_library import TABLE_EXPOSURE, library_dir, load_library
@@ -184,7 +205,8 @@ def sample_look(catalog: dict, rng: np.random.Generator, hide_floor: bool, mix: 
                     "sky_level": round(float(rng.uniform(*rr["sky_level"])), 2),
                     "sky_yaw_deg": round(float(rng.uniform(-180.0, 180.0)), 2)},
                 "table_rect": [float(v) for v in fallback_rect],
-                "vignette_set": catalog["sets"][0]["name"], "tone": [1.0, 1.0, 1.0]}
+                "vignette_set": catalog["sets"][0]["name"], "tone": [1.0, 1.0, 1.0],
+                "room": room_of(None, catalog)}
         own = {}
     table_j, sky_j = _jitter_params(rng), _jitter_params(rng)
     rgba = {}
@@ -329,10 +351,11 @@ def apply_to_spec(ms: mujoco.MjSpec, look: dict, T_world_L: np.ndarray) -> None:
 
 
 def apply_to_model(model: mujoco.MjModel, look: dict, intensity: float, light_dir: np.ndarray,
-                   scene_lights: bool = True) -> None:
+                   scene_lights: bool = True, sky_scale: float = 1.0) -> None:
     """Lights (LOOK_LIGHT x intensity, the key light's direction) and the texture data
-    (jittered table texture and panorama skybox), after compile. scene_lights False (a light
-    rig, Task 11e, set the model's lights): only the headlight is set here."""
+    (jittered table texture and panorama skybox x the look's room sky_gain x sky_scale), after
+    compile. scene_lights False (a light rig, Task 11e, set the model's lights): only the
+    headlight is set here. sky_scale: the rig's dark-room dimming (Task 11f)."""
     k = intensity
     model.vis.headlight.diffuse[:] = LOOK_LIGHT["head_diffuse"] * k
     model.vis.headlight.ambient[:] = LOOK_LIGHT["head_ambient"] * k
@@ -344,6 +367,9 @@ def apply_to_model(model: mujoco.MjModel, look: dict, intensity: float, light_di
             model.light_dir[i] = light_dir
     tab, sky, _ = look_images(look)
     tab, sky = jitter_image(tab, look["table_jitter"]), jitter_image(sky, look["sky_jitter"])
+    g = look.get("room", ROOM_DEFAULT)["sky_gain"] * sky_scale
+    if g != 1.0:
+        sky = np.clip(np.rint(sky.astype(np.float32) * g), 0, 255).astype(np.uint8)
     n_sky = 0
     for i in range(model.ntex):
         adr, w, h, c = model.tex_adr[i], model.tex_width[i], model.tex_height[i], model.tex_nchannel[i]

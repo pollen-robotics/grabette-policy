@@ -263,6 +263,15 @@ def realism_build(task: Path, extra: tuple, stride: int, preview_dir: Path | Non
     click.echo(f"sets {index['sets']}, {len(index['files'])} files")
 
 
+@realism.command("room")
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+def realism_room(task: Path):
+    """(Re)compute the room tone of the task's existing asset sets (look.json "room": skybox gain,
+    dark-room share; realism_build.room), leaving the other assets as they are. Needs EGL."""
+    from .realism_build import room
+    room(task, log=click.echo)
+
+
 @main.group()
 def library():
     """The CC0 table / room library of the from_demos look (texture_library.py)."""

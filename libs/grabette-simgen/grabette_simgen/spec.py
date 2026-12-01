@@ -115,32 +115,55 @@ class TableSpec(_Model):
     height_from_grounding: bool = False
 
 
+class DarkRoomSpec(_Model):
+    """The dark-room regime of the light rig (Task 11f): the room lights off, the scene lit by
+    near lamps; the real camera's auto-exposure then shows a darker room and a brighter gripper
+    housing at the same table brightness. Per episode with the look's real dark-room share
+    (look.json "room", realism_build.room_tone; `share` when the scene has no demo look). The
+    skybox is dimmed by the look's dark_sky; these ranges replace the bright-room ones (a low key
+    lamp: from above, the gripper's own body shadows its housing)."""
+    share: float = 0.0
+    # the table top's light relative to the bright room's (the camera's auto-exposure keeps the
+    # table as bright in the dark room: real s1 table centre 160 dark vs 156 bright)
+    table_light: float = 1.2
+    # the skybox's dark-room dimming = the look's dark_sky (the real room band's dark / bright
+    # ratio) x this: the sim's band also shows table, which the room light does not dim (s1 calibration)
+    sky_scale: float = 0.65
+    ambient: tuple[float, float] = (0.45, 0.7)
+    key_elevation_deg: tuple[float, float] = (25.0, 55.0)       # a desk lamp beside the table
+    spot_prob: float = 1.0
+    spot_distance_m: tuple[float, float] = (0.5, 0.8)
+
+
 class LightRigSpec(_Model):
-    """Randomized light rig (Task 11e, randomize.sample_light_rig): a key light, `side_lights`
-    side / fill lights and a bounce fill from the table, compiled into every scene (MuJoCo's
-    light count is fixed at compile; unused lights are switched off). Per episode: the key is
-    always on and casts a shadow; each side light is on with `side_on_prob` and casts a shadow
-    with `shadow_prob` (at most randomize.MAX_SHADOW_LIGHTS casters in all). Each rig light is
-    directional or (with `spot_prob`) a spot lamp aimed at the workspace (inverse-square
-    falloff, 1 at the workspace centre), from a random azimuth and an elevation in its range,
-    colour temperature in `color_temp_k`, specular in `specular`. The diffuse levels are scaled
-    so that the table top receives `table_light` x the nominal look light (realism.LOOK_LIGHT)
-    x the episode's `intensity` draw: the looks' tone (calibrated under LOOK_LIGHT) keeps the
-    overall exposure. Ranges are [lo, hi], uniform."""
-    # the table top's light relative to the look's nominal one (calibration: with weaker
-    # shadows than under LOOK_LIGHT, the same table light makes brighter images)
-    table_light: float = 1.0
+    """Randomized light rig (Tasks 11e / 11f, randomize.sample_light_rig): a key light,
+    `side_lights` side / fill lights and a bounce fill from the table, compiled into every scene
+    (MuJoCo's light count is fixed at compile; unused lights are switched off). Per episode: the
+    room regime (bright, or `dark_room`); the key is always on and casts a shadow; each side
+    light is on with `side_on_prob` and casts a shadow with `shadow_prob` (at most
+    randomize.MAX_SHADOW_LIGHTS casters in all). Each rig light is directional or (with
+    `spot_prob`) a spot lamp aimed at the workspace (inverse-square falloff, 1 at the workspace
+    centre; never nearer than `lamp_min_dist_m` to the hand's way or that centre), from a random
+    azimuth and an elevation in its range, colour temperature in `color_temp_k`, specular in
+    `specular`. The diffuse levels are scaled so that the table top receives `table_light` x the
+    nominal look light (realism.LOOK_LIGHT) x the episode's `intensity` draw: the looks' tone
+    (calibrated under LOOK_LIGHT) keeps the overall exposure. Ranges are [lo, hi], uniform.
+    The defaults are the red-cube task's calibrated values (task-11f report)."""
+    # the table top's light relative to the look's nominal one (1.08: the real auto-exposure keeps the
+    # table centre at ~156-160 grey; the lamps' falloff makes the sim's view darker than the centre)
+    table_light: float = 1.08
     # headlight ambient, as a share of the table top's light (< 1: the rest is the lights')
-    ambient: tuple[float, float] = (0.35, 0.35)
-    key_elevation_deg: tuple[float, float] = (35.0, 85.0)
+    ambient: tuple[float, float] = (0.3, 0.6)
+    key_elevation_deg: tuple[float, float] = (50.0, 88.0)
     side_lights: int = 2
     side_on_prob: float = 0.5
     side_elevation_deg: tuple[float, float] = (10.0, 60.0)
     side_weight: tuple[float, float] = (0.2, 0.8)          # side diffuse / key diffuse
     shadow_prob: float = 0.5
-    spot_prob: float = 0.3
-    spot_distance_m: tuple[float, float] = (0.8, 2.0)      # from the workspace centre
-    spot_cutoff_deg: tuple[float, float] = (30.0, 60.0)
+    spot_prob: float = 0.8
+    spot_distance_m: tuple[float, float] = (1.0, 2.0)      # from the workspace centre
+    lamp_min_dist_m: float = 0.4                           # from the hand's way and the workspace centre
+    spot_cutoff_deg: tuple[float, float] = (55.0, 80.0)
     specular: tuple[float, float] = (0.0, 0.3)
     color_temp_k: tuple[float, float] = (4000.0, 6500.0)
     # bounce fill: directional, upwards within bounce_tilt_deg of +z, no shadow; diffuse =
@@ -148,11 +171,13 @@ class LightRigSpec(_Model):
     # the table reflects onto the gripper's down-facing surfaces)
     bounce: tuple[float, float] = (0.3, 0.9)
     bounce_tilt_deg: float = 30.0
+    dark_room: DarkRoomSpec = DarkRoomSpec()
 
     @model_validator(mode="after")
     def _ambient_share(self):
-        if not 0.0 <= self.ambient[0] <= self.ambient[1] < 1.0:
-            raise ValueError("lighting.rig.ambient: a share of the table's light, 0 <= lo <= hi < 1")
+        for a in (self.ambient, self.dark_room.ambient):
+            if not 0.0 <= a[0] <= a[1] < 1.0:
+                raise ValueError("lighting.rig ambient: a share of the table's light, 0 <= lo <= hi < 1")
         return self
 
 

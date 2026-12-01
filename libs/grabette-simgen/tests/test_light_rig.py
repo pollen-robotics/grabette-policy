@@ -30,6 +30,13 @@ CATALOG = {"root": "x", "sets": [{"name": "s1", "table_rect": [-0.1, 0.6, -0.5, 
 MOUNTS = [np.array([1.0, 0.0, 0.0]), np.array([0.0, 2.0, 0.0])]
 
 
+def _clearance(pos, scene, target) -> float:
+    """Distance from a lamp to the hand's way (start -> cube -> tray, objects at z 0) and the centre."""
+    from grabette_simgen.randomize import _dist_to_way
+    way = [np.asarray(scene.start_T_L, float)[:3, 3]] + [np.array([*scene.poses[n][:2], 0.0]) for n in ("cube", "tray")]
+    return _dist_to_way(np.asarray(pos, float), way + [np.asarray(target, float)])
+
+
 def _cfg(table="procedural", rig=True):
     """The red-cube randomization (its rig), procedural or from_demos (no look mix), rig on / off."""
     cfg = load_task(RED_CUBE).environment.randomize
@@ -104,8 +111,9 @@ def test_rig_ranges():
             assert np.linalg.norm(u) == pytest.approx(1.0)
             assert math.degrees(math.asin(u[2])) == pytest.approx(x["elevation_deg"])
             dist = np.linalg.norm(np.subtract(x["pos"], L["target"]))
-            if x["type"] == "spot":
-                assert rig.spot_distance_m[0] - 1e-9 <= dist <= rig.spot_distance_m[1] + 1e-9
+            if x["type"] == "spot":       # drawn in the range, moved out only to clear the hand
+                assert dist >= rig.spot_distance_m[0] - 1e-9
+                assert _clearance(x["pos"], SCENE, L["target"]) >= rig.lamp_min_dist_m - 1e-9
             np.testing.assert_allclose(np.subtract(x["pos"], L["target"]) / dist, u, atol=1e-9)  # aimed at it
             if x["on"]:
                 assert min(x["diffuse"]) > 0
@@ -114,6 +122,7 @@ def test_rig_ranges():
             else:
                 assert x["diffuse"] == [0.0, 0.0, 0.0]
         assert table == pytest.approx(L["table_light"])                          # normalized
+        assert not L["dark_room"]                         # a look without a room: share 0
         b = L["bounce"]
         assert rig.bounce[0] <= b["strength"] <= rig.bounce[1]
         assert math.degrees(math.acos(b["dir"][2])) <= rig.bounce_tilt_deg + 1e-9  # upwards
@@ -153,6 +162,7 @@ def test_rig_in_the_model(tmp_path):
                                    rand.lights["bounce"]["strength"] * rand.lights["table_light"] * tint, atol=1e-6)
         np.testing.assert_allclose(model.vis.headlight.ambient, rand.lights["ambient"], atol=1e-6)
         np.testing.assert_allclose(model.vis.headlight.diffuse, 0.0)
+        np.testing.assert_allclose(model.vis.headlight.specular, 0.0)
 
 
 def test_apply_to_model_leaves_rig_lights():
@@ -180,3 +190,95 @@ def test_spec_hash_without_rig_unchanged():
     old = spec.model_copy(update={"environment": spec.environment.model_copy(update={"randomize": r})})
     assert old.spec_hash() == "e54a1c21496e"
     assert spec.spec_hash() != old.spec_hash()
+
+
+def _room_catalog(share):
+    cat = {"root": "x", "sets": [dict(CATALOG["sets"][0], room={"sky_gain": 0.9, "dark_share": share,
+                                                              "dark_sky": 0.5})]}
+    return cat
+
+
+def _sample_demo(seed, share):
+    spec = load_task(RED_CUBE)
+    return sample_randomization(_cfg("from_demos"), SCENE, spec, np.random.default_rng(seed), MOUNTS,
+                                _room_catalog(share))
+
+
+def test_dark_room_regime():
+    """Task 11f: the look's real dark-room share decides the regime; a dark episode uses the
+    dark_room ranges (lower ambient share, lamps only); the regime is drawn from the rig's own stream."""
+    rig = _cfg().lighting.rig
+    for share, want in ((0.0, 0), (1.0, 40)):
+        dark = [_sample_demo(seed, share) for seed in range(40)]
+        assert sum(r.lights["dark_room"] for r in dark) == want
+    for r in (_sample_demo(seed, 1.0) for seed in range(40)):
+        L = r.lights
+        assert r.look["room"] == {"sky_gain": 0.9, "dark_share": 1.0, "dark_sky": 0.5}
+        lo, hi = rig.dark_room.ambient
+        assert lo <= L["ambient"] / L["table_light"] <= hi
+        if rig.dark_room.spot_prob == 1.0:
+            assert all(x["type"] == "spot" for x in L["lights"])
+    n = sum(_sample_demo(seed, 0.4).lights["dark_room"] for seed in range(400))
+    assert 0.3 < n / 400 < 0.5
+    # the regime does not move the other draws (the look, distractors, camera)
+    a, b = _sample_demo(7, 0.0), _sample_demo(7, 1.0)
+    da, db = dataclasses.asdict(a), dataclasses.asdict(b)
+    for d in (da, db):
+        d.pop("lights")
+        d["look"].pop("room")
+    assert repr(da) == repr(db)
+
+
+def test_lamps_keep_clear_of_the_hand():
+    """Every spot lamp is at least lamp_min_dist_m from the hand's way and the workspace centre,
+    also with a start pose low over the table and near lamps."""
+    spec = load_task(RED_CUBE)
+    cfg = _cfg()
+    rig = cfg.lighting.rig.model_copy(update={"spot_prob": 1.0, "spot_distance_m": (0.2, 0.5)})
+    cfg = cfg.model_copy(update={"lighting": cfg.lighting.model_copy(update={"rig": rig})})
+    start = np.eye(4)
+    start[:3, 3] = (0.05, -0.1, 0.12)
+    scene = SceneSample(poses=SCENE.poses, start_T_L=start, table_h0=0.2)
+    moved = 0
+    for seed in range(200):
+        L = sample_randomization(cfg, scene, spec, np.random.default_rng(seed), MOUNTS).lights
+        for x in L["lights"]:
+            assert _clearance(x["pos"], scene, L["target"]) >= rig.lamp_min_dist_m - 1e-9
+            moved += np.linalg.norm(np.subtract(x["pos"], L["target"])) > 0.5 + 1e-9
+    assert moved > 0                     # the test is not vacuous
+
+
+def test_room_of_fallbacks():
+    from grabette_simgen.realism import ROOM_DEFAULT, room_of
+    a = dict(CATALOG["sets"][0], name="a", real_episodes=3, room={"sky_gain": 1.1, "dark_share": 0.5, "dark_sky": 0.4})
+    b = dict(CATALOG["sets"][0], name="b", real_episodes=1, room={"sky_gain": 0.9, "dark_share": 0.0, "dark_sky": None})
+    c = dict(CATALOG["sets"][0], name="c", real_episodes=4)
+    cat = {"sets": [a, b, c]}
+    assert room_of(a, cat) == {"sky_gain": 1.1, "dark_share": 0.5, "dark_sky": 0.4}
+    assert room_of(b, cat)["dark_sky"] == 0.4                     # borrowed
+    assert room_of(c, cat) == dict(ROOM_DEFAULT, dark_sky=0.4)
+    lib = room_of(None, cat)                                       # library: gain 1, share by real episodes
+    assert lib["sky_gain"] == 1.0 and lib["dark_share"] == pytest.approx(1.5 / 8, abs=1e-4)
+
+
+def test_room_tone():
+    from grabette_simgen.realism_build import ROOM_DARK_BAND, ROOM_DARK_HOUSING, room_tone
+    bright = {e: (140.0, 190.0) for e in range(6)}
+    dark = {e: (70.0, 215.0) for e in range(6, 10)}
+    frames = [(e, 140.0, 150.0) for e in range(3)] + [(e, 70.0, 150.0) for e in (6, 7)]
+    r = room_tone({**bright, **dark}, frames)
+    assert r["dark_share"] == 0.4 and r["dark_sky"] == 0.5
+    assert r["sky_gain"] == pytest.approx(140 / 150, abs=1e-4)   # the bright episodes' frames only
+    # a session without bright episodes: its panorama is the dark room
+    r = room_tone(dark, [(6, 70.0, 100.0)])
+    assert r["dark_share"] == 1.0 and r["sky_gain"] == pytest.approx(0.7) and r["dark_sky"] == 1.0
+    # no dark episodes: no dark_sky
+    assert room_tone(bright, frames[:3])["dark_sky"] is None
+    # a dark room band alone (a darker kitchen) is not a dark-room episode
+    assert room_tone({e: (90.0, 160.0) for e in range(5)}, [(0, 90.0, 95.0)] * 3)["dark_share"] == 0.0
+    assert ROOM_DARK_BAND < 140 and ROOM_DARK_HOUSING < 215
+
+
+def test_spec_defaults_are_the_task_values():
+    """LightRigSpec's defaults are the red-cube task's calibrated values (no second, unmeasured set)."""
+    assert load_task(RED_CUBE).environment.randomize.lighting.rig == LightRigSpec()

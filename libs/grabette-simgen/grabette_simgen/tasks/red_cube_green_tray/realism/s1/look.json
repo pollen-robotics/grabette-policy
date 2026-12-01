@@ -1098,5 +1098,24 @@
    "edge_min_frac": 0.4,
    "pose_margin_m": 0.02
   }
+ },
+ "room": {
+  "sky_gain": 1.0039,
+  "dark_share": 0.4634,
+  "dark_sky": 0.4876,
+  "real_band_median": {
+   "all": 121.4,
+   "bright": 143.1,
+   "dark": 69.8
+  },
+  "real_housing_median": {
+   "bright": 198.9,
+   "dark": 214.1
+  },
+  "episodes": 82,
+  "calibration_bright_episodes": 10,
+  "dark_band": 110.0,
+  "dark_housing": 200.0,
+  "every": 30
  }
 }
