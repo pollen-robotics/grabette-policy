@@ -463,7 +463,8 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     if ceiling is not None:
         c = json.loads(ceiling.read_text())
         extra["replay_ceiling"] = {k: c.get(k) for k in ("success_rate", "ci95", "episodes",
-                                                         "replay_dataset")}
+                                                         "replay_dataset", "clean_success_rate",
+                                                         "clean_ci95")}
         extra["replay_ceiling"]["summary"] = str(ceiling.resolve())
     if replay_root is not None:
         if seed0 is not None or timeout_s is not None:
@@ -498,15 +499,24 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     s = simeval.evaluate(env, agent, seeds, out, n_video=video, timeout_s=timeout, log=click.echo,
                          extra=extra)
     lo, hi = s["ci95"]
-    click.echo(f"{spec.name}: {s['successes']}/{s['episodes']} = {s['success_rate']:.1%} "
+    clo, chi = s["clean_ci95"]
+    click.echo(f"{spec.name}: task success {s['successes']}/{s['episodes']} = {s['success_rate']:.1%} "
                f"(95 % CI {lo:.1%}-{hi:.1%}), mean episode {s['mean_time_s']:.1f} s")
+    click.echo(f"  task success with no table contact > 1 mm: {s['clean_successes']}/{s['episodes']} = "
+               f"{s['clean_success_rate']:.1%} (95 % CI {clo:.1%}-{chi:.1%})")
+    if s["table_contact_episodes"]:
+        click.echo(f"  table contact > 1 mm in {s['table_contact_episodes']}/{s['episodes']} episodes "
+                   f"({s['table_contact_share']:.0%}; {s['table_contact_successes']} of them succeed), "
+                   f"depth p50 {s['table_contact_depth_mm_p50']:.2f} mm, max {s['table_contact_depth_mm_max']:.2f} mm")
     if "replay_ceiling" in s:
         c = s["replay_ceiling"]
         click.echo(f"  replay ceiling (the env on {c['replay_dataset'] or c['summary']}): {c['success_rate']:.1%} "
-                   f"(95 % CI {c['ci95'][0]:.1%}-{c['ci95'][1]:.1%}, {c['episodes']} episodes)")
+                   f"(95 % CI {c['ci95'][0]:.1%}-{c['ci95'][1]:.1%}, {c['episodes']} episodes)"
+                   + (f"; no table contact: {c['clean_success_rate']:.1%}"
+                      if c.get("clean_success_rate") is not None else ""))
     elif checkpoint is not None:
         click.echo("  no --ceiling given: read this rate against the env's replay ceiling of the "
-                   "training data (simgen eval --replay); pilot_v12: projected 92.6 %, raw 93.8 %")
+                   "training data (simgen eval --replay --out DIR, then --ceiling DIR/summary.json)")
     for reason, count in sorted(s["failure_reasons"].items(), key=lambda kv: -kv[1]):
         click.echo(f"  {count:4d}  {reason}")
     if s["invalid_start_seeds"]:

@@ -211,6 +211,9 @@ class SimEvalEnv:
         self.max_lift = {o: 0.0 for o in self._picked}
         self.pos_err, self.rot_err = [], []
         self._ok_run = 0
+        # table contact during the episode (frames > 1 mm deep, deepest, first time): recorded,
+        # not terminating (see step)
+        self.contact_frames, self.contact_max, self.contact_first_s = 0, 0.0, None
         self.start_penetration = self.max_pen > MAX_TABLE_PENETRATION
         self._ext = self._ext_cam = None
         if third_person:
@@ -239,17 +242,24 @@ class SimEvalEnv:
         rot = _rot_deg(T_wP_cmd[:3, :3], T_wP[:3, :3])
         self.rot_err.append(rot)
         self.max_track = max(self.max_track, rot)
-        self.max_pen = max(self.max_pen, self._penetration())
+        pen = self._penetration()
+        self.max_pen = max(self.max_pen, pen)
+        if pen > MAX_TABLE_PENETRATION:
+            self.contact_frames += 1
+            self.contact_max = max(self.contact_max, pen)
+            if self.contact_first_s is None:
+                self.contact_first_s = self.k / FPS
         for o in self._picked:
             self.max_lift[o] = max(self.max_lift[o],
                                    float(d.xpos[self.idx.body[o]][2] - self.idx.spawn_z[o]))
         ok, detail = evaluate_success(self.spec, m, d, self.idx)
         self._ok_run = self._ok_run + 1 if ok else 0
-        reason = None
-        if self.max_pen > MAX_TABLE_PENETRATION:
-            reason = "table_penetration"
-        elif self.max_track > MAX_TRACK_ROT_DEG:
-            reason = "gripper_blocked"
+        # Table penetration > 1 mm does NOT end a policy episode: generation's gate rejects
+        # such episodes to keep the DATA clean, but a 1-2 mm graze says nothing about whether
+        # the task gets done. It is recorded (contact_*) and scored separately (summarize:
+        # task success with no table contact). gripper_blocked (hand > 30 deg off its command)
+        # stays a hard failure: the hand is pinned or twisted by a collision, a crash.
+        reason = "gripper_blocked" if self.max_track > MAX_TRACK_ROT_DEG else None
         success = reason is None and self._ok_run >= round(SUCCESS_HOLD_S * FPS)
         done = success or reason is not None
         return self._obs(), done, {"success": success, "reason": reason, "predicates": detail}
@@ -264,6 +274,8 @@ class SimEvalEnv:
         pe, re_ = np.asarray(self.pos_err) * 1e3, np.asarray(self.rot_err)
         q = (lambda x, p: float(np.percentile(x, p)) if len(x) else 0.0)
         return {"max_table_penetration": self.max_pen, "max_track_rot_deg": self.max_track,
+                "table_contact": {"frames": self.contact_frames, "max_depth_mm": 1e3 * self.contact_max,
+                                  "first_s": self.contact_first_s},
                 "max_lift": self.max_lift,
                 "track_pos_mm": {"p50": q(pe, 50), "p95": q(pe, 95), "max": q(pe, 100)},
                 "track_rot_deg": {"p50": q(re_, 50), "p95": q(re_, 95), "max": q(re_, 100)}}
@@ -567,11 +579,18 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 
 def summarize(results: list[dict]) -> dict:
-    """Success rate (95 % Wilson interval) over valid episodes (a start already penetrating
-    the table is the scene's fault, not the agent's: listed, not counted), reasons, times,
-    pose tracking error."""
+    """Over valid episodes (a start already penetrating the table is the scene's fault, not
+    the agent's: listed, not counted), three scores:
+    * task success (95 % Wilson interval): the task predicates, table contact allowed;
+    * task success with no table contact > 1 mm (`clean_*`): the generation gate's semantics,
+      the metric before table contact stopped ending episodes;
+    * table contact: share of episodes with a frame > 1 mm deep, depth p50 / max over them;
+    plus failure reasons, times, pose tracking error."""
     valid = [r for r in results if r["reason"] != "start_penetration"]
     k, n = sum(r["success"] for r in valid), len(valid)
+    touched = [r for r in valid if r["table_contact"]["frames"] > 0]
+    kc = sum(r["success"] and r["table_contact"]["frames"] == 0 for r in valid)
+    depth = [r["table_contact"]["max_depth_mm"] for r in touched]
     reasons: dict[str, int] = {}
     for r in valid:
         if not r["success"]:
@@ -584,6 +603,12 @@ def summarize(results: list[dict]) -> dict:
     return {
         "episodes": n, "successes": k, "success_rate": k / n if n else 0.0,
         "ci95": wilson(k, n), "failure_reasons": reasons,
+        "clean_successes": kc, "clean_success_rate": kc / n if n else 0.0, "clean_ci95": wilson(kc, n),
+        "table_contact_episodes": len(touched),
+        "table_contact_share": len(touched) / n if n else 0.0,
+        "table_contact_depth_mm_p50": float(np.median(depth)) if depth else None,
+        "table_contact_depth_mm_max": float(np.max(depth)) if depth else None,
+        "table_contact_successes": sum(r["success"] for r in touched),
         "invalid_start_seeds": [r["seed"] for r in results if r["reason"] == "start_penetration"],
         "mean_time_s": float(np.mean([r["time_s"] for r in valid])) if n else 0.0,
         "mean_time_success_s": float(np.mean([r["time_s"] for r in valid if r["success"]])) if k else None,
@@ -627,9 +652,12 @@ def evaluate(env: SimEvalEnv, agent, seeds, out: Path, n_video: int = 0,
         if video and frames:
             (out / "videos").mkdir(exist_ok=True)
             write_mp4(out / "videos" / f"ep{i:03d}_seed{seed}.mp4", frames)
+        tc = res["table_contact"]
         log(f"seed {seed}: {'ok' if res['success'] else res['reason']} "
             f"({res['time_s']:.1f} s sim, {res['wall_s']:.1f} s wall, "
-            f"track p95 {res['track_pos_mm']['p95']:.1f} mm)")
+            f"track p95 {res['track_pos_mm']['p95']:.1f} mm"
+            + (f", table contact {tc['frames']} frames, max {tc['max_depth_mm']:.1f} mm "
+               f"from {tc['first_s']:.1f} s" if tc["frames"] else "") + ")")
     summary = {**summarize(results), **(extra or {})}
     (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     return summary

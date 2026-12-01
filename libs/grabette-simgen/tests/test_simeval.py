@@ -317,3 +317,37 @@ def test_resize_like_dataset():
     out = simeval.resize_like_dataset(img, (360, 480))
     assert out.shape == (360, 480, 3) and out.dtype == np.uint8
     assert simeval.resize_like_dataset(img, None) is img
+
+
+def test_table_contact_recorded_not_terminating(monkeypatch):
+    """A table penetration > 1 mm during a policy episode is recorded (frames, depth, first
+    time) and does not end the episode (generation's 1 mm gate is a data-quality gate)."""
+    spec, g, emb = _ctx()
+    env = simeval.SimEvalEnv(spec, emb, g, simeval.Contract(None, None), render=False)
+    env.reset(3)
+    monkeypatch.setattr(env, "_penetration", lambda: 0.0015 if 2 <= env.k <= 4 else 0.0)
+    a = np.concatenate([env.cmd_pose, [0.0, 0.0]])
+    for _ in range(6):
+        _, done, info = env.step(a)
+        assert not done and info["reason"] is None
+    tc = env.stats()["table_contact"]
+    assert tc["frames"] == 3 and tc["max_depth_mm"] == pytest.approx(1.5) and tc["first_s"] == pytest.approx(2 / 30)
+    env.close()
+
+
+def test_summarize_scores():
+    """Task success, task success with no table contact, contact stats; start-penetration
+    episodes listed and excluded."""
+    def r(seed, ok, frames, depth=0.0, reason=None):
+        return {"seed": seed, "success": ok, "reason": reason, "time_s": 5.0, "wall_s": 1.0,
+                "table_contact": {"frames": frames, "max_depth_mm": depth, "first_s": 1.0 if frames else None},
+                "track_pos_mm": {"p50": 1, "p95": 2, "max": 3}, "track_rot_deg": {"p50": 1, "p95": 2, "max": 3}}
+    s = simeval.summarize([r(1, True, 0), r(2, True, 4, 1.2), r(3, False, 2, 1.8, "timeout:not_lifted:cube"),
+                           r(4, False, 0, 0.0, "gripper_blocked"), r(5, False, 0, 0.0, "start_penetration")])
+    assert (s["episodes"], s["successes"], s["clean_successes"]) == (4, 2, 1)
+    assert s["clean_ci95"] == simeval.wilson(1, 4)
+    assert (s["table_contact_episodes"], s["table_contact_successes"]) == (2, 1)
+    assert s["table_contact_share"] == 0.5
+    assert s["table_contact_depth_mm_p50"] == pytest.approx(1.5) and s["table_contact_depth_mm_max"] == 1.8
+    assert s["invalid_start_seeds"] == [5]
+    assert s["failure_reasons"] == {"timeout:not_lifted:cube": 1, "gripper_blocked": 1}
