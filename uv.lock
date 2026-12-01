@@ -1372,6 +1372,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+eval = [
+    { name = "grabette-dataset-tools" },
+]
 test = [
     { name = "grabette-dataset-tools" },
     { name = "pytest" },
@@ -1380,6 +1383,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "click" },
+    { name = "grabette-dataset-tools", marker = "extra == 'eval'", editable = "libs/grabette-dataset-tools" },
     { name = "grabette-dataset-tools", marker = "extra == 'test'", editable = "libs/grabette-dataset-tools" },
     { name = "gripette-sim", editable = "libs/gripette-sim" },
     { name = "lerobot", extras = ["dataset"], marker = "python_full_version >= '3.12'", specifier = ">=0.6.1,<0.7.0" },
@@ -1391,7 +1395,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "scipy" },
 ]
-provides-extras = ["test"]
+provides-extras = ["eval", "test"]
 
 [[package]]
 name = "gripette"

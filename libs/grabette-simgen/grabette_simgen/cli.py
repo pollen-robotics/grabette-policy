@@ -416,3 +416,75 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
         click.echo(f"  {count:4d}  {reason}")
     if rate < min_rate:
         sys.exit(1)
+
+
+@main.command("eval")
+@click.argument("task", type=click.Path(exists=True, path_type=Path))
+@click.option("--checkpoint", default=None,
+              help="Policy to evaluate: a LeRobot checkpoint dir (pretrained_model) or a Hub repo id.")
+@click.option("--replay", "replay_root", type=click.Path(exists=True, file_okay=False, path_type=Path),
+              default=None,
+              help="Instead of a policy: replay this simgen dataset's (or conversion's) recorded "
+                   "actions open loop from its own seeds (validates the eval env).")
+@click.option("--episodes", default=50, show_default=True,
+              help="Episodes (policy: seeds seed0.., replay: evenly spaced dataset episodes).")
+@click.option("--seed0", default=None, type=int,
+              help="First eval seed [default: simeval.EVAL_SEED0 = 100000, held out from training].")
+@click.option("--video", default=0, show_default=True,
+              help="Write mp4s (wrist | third person) of the first K episodes.")
+@click.option("--out", "out", type=click.Path(path_type=Path), required=True,
+              help="Output dir: summary.json, episodes/*.json, videos/*.mp4.")
+@click.option("--device", default=None, help="Policy torch device [default: cuda if available].")
+@click.option("--timeout", "timeout_s", default=None, type=float,
+              help="Policy episode limit, s of sim time [default: simeval.TIMEOUT_S].")
+@click.option("--embodiment", type=click.Choice(["floating"]), default="floating", show_default=True)
+def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
+             seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
+             embodiment: str):
+    """Closed-loop evaluation of a policy in TASK's generated scenes (simeval.py): success
+    rate with a 95 % interval, failure reasons, mean episode time, per-episode JSON and
+    sample videos."""
+    from . import simeval
+    from .embodiments import get_embodiment
+    from .grounding import load_grounding
+    from .replay import evenly_spaced
+    from .spec import load_task
+
+    if (checkpoint is None) == (replay_root is None):
+        raise click.UsageError("give exactly one of --checkpoint / --replay")
+    spec = load_task(task)
+    grounding = load_grounding(task, spec)
+    emb = get_embodiment(embodiment, **_rig_kw(grounding))
+    if replay_root is not None:
+        contract = simeval.dataset_contract(replay_root)
+        seeds_all, acts = simeval.dataset_episodes(replay_root)
+        sel = evenly_spaced(len(seeds_all), episodes)
+        seeds = [seeds_all[i] for i in sel]
+        agent = simeval.ReplayAgent({seeds_all[i]: acts[i] for i in sel})
+        lens = {seeds_all[i]: len(acts[i]) for i in sel}
+        # the record, then a hold for the settle the trimmed record no longer contains
+        timeout = (lambda s: (lens[s] - 1) / simeval.FPS + simeval.REPLAY_HOLD_S)
+        env = simeval.SimEvalEnv(spec, emb, grounding, contract, render=video > 0, start="record")
+    else:
+        import torch
+        device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        if device == "cpu":
+            torch.set_num_threads(WORKERS_DEFAULT)      # leave the user cores (pool.py)
+        agent = simeval.PolicyAgent.from_checkpoint(checkpoint, device, spec.language)
+        contract = agent.contract
+        s0 = simeval.EVAL_SEED0 if seed0 is None else seed0
+        seeds = list(range(s0, s0 + episodes))
+        timeout = simeval.TIMEOUT_S if timeout_s is None else timeout_s
+        env = simeval.SimEvalEnv(spec, emb, grounding, contract)
+    click.echo(f"contract: image {contract.image_hw}, gripper "
+               f"{'(strategy, closure)' if contract.projection is not None else 'raw angles'}, "
+               f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses")
+    s = simeval.evaluate(env, agent, seeds, out, n_video=video, timeout_s=timeout, log=click.echo)
+    lo, hi = s["ci95"]
+    click.echo(f"{spec.name}: {s['successes']}/{s['episodes']} = {s['success_rate']:.0%} "
+               f"(95 % CI {lo:.0%}-{hi:.0%}), mean episode {s['mean_time_s']:.1f} s")
+    for reason, count in sorted(s["failure_reasons"].items(), key=lambda kv: -kv[1]):
+        click.echo(f"  {count:4d}  {reason}")
+    if s["invalid_start_seeds"]:
+        click.echo(f"  not counted (start already penetrating the table): {s['invalid_start_seeds']}")
+    click.echo(f"-> {out}")

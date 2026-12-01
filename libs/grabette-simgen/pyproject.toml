@@ -16,6 +16,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# `simgen eval` (simeval.py): the grasp projection and the chunk-relative processor steps
+eval = [
+    "grabette-dataset-tools",
+]
 test = [
     "pytest>=8",
     "grabette-dataset-tools",
