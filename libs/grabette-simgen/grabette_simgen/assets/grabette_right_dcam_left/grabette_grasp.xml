@@ -13,6 +13,9 @@
       <default class="collision">
         <geom group="3" contype="2" conaffinity="1" />
       </default>
+      <default class="self_collision">
+        <geom group="3" contype="0" conaffinity="0" />
+      </default>
     </default>
   </default>
   <visual>
@@ -86,6 +89,244 @@
     <material name="sensor_material" rgba="0.768627 0.886275 0.952941 1" />
     <material name="distal_r_material" rgba="1 1 1 1" />
     <material name="distal_soft_tip_material" rgba="0.301961 0.301961 0.301961 1" />
+    <mesh name="proximal_bend_r_hull0" file="proximal_bend_r_hull0.obj" />
+    <mesh name="proximal_bend_r_hull1" file="proximal_bend_r_hull1.obj" />
+    <mesh name="proximal_bend_r_hull2" file="proximal_bend_r_hull2.obj" />
+    <mesh name="proximal_bend_r_hull3" file="proximal_bend_r_hull3.obj" />
+    <mesh name="proximal_bend_r_hull4" file="proximal_bend_r_hull4.obj" />
+    <mesh name="proximal_bend_r_hull5" file="proximal_bend_r_hull5.obj" />
+    <mesh name="proximal_bend_r_hull6" file="proximal_bend_r_hull6.obj" />
+    <mesh name="proximal_bend_r_hull7" file="proximal_bend_r_hull7.obj" />
+    <mesh name="proximal_bend_r_hull8" file="proximal_bend_r_hull8.obj" />
+    <mesh name="proximal_bend_r_hull9" file="proximal_bend_r_hull9.obj" />
+    <mesh name="proximal_bend_r_hull10" file="proximal_bend_r_hull10.obj" />
+    <mesh name="proximal_bend_r_hull11" file="proximal_bend_r_hull11.obj" />
+    <mesh name="proximal_bend_r_hull12" file="proximal_bend_r_hull12.obj" />
+    <mesh name="proximal_bend_r_hull13" file="proximal_bend_r_hull13.obj" />
+    <mesh name="proximal_bend_r_hull14" file="proximal_bend_r_hull14.obj" />
+    <mesh name="proximal_bend_r_hull15" file="proximal_bend_r_hull15.obj" />
+    <mesh name="proximal_bend_r_hull16" file="proximal_bend_r_hull16.obj" />
+    <mesh name="proximal_bend_r_hull17" file="proximal_bend_r_hull17.obj" />
+    <mesh name="proximal_bend_r_hull18" file="proximal_bend_r_hull18.obj" />
+    <mesh name="proximal_bend_r_hull19" file="proximal_bend_r_hull19.obj" />
+    <mesh name="proximal_bend_r_hull20" file="proximal_bend_r_hull20.obj" />
+    <mesh name="proximal_bend_r_hull21" file="proximal_bend_r_hull21.obj" />
+    <mesh name="proximal_bend_r_hull22" file="proximal_bend_r_hull22.obj" />
+    <mesh name="proximal_bend_r_hull23" file="proximal_bend_r_hull23.obj" />
+    <mesh name="proximal_bend_r_hull24" file="proximal_bend_r_hull24.obj" />
+    <mesh name="proximal_bend_r_hull25" file="proximal_bend_r_hull25.obj" />
+    <mesh name="proximal_bend_r_hull26" file="proximal_bend_r_hull26.obj" />
+    <mesh name="proximal_bend_r_hull27" file="proximal_bend_r_hull27.obj" />
+    <mesh name="proximal_bend_r_hull28" file="proximal_bend_r_hull28.obj" />
+    <mesh name="proximal_bend_r_hull29" file="proximal_bend_r_hull29.obj" />
+    <mesh name="proximal_bend_r_hull30" file="proximal_bend_r_hull30.obj" />
+    <mesh name="proximal_bend_r_hull31" file="proximal_bend_r_hull31.obj" />
+    <mesh name="proximal_shell_r_hull0" file="proximal_shell_r_hull0.obj" />
+    <mesh name="proximal_shell_r_hull1" file="proximal_shell_r_hull1.obj" />
+    <mesh name="proximal_shell_r_hull2" file="proximal_shell_r_hull2.obj" />
+    <mesh name="proximal_shell_r_hull3" file="proximal_shell_r_hull3.obj" />
+    <mesh name="proximal_shell_r_hull4" file="proximal_shell_r_hull4.obj" />
+    <mesh name="proximal_shell_r_hull5" file="proximal_shell_r_hull5.obj" />
+    <mesh name="proximal_shell_r_hull6" file="proximal_shell_r_hull6.obj" />
+    <mesh name="proximal_shell_r_hull7" file="proximal_shell_r_hull7.obj" />
+    <mesh name="proximal_shell_r_hull8" file="proximal_shell_r_hull8.obj" />
+    <mesh name="proximal_shell_r_hull9" file="proximal_shell_r_hull9.obj" />
+    <mesh name="proximal_shell_r_hull10" file="proximal_shell_r_hull10.obj" />
+    <mesh name="proximal_shell_r_hull11" file="proximal_shell_r_hull11.obj" />
+    <mesh name="proximal_shell_r_hull12" file="proximal_shell_r_hull12.obj" />
+    <mesh name="proximal_shell_r_hull13" file="proximal_shell_r_hull13.obj" />
+    <mesh name="proximal_shell_r_hull14" file="proximal_shell_r_hull14.obj" />
+    <mesh name="proximal_shell_r_hull15" file="proximal_shell_r_hull15.obj" />
+    <mesh name="proximal_shell_r_hull16" file="proximal_shell_r_hull16.obj" />
+    <mesh name="proximal_shell_r_hull17" file="proximal_shell_r_hull17.obj" />
+    <mesh name="proximal_shell_r_hull18" file="proximal_shell_r_hull18.obj" />
+    <mesh name="proximal_shell_r_hull19" file="proximal_shell_r_hull19.obj" />
+    <mesh name="proximal_shell_r_hull20" file="proximal_shell_r_hull20.obj" />
+    <mesh name="proximal_shell_r_hull21" file="proximal_shell_r_hull21.obj" />
+    <mesh name="distal_r_hull0" file="distal_r_hull0.obj" />
+    <mesh name="distal_r_hull1" file="distal_r_hull1.obj" />
+    <mesh name="distal_r_hull2" file="distal_r_hull2.obj" />
+    <mesh name="distal_r_hull3" file="distal_r_hull3.obj" />
+    <mesh name="distal_r_hull4" file="distal_r_hull4.obj" />
+    <mesh name="distal_r_hull5" file="distal_r_hull5.obj" />
+    <mesh name="distal_r_hull6" file="distal_r_hull6.obj" />
+    <mesh name="distal_r_hull7" file="distal_r_hull7.obj" />
+    <mesh name="distal_r_hull8" file="distal_r_hull8.obj" />
+    <mesh name="distal_r_hull9" file="distal_r_hull9.obj" />
+    <mesh name="distal_r_hull10" file="distal_r_hull10.obj" />
+    <mesh name="distal_r_hull11" file="distal_r_hull11.obj" />
+    <mesh name="distal_r_hull12" file="distal_r_hull12.obj" />
+    <mesh name="distal_r_hull13" file="distal_r_hull13.obj" />
+    <mesh name="distal_r_hull14" file="distal_r_hull14.obj" />
+    <mesh name="distal_r_hull15" file="distal_r_hull15.obj" />
+    <mesh name="distal_r_hull16" file="distal_r_hull16.obj" />
+    <mesh name="distal_r_hull17" file="distal_r_hull17.obj" />
+    <mesh name="distal_r_hull18" file="distal_r_hull18.obj" />
+    <mesh name="distal_r_hull19" file="distal_r_hull19.obj" />
+    <mesh name="distal_r_hull20" file="distal_r_hull20.obj" />
+    <mesh name="distal_r_hull21" file="distal_r_hull21.obj" />
+    <mesh name="distal_r_hull22" file="distal_r_hull22.obj" />
+    <mesh name="distal_r_hull23" file="distal_r_hull23.obj" />
+    <mesh name="distal_r_hull24" file="distal_r_hull24.obj" />
+    <mesh name="distal_r_hull25" file="distal_r_hull25.obj" />
+    <mesh name="distal_r_hull26" file="distal_r_hull26.obj" />
+    <mesh name="distal_r_hull27" file="distal_r_hull27.obj" />
+    <mesh name="distal_r_hull28" file="distal_r_hull28.obj" />
+    <mesh name="distal_r_hull29" file="distal_r_hull29.obj" />
+    <mesh name="distal_r_hull30" file="distal_r_hull30.obj" />
+    <mesh name="distal_r_hull31" file="distal_r_hull31.obj" />
+    <mesh name="distal_r_hull32" file="distal_r_hull32.obj" />
+    <mesh name="distal_r_hull33" file="distal_r_hull33.obj" />
+    <mesh name="distal_r_hull34" file="distal_r_hull34.obj" />
+    <mesh name="distal_r_hull35" file="distal_r_hull35.obj" />
+    <mesh name="distal_r_hull36" file="distal_r_hull36.obj" />
+    <mesh name="distal_r_hull37" file="distal_r_hull37.obj" />
+    <mesh name="distal_r_hull38" file="distal_r_hull38.obj" />
+    <mesh name="distal_r_hull39" file="distal_r_hull39.obj" />
+    <mesh name="distal_r_hull40" file="distal_r_hull40.obj" />
+    <mesh name="distal_r_hull41" file="distal_r_hull41.obj" />
+    <mesh name="distal_r_hull42" file="distal_r_hull42.obj" />
+    <mesh name="distal_r_hull43" file="distal_r_hull43.obj" />
+    <mesh name="distal_r_hull44" file="distal_r_hull44.obj" />
+    <mesh name="distal_r_hull45" file="distal_r_hull45.obj" />
+    <mesh name="distal_r_hull46" file="distal_r_hull46.obj" />
+    <mesh name="distal_r_hull47" file="distal_r_hull47.obj" />
+    <mesh name="distal_r_hull48" file="distal_r_hull48.obj" />
+    <mesh name="grip_r_hull0" file="grip_r_hull0.obj" />
+    <mesh name="grip_r_hull1" file="grip_r_hull1.obj" />
+    <mesh name="grip_r_hull2" file="grip_r_hull2.obj" />
+    <mesh name="grip_r_hull3" file="grip_r_hull3.obj" />
+    <mesh name="grip_r_hull4" file="grip_r_hull4.obj" />
+    <mesh name="grip_r_hull5" file="grip_r_hull5.obj" />
+    <mesh name="grip_r_hull6" file="grip_r_hull6.obj" />
+    <mesh name="grip_r_hull7" file="grip_r_hull7.obj" />
+    <mesh name="grip_r_hull8" file="grip_r_hull8.obj" />
+    <mesh name="grip_r_hull9" file="grip_r_hull9.obj" />
+    <mesh name="grip_r_hull10" file="grip_r_hull10.obj" />
+    <mesh name="grip_r_hull11" file="grip_r_hull11.obj" />
+    <mesh name="grip_r_hull12" file="grip_r_hull12.obj" />
+    <mesh name="grip_r_hull13" file="grip_r_hull13.obj" />
+    <mesh name="grip_r_hull14" file="grip_r_hull14.obj" />
+    <mesh name="grip_r_hull15" file="grip_r_hull15.obj" />
+    <mesh name="grip_r_hull16" file="grip_r_hull16.obj" />
+    <mesh name="grip_r_hull17" file="grip_r_hull17.obj" />
+    <mesh name="grip_r_hull18" file="grip_r_hull18.obj" />
+    <mesh name="grip_r_hull19" file="grip_r_hull19.obj" />
+    <mesh name="grip_r_hull20" file="grip_r_hull20.obj" />
+    <mesh name="grip_r_hull21" file="grip_r_hull21.obj" />
+    <mesh name="grip_r_hull22" file="grip_r_hull22.obj" />
+    <mesh name="grip_r_hull23" file="grip_r_hull23.obj" />
+    <mesh name="grip_r_hull24" file="grip_r_hull24.obj" />
+    <mesh name="grip_r_hull25" file="grip_r_hull25.obj" />
+    <mesh name="grip_r_hull26" file="grip_r_hull26.obj" />
+    <mesh name="grip_r_hull27" file="grip_r_hull27.obj" />
+    <mesh name="grip_r_hull28" file="grip_r_hull28.obj" />
+    <mesh name="grip_r_hull29" file="grip_r_hull29.obj" />
+    <mesh name="grip_r_hull30" file="grip_r_hull30.obj" />
+    <mesh name="grip_r_hull31" file="grip_r_hull31.obj" />
+    <mesh name="grip_r_hull32" file="grip_r_hull32.obj" />
+    <mesh name="grip_r_hull33" file="grip_r_hull33.obj" />
+    <mesh name="grip_r_hull34" file="grip_r_hull34.obj" />
+    <mesh name="grip_r_hull35" file="grip_r_hull35.obj" />
+    <mesh name="grip_r_hull36" file="grip_r_hull36.obj" />
+    <mesh name="grip_r_hull37" file="grip_r_hull37.obj" />
+    <mesh name="grip_r_hull38" file="grip_r_hull38.obj" />
+    <mesh name="grip_r_hull39" file="grip_r_hull39.obj" />
+    <mesh name="grip_r_hull40" file="grip_r_hull40.obj" />
+    <mesh name="grip_r_hull41" file="grip_r_hull41.obj" />
+    <mesh name="grip_r_hull42" file="grip_r_hull42.obj" />
+    <mesh name="grip_r_hull43" file="grip_r_hull43.obj" />
+    <mesh name="grip_r_hull44" file="grip_r_hull44.obj" />
+    <mesh name="grip_r_hull45" file="grip_r_hull45.obj" />
+    <mesh name="grip_r_hull46" file="grip_r_hull46.obj" />
+    <mesh name="grip_r_hull47" file="grip_r_hull47.obj" />
+    <mesh name="grip_r_hull48" file="grip_r_hull48.obj" />
+    <mesh name="grip_r_hull49" file="grip_r_hull49.obj" />
+    <mesh name="grip_r_hull50" file="grip_r_hull50.obj" />
+    <mesh name="grip_r_hull51" file="grip_r_hull51.obj" />
+    <mesh name="grip_r_hull52" file="grip_r_hull52.obj" />
+    <mesh name="grip_r_hull53" file="grip_r_hull53.obj" />
+    <mesh name="grip_r_hull54" file="grip_r_hull54.obj" />
+    <mesh name="grip_r_hull55" file="grip_r_hull55.obj" />
+    <mesh name="grip_r_hull56" file="grip_r_hull56.obj" />
+    <mesh name="grip_r_hull57" file="grip_r_hull57.obj" />
+    <mesh name="grip_r_hull58" file="grip_r_hull58.obj" />
+    <mesh name="grip_r_hull59" file="grip_r_hull59.obj" />
+    <mesh name="grip_r_hull60" file="grip_r_hull60.obj" />
+    <mesh name="grip_r_hull61" file="grip_r_hull61.obj" />
+    <mesh name="grip_r_hull62" file="grip_r_hull62.obj" />
+    <mesh name="grip_r_hull63" file="grip_r_hull63.obj" />
+    <mesh name="grip_r_hull64" file="grip_r_hull64.obj" />
+    <mesh name="grip_r_hull65" file="grip_r_hull65.obj" />
+    <mesh name="grip_r_hull66" file="grip_r_hull66.obj" />
+    <mesh name="grip_r_hull67" file="grip_r_hull67.obj" />
+    <mesh name="grip_r_hull68" file="grip_r_hull68.obj" />
+    <mesh name="grip_r_hull69" file="grip_r_hull69.obj" />
+    <mesh name="grip_r_hull70" file="grip_r_hull70.obj" />
+    <mesh name="grip_soft_tip_r_hull0" file="grip_soft_tip_r_hull0.obj" />
+    <mesh name="grip_soft_tip_r_hull1" file="grip_soft_tip_r_hull1.obj" />
+    <mesh name="grip_soft_tip_r_hull2" file="grip_soft_tip_r_hull2.obj" />
+    <mesh name="grip_soft_tip_r_hull3" file="grip_soft_tip_r_hull3.obj" />
+    <mesh name="grip_soft_tip_r_hull4" file="grip_soft_tip_r_hull4.obj" />
+    <mesh name="grip_soft_tip_r_hull5" file="grip_soft_tip_r_hull5.obj" />
+    <mesh name="grip_soft_tip_r_hull6" file="grip_soft_tip_r_hull6.obj" />
+    <mesh name="grip_soft_tip_r_hull7" file="grip_soft_tip_r_hull7.obj" />
+    <mesh name="grip_soft_tip_r_hull8" file="grip_soft_tip_r_hull8.obj" />
+    <mesh name="grip_soft_tip_r_hull9" file="grip_soft_tip_r_hull9.obj" />
+    <mesh name="grip_soft_tip_r_hull10" file="grip_soft_tip_r_hull10.obj" />
+    <mesh name="grip_soft_tip_r_hull11" file="grip_soft_tip_r_hull11.obj" />
+    <mesh name="grip_soft_tip_r_hull12" file="grip_soft_tip_r_hull12.obj" />
+    <mesh name="grip_soft_tip_r_hull13" file="grip_soft_tip_r_hull13.obj" />
+    <mesh name="grip_soft_tip_r_hull14" file="grip_soft_tip_r_hull14.obj" />
+    <mesh name="grip_soft_tip_r_hull15" file="grip_soft_tip_r_hull15.obj" />
+    <mesh name="grip_soft_tip_r_hull16" file="grip_soft_tip_r_hull16.obj" />
+    <mesh name="grip_soft_tip_r_hull17" file="grip_soft_tip_r_hull17.obj" />
+    <mesh name="grip_soft_tip_r_hull18" file="grip_soft_tip_r_hull18.obj" />
+    <mesh name="grip_soft_tip_r_hull19" file="grip_soft_tip_r_hull19.obj" />
+    <mesh name="grip_soft_tip_r_hull20" file="grip_soft_tip_r_hull20.obj" />
+    <mesh name="grip_soft_tip_r_hull21" file="grip_soft_tip_r_hull21.obj" />
+    <mesh name="grip_soft_tip_r_hull22" file="grip_soft_tip_r_hull22.obj" />
+    <mesh name="grip_soft_tip_r_hull23" file="grip_soft_tip_r_hull23.obj" />
+    <mesh name="grip_soft_tip_r_hull24" file="grip_soft_tip_r_hull24.obj" />
+    <mesh name="grip_soft_tip_r_hull25" file="grip_soft_tip_r_hull25.obj" />
+    <mesh name="grip_soft_tip_r_hull26" file="grip_soft_tip_r_hull26.obj" />
+    <mesh name="distal_soft_tip_hull0" file="distal_soft_tip_hull0.obj" />
+    <mesh name="distal_soft_tip_hull1" file="distal_soft_tip_hull1.obj" />
+    <mesh name="distal_soft_tip_hull2" file="distal_soft_tip_hull2.obj" />
+    <mesh name="distal_soft_tip_hull3" file="distal_soft_tip_hull3.obj" />
+    <mesh name="distal_soft_tip_hull4" file="distal_soft_tip_hull4.obj" />
+    <mesh name="distal_soft_tip_hull5" file="distal_soft_tip_hull5.obj" />
+    <mesh name="distal_soft_tip_hull6" file="distal_soft_tip_hull6.obj" />
+    <mesh name="distal_soft_tip_hull7" file="distal_soft_tip_hull7.obj" />
+    <mesh name="distal_soft_tip_hull8" file="distal_soft_tip_hull8.obj" />
+    <mesh name="distal_soft_tip_hull9" file="distal_soft_tip_hull9.obj" />
+    <mesh name="distal_soft_tip_hull10" file="distal_soft_tip_hull10.obj" />
+    <mesh name="distal_soft_tip_hull11" file="distal_soft_tip_hull11.obj" />
+    <mesh name="distal_soft_tip_hull12" file="distal_soft_tip_hull12.obj" />
+    <mesh name="distal_soft_tip_hull13" file="distal_soft_tip_hull13.obj" />
+    <mesh name="distal_soft_tip_hull14" file="distal_soft_tip_hull14.obj" />
+    <mesh name="distal_soft_tip_hull15" file="distal_soft_tip_hull15.obj" />
+    <mesh name="distal_soft_tip_hull16" file="distal_soft_tip_hull16.obj" />
+    <mesh name="distal_soft_tip_hull17" file="distal_soft_tip_hull17.obj" />
+    <mesh name="distal_soft_tip_hull18" file="distal_soft_tip_hull18.obj" />
+    <mesh name="distal_soft_tip_hull19" file="distal_soft_tip_hull19.obj" />
+    <mesh name="distal_soft_tip_hull20" file="distal_soft_tip_hull20.obj" />
+    <mesh name="distal_soft_tip_hull21" file="distal_soft_tip_hull21.obj" />
+    <mesh name="distal_soft_tip_hull22" file="distal_soft_tip_hull22.obj" />
+    <mesh name="distal_soft_tip_hull23" file="distal_soft_tip_hull23.obj" />
+    <mesh name="distal_soft_tip_hull24" file="distal_soft_tip_hull24.obj" />
+    <mesh name="distal_soft_tip_hull25" file="distal_soft_tip_hull25.obj" />
+    <mesh name="distal_soft_tip_hull26" file="distal_soft_tip_hull26.obj" />
+    <mesh name="distal_soft_tip_hull27" file="distal_soft_tip_hull27.obj" />
+    <mesh name="distal_soft_tip_hull28" file="distal_soft_tip_hull28.obj" />
+    <mesh name="distal_soft_tip_hull29" file="distal_soft_tip_hull29.obj" />
+    <mesh name="distal_soft_tip_hull30" file="distal_soft_tip_hull30.obj" />
+    <mesh name="distal_soft_tip_hull31" file="distal_soft_tip_hull31.obj" />
+    <mesh name="distal_soft_tip_hull32" file="distal_soft_tip_hull32.obj" />
+    <mesh name="distal_soft_tip_hull33" file="distal_soft_tip_hull33.obj" />
+    <mesh name="distal_soft_tip_hull34" file="distal_soft_tip_hull34.obj" />
+    <mesh name="distal_soft_tip_hull35" file="distal_soft_tip_hull35.obj" />
+    <mesh name="distal_soft_tip_hull36" file="distal_soft_tip_hull36.obj" />
   </asset>
   <worldbody>
     <light name="main_light" pos="0 0 3.5" dir="0 0 -1" directional="true" />
@@ -137,11 +378,109 @@
         <geom type="mesh" class="visual" pos="-0.0136603 -0.0573765 0.00188" quat="0.843391 -0 0 -0.5373" mesh="button" material="button_material" />
         <geom type="mesh" class="visual" pos="-0.0408486 -0.101033 0.0940459" quat="0.173648 0.984808 0 -0" mesh="lid" material="lid_material" />
         <geom type="mesh" class="visual" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r" material="grip_r_material" />
+        <geom name="grip_r_hull0" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull0" />
+        <geom name="grip_r_hull1" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull1" />
+        <geom name="grip_r_hull2" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull2" />
+        <geom name="grip_r_hull3" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull3" />
+        <geom name="grip_r_hull4" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull4" />
+        <geom name="grip_r_hull5" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull5" />
+        <geom name="grip_r_hull6" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull6" />
+        <geom name="grip_r_hull7" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull7" />
+        <geom name="grip_r_hull8" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull8" />
+        <geom name="grip_r_hull9" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull9" />
+        <geom name="grip_r_hull10" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull10" />
+        <geom name="grip_r_hull11" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull11" />
+        <geom name="grip_r_hull12" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull12" />
+        <geom name="grip_r_hull13" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull13" />
+        <geom name="grip_r_hull14" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull14" />
+        <geom name="grip_r_hull15" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull15" />
+        <geom name="grip_r_hull16" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull16" />
+        <geom name="grip_r_hull17" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull17" />
+        <geom name="grip_r_hull18" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull18" />
+        <geom name="grip_r_hull19" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull19" />
+        <geom name="grip_r_hull20" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull20" />
+        <geom name="grip_r_hull21" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull21" />
+        <geom name="grip_r_hull22" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull22" />
+        <geom name="grip_r_hull23" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull23" />
+        <geom name="grip_r_hull24" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull24" />
+        <geom name="grip_r_hull25" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull25" />
+        <geom name="grip_r_hull26" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull26" />
+        <geom name="grip_r_hull27" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull27" />
+        <geom name="grip_r_hull28" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull28" />
+        <geom name="grip_r_hull29" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull29" />
+        <geom name="grip_r_hull30" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull30" />
+        <geom name="grip_r_hull31" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull31" />
+        <geom name="grip_r_hull32" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull32" />
+        <geom name="grip_r_hull33" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull33" />
+        <geom name="grip_r_hull34" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull34" />
+        <geom name="grip_r_hull35" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull35" />
+        <geom name="grip_r_hull36" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull36" />
+        <geom name="grip_r_hull37" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull37" />
+        <geom name="grip_r_hull38" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull38" />
+        <geom name="grip_r_hull39" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull39" />
+        <geom name="grip_r_hull40" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull40" />
+        <geom name="grip_r_hull41" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull41" />
+        <geom name="grip_r_hull42" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull42" />
+        <geom name="grip_r_hull43" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull43" />
+        <geom name="grip_r_hull44" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull44" />
+        <geom name="grip_r_hull45" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull45" />
+        <geom name="grip_r_hull46" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull46" />
+        <geom name="grip_r_hull47" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull47" />
+        <geom name="grip_r_hull48" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull48" />
+        <geom name="grip_r_hull49" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull49" />
+        <geom name="grip_r_hull50" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull50" />
+        <geom name="grip_r_hull51" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull51" />
+        <geom name="grip_r_hull52" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull52" />
+        <geom name="grip_r_hull53" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull53" />
+        <geom name="grip_r_hull54" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull54" />
+        <geom name="grip_r_hull55" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull55" />
+        <geom name="grip_r_hull56" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull56" />
+        <geom name="grip_r_hull57" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull57" />
+        <geom name="grip_r_hull58" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull58" />
+        <geom name="grip_r_hull59" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull59" />
+        <geom name="grip_r_hull60" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull60" />
+        <geom name="grip_r_hull61" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull61" />
+        <geom name="grip_r_hull62" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull62" />
+        <geom name="grip_r_hull63" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull63" />
+        <geom name="grip_r_hull64" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull64" />
+        <geom name="grip_r_hull65" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull65" />
+        <geom name="grip_r_hull66" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull66" />
+        <geom name="grip_r_hull67" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull67" />
+        <geom name="grip_r_hull68" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull68" />
+        <geom name="grip_r_hull69" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull69" />
+        <geom name="grip_r_hull70" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="grip_r_hull70" />
         <geom type="mesh" class="visual" pos="-0.0771974 -0.0259233 0.0150862" quat="0 -1 -0 0" mesh="orbbec_gemini_305" material="orbbec_gemini_305_material" />
         <geom type="mesh" class="visual" pos="-0 0 -0.1051" quat="0 1 0 0" mesh="plain_washer_normal_grade_a_m4__69c500a05bd97449cdbc310c67ad03bb" material="plain_washer_normal_grade_a_m4__69c500a05bd97449cdbc310c67ad03bb_material" />
         <geom type="mesh" class="visual" pos="-0.0259436 -0.0596 0.0172" quat="0.707107 -0.707107 0 0" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
         <geom type="mesh" class="visual" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r" material="grip_soft_tip_r_material" />
         <geom type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r" material="grip_soft_tip_r_material" />
+        <geom name="grip_soft_tip_r_hull0" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull0" />
+        <geom name="grip_soft_tip_r_hull1" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull1" />
+        <geom name="grip_soft_tip_r_hull2" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull2" />
+        <geom name="grip_soft_tip_r_hull3" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull3" />
+        <geom name="grip_soft_tip_r_hull4" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull4" />
+        <geom name="grip_soft_tip_r_hull5" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull5" />
+        <geom name="grip_soft_tip_r_hull6" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull6" />
+        <geom name="grip_soft_tip_r_hull7" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull7" />
+        <geom name="grip_soft_tip_r_hull8" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull8" />
+        <geom name="grip_soft_tip_r_hull9" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull9" />
+        <geom name="grip_soft_tip_r_hull10" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull10" />
+        <geom name="grip_soft_tip_r_hull11" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull11" />
+        <geom name="grip_soft_tip_r_hull12" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull12" />
+        <geom name="grip_soft_tip_r_hull13" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull13" />
+        <geom name="grip_soft_tip_r_hull14" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull14" />
+        <geom name="grip_soft_tip_r_hull15" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull15" />
+        <geom name="grip_soft_tip_r_hull16" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull16" />
+        <geom name="grip_soft_tip_r_hull17" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull17" />
+        <geom name="grip_soft_tip_r_hull18" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull18" />
+        <geom name="grip_soft_tip_r_hull19" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull19" />
+        <geom name="grip_soft_tip_r_hull20" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull20" />
+        <geom name="grip_soft_tip_r_hull21" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull21" />
+        <geom name="grip_soft_tip_r_hull22" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull22" />
+        <geom name="grip_soft_tip_r_hull23" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull23" />
+        <geom name="grip_soft_tip_r_hull24" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull24" />
+        <geom name="grip_soft_tip_r_hull25" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull25" />
+        <geom name="grip_soft_tip_r_hull26" type="mesh" class="self_collision" pos="-0.0104436 0.0157273 0.001" quat="1 -0 -0 -0" mesh="grip_soft_tip_r_hull26" />
         <geom type="mesh" class="visual" pos="-0.0263486 -0.0394281 0.0598084" quat="0 -0 0.573576 -0.819152" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
         <geom type="mesh" class="visual" pos="0.0530179 -0.065475 -0.0875569" quat="0 -0.707107 -0 -0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_16__d027c88750a7a6e541e7a7a21ff46b0b" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_16__d027c88750a7a6e541e7a7a21ff46b0b_material" />
         <geom type="mesh" class="visual" pos="0.0415779 -0.106526 -0.0875569" quat="0 -0.707107 -0 -0.707107" mesh="spacer_h8_5" material="spacer_h8_5_material" />
@@ -160,7 +499,61 @@
           <inertial pos="0.0195347 0.0138995 -0.0280594" mass="0.0318375" fullinertia="5.37694e-05 4.9433e-05 1.33557e-05 -2.28134e-06 1.46204e-06 -6.35764e-06" />
           <geom type="mesh" class="visual" pos="0.0285775 0.000268728 -0.1002" quat="0.686371 -0.169984 -0.686371 -0.169984" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
           <geom type="mesh" class="visual" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r" material="proximal_shell_r_material" />
+          <geom name="proximal_shell_r_hull0" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull0" />
+          <geom name="proximal_shell_r_hull1" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull1" />
+          <geom name="proximal_shell_r_hull2" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull2" />
+          <geom name="proximal_shell_r_hull3" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull3" />
+          <geom name="proximal_shell_r_hull4" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull4" />
+          <geom name="proximal_shell_r_hull5" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull5" />
+          <geom name="proximal_shell_r_hull6" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull6" />
+          <geom name="proximal_shell_r_hull7" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull7" />
+          <geom name="proximal_shell_r_hull8" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull8" />
+          <geom name="proximal_shell_r_hull9" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull9" />
+          <geom name="proximal_shell_r_hull10" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull10" />
+          <geom name="proximal_shell_r_hull11" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull11" />
+          <geom name="proximal_shell_r_hull12" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull12" />
+          <geom name="proximal_shell_r_hull13" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull13" />
+          <geom name="proximal_shell_r_hull14" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull14" />
+          <geom name="proximal_shell_r_hull15" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull15" />
+          <geom name="proximal_shell_r_hull16" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull16" />
+          <geom name="proximal_shell_r_hull17" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull17" />
+          <geom name="proximal_shell_r_hull18" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull18" />
+          <geom name="proximal_shell_r_hull19" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull19" />
+          <geom name="proximal_shell_r_hull20" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull20" />
+          <geom name="proximal_shell_r_hull21" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 0" mesh="proximal_shell_r_hull21" />
           <geom type="mesh" class="visual" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r" material="proximal_bend_r_material" />
+          <geom name="proximal_bend_r_hull0" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull0" />
+          <geom name="proximal_bend_r_hull1" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull1" />
+          <geom name="proximal_bend_r_hull2" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull2" />
+          <geom name="proximal_bend_r_hull3" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull3" />
+          <geom name="proximal_bend_r_hull4" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull4" />
+          <geom name="proximal_bend_r_hull5" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull5" />
+          <geom name="proximal_bend_r_hull6" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull6" />
+          <geom name="proximal_bend_r_hull7" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull7" />
+          <geom name="proximal_bend_r_hull8" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull8" />
+          <geom name="proximal_bend_r_hull9" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull9" />
+          <geom name="proximal_bend_r_hull10" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull10" />
+          <geom name="proximal_bend_r_hull11" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull11" />
+          <geom name="proximal_bend_r_hull12" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull12" />
+          <geom name="proximal_bend_r_hull13" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull13" />
+          <geom name="proximal_bend_r_hull14" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull14" />
+          <geom name="proximal_bend_r_hull15" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull15" />
+          <geom name="proximal_bend_r_hull16" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull16" />
+          <geom name="proximal_bend_r_hull17" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull17" />
+          <geom name="proximal_bend_r_hull18" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull18" />
+          <geom name="proximal_bend_r_hull19" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull19" />
+          <geom name="proximal_bend_r_hull20" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull20" />
+          <geom name="proximal_bend_r_hull21" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull21" />
+          <geom name="proximal_bend_r_hull22" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull22" />
+          <geom name="proximal_bend_r_hull23" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull23" />
+          <geom name="proximal_bend_r_hull24" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull24" />
+          <geom name="proximal_bend_r_hull25" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull25" />
+          <geom name="proximal_bend_r_hull26" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull26" />
+          <geom name="proximal_bend_r_hull27" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull27" />
+          <geom name="proximal_bend_r_hull28" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull28" />
+          <geom name="proximal_bend_r_hull29" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull29" />
+          <geom name="proximal_bend_r_hull30" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull30" />
+          <geom name="proximal_bend_r_hull31" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull31" />
           <geom type="mesh" class="visual" pos="0.0267767 0.0428019 0.00914" quat="0 -0.342017 -0.939694 -0" mesh="part_1__configuration_copy_of_2x5" material="part_1__configuration_copy_of_2x5_material" />
           <geom type="mesh" class="visual" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r" material="pivot_bot_r_material" />
           <geom type="mesh" class="visual" pos="-0.00536235 0.00449947 0.00914" quat="0 -0.342017 -0.939694 -0" mesh="part_1__configuration_copy_of_2x5" material="part_1__configuration_copy_of_2x5_material" />
@@ -179,11 +572,97 @@
             <joint name="distal" type="hinge" axis="0 0 1" range="0.0 1.5707963267948966" />
             <inertial pos="0.0105389 0.0192286 -0.0235252" mass="0.0252381" fullinertia="1.16475e-05 8.65045e-06 7.40635e-06 -1.26994e-06 -8.7344e-08 -1.59146e-07" />
             <geom type="mesh" class="visual" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r" material="distal_r_material" />
+            <geom name="distal_r_hull0" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull0" />
+            <geom name="distal_r_hull1" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull1" />
+            <geom name="distal_r_hull2" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull2" />
+            <geom name="distal_r_hull3" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull3" />
+            <geom name="distal_r_hull4" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull4" />
+            <geom name="distal_r_hull5" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull5" />
+            <geom name="distal_r_hull6" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull6" />
+            <geom name="distal_r_hull7" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull7" />
+            <geom name="distal_r_hull8" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull8" />
+            <geom name="distal_r_hull9" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull9" />
+            <geom name="distal_r_hull10" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull10" />
+            <geom name="distal_r_hull11" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull11" />
+            <geom name="distal_r_hull12" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull12" />
+            <geom name="distal_r_hull13" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull13" />
+            <geom name="distal_r_hull14" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull14" />
+            <geom name="distal_r_hull15" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull15" />
+            <geom name="distal_r_hull16" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull16" />
+            <geom name="distal_r_hull17" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull17" />
+            <geom name="distal_r_hull18" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull18" />
+            <geom name="distal_r_hull19" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull19" />
+            <geom name="distal_r_hull20" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull20" />
+            <geom name="distal_r_hull21" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull21" />
+            <geom name="distal_r_hull22" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull22" />
+            <geom name="distal_r_hull23" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull23" />
+            <geom name="distal_r_hull24" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull24" />
+            <geom name="distal_r_hull25" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull25" />
+            <geom name="distal_r_hull26" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull26" />
+            <geom name="distal_r_hull27" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull27" />
+            <geom name="distal_r_hull28" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull28" />
+            <geom name="distal_r_hull29" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull29" />
+            <geom name="distal_r_hull30" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull30" />
+            <geom name="distal_r_hull31" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull31" />
+            <geom name="distal_r_hull32" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull32" />
+            <geom name="distal_r_hull33" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull33" />
+            <geom name="distal_r_hull34" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull34" />
+            <geom name="distal_r_hull35" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull35" />
+            <geom name="distal_r_hull36" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull36" />
+            <geom name="distal_r_hull37" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull37" />
+            <geom name="distal_r_hull38" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull38" />
+            <geom name="distal_r_hull39" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull39" />
+            <geom name="distal_r_hull40" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull40" />
+            <geom name="distal_r_hull41" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull41" />
+            <geom name="distal_r_hull42" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull42" />
+            <geom name="distal_r_hull43" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull43" />
+            <geom name="distal_r_hull44" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull44" />
+            <geom name="distal_r_hull45" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull45" />
+            <geom name="distal_r_hull46" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull46" />
+            <geom name="distal_r_hull47" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull47" />
+            <geom name="distal_r_hull48" type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 0" mesh="distal_r_hull48" />
             <geom type="mesh" class="visual" pos="-0 0 -0.053" quat="1 -0 0 0" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
             <geom type="mesh" class="visual" pos="0.0251042 0.0257931 -0.0232" quat="0.680021 0.680021 -0.193835 -0.193835" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
             <geom type="mesh" class="visual" pos="-0 -0 0.002" quat="1 -0 0 -0" mesh="radial_magnet__configuration__4x2mm" material="radial_magnet__configuration__4x2mm_material" />
             <geom type="mesh" class="visual" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip" material="distal_soft_tip_material" />
             <geom type="mesh" class="collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip" material="distal_soft_tip_material" />
+            <geom name="distal_soft_tip_hull0" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull0" />
+            <geom name="distal_soft_tip_hull1" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull1" />
+            <geom name="distal_soft_tip_hull2" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull2" />
+            <geom name="distal_soft_tip_hull3" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull3" />
+            <geom name="distal_soft_tip_hull4" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull4" />
+            <geom name="distal_soft_tip_hull5" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull5" />
+            <geom name="distal_soft_tip_hull6" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull6" />
+            <geom name="distal_soft_tip_hull7" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull7" />
+            <geom name="distal_soft_tip_hull8" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull8" />
+            <geom name="distal_soft_tip_hull9" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull9" />
+            <geom name="distal_soft_tip_hull10" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull10" />
+            <geom name="distal_soft_tip_hull11" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull11" />
+            <geom name="distal_soft_tip_hull12" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull12" />
+            <geom name="distal_soft_tip_hull13" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull13" />
+            <geom name="distal_soft_tip_hull14" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull14" />
+            <geom name="distal_soft_tip_hull15" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull15" />
+            <geom name="distal_soft_tip_hull16" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull16" />
+            <geom name="distal_soft_tip_hull17" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull17" />
+            <geom name="distal_soft_tip_hull18" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull18" />
+            <geom name="distal_soft_tip_hull19" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull19" />
+            <geom name="distal_soft_tip_hull20" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull20" />
+            <geom name="distal_soft_tip_hull21" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull21" />
+            <geom name="distal_soft_tip_hull22" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull22" />
+            <geom name="distal_soft_tip_hull23" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull23" />
+            <geom name="distal_soft_tip_hull24" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull24" />
+            <geom name="distal_soft_tip_hull25" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull25" />
+            <geom name="distal_soft_tip_hull26" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull26" />
+            <geom name="distal_soft_tip_hull27" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull27" />
+            <geom name="distal_soft_tip_hull28" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull28" />
+            <geom name="distal_soft_tip_hull29" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull29" />
+            <geom name="distal_soft_tip_hull30" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull30" />
+            <geom name="distal_soft_tip_hull31" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull31" />
+            <geom name="distal_soft_tip_hull32" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull32" />
+            <geom name="distal_soft_tip_hull33" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull33" />
+            <geom name="distal_soft_tip_hull34" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull34" />
+            <geom name="distal_soft_tip_hull35" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull35" />
+            <geom name="distal_soft_tip_hull36" type="mesh" class="self_collision" pos="-0.0425827 -0.0225751 0.001" quat="1 0 0 -0" mesh="distal_soft_tip_hull36" />
             <geom type="mesh" class="visual" pos="0.0114064 0.0331157 -0.0042" quat="0.680021 0.680021 -0.193835 -0.193835" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
             <geom type="mesh" class="visual" pos="0.0114064 0.0331157 -0.0422" quat="0.680021 0.680021 -0.193835 -0.193835" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
             <geom type="mesh" class="visual" pos="-0 0 -0.051" quat="0 1 -0 -0" mesh="plain_washer_normal_grade_a_m4__69c500a05bd97449cdbc310c67ad03bb" material="plain_washer_normal_grade_a_m4__69c500a05bd97449cdbc310c67ad03bb_material" />
@@ -200,4 +679,202 @@
   <equality>
     <weld body1="grabette_mocap" body2="grabette_root" relpose="0 0 0 1 0 0 0" />
   </equality>
+  <contact>
+    <pair geom1="distal_r_hull1" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull3" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull6" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull11" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull19" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull22" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull32" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull33" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull34" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_r_hull45" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_r_hull64" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull20" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull0" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull1" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull1" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull1" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_r_hull27" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_r_hull33" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_r_hull68" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_r_hull69" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull3" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull10" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull19" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull20" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull21" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull22" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull4" geom2="grip_soft_tip_r_hull24" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_r_hull33" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_r_hull68" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_r_hull69" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull22" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull5" geom2="grip_soft_tip_r_hull24" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_r_hull33" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_r_hull62" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_r_hull68" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_r_hull69" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull20" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull22" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull6" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull33" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull62" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull64" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull68" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_r_hull69" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull20" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull21" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull22" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull7" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull10" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_r_hull64" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull11" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull12" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull13" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull13" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull13" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull13" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull14" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull14" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull14" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_r_hull33" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_r_hull69" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull3" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull10" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull19" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull20" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull21" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull22" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull17" geom2="grip_soft_tip_r_hull24" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_r_hull33" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_r_hull68" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_r_hull69" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull10" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull19" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull22" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull18" geom2="grip_soft_tip_r_hull24" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_r_hull29" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_r_hull33" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_r_hull62" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_r_hull65" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_r_hull68" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_r_hull69" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull3" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull8" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull9" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull10" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull11" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull12" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull19" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull20" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull21" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull22" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull23" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull19" geom2="grip_soft_tip_r_hull24" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull20" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull21" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull21" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull21" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull24" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull29" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull32" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull32" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull32" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull33" geom2="grip_soft_tip_r_hull0" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull33" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull33" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull33" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull35" geom2="grip_soft_tip_r_hull1" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull35" geom2="grip_soft_tip_r_hull5" condim="3" friction="2 2 0.005 0.001 0.001" />
+    <pair geom1="distal_soft_tip_hull35" geom2="grip_soft_tip_r_hull6" condim="3" friction="2 2 0.005 0.001 0.001" />
+  </contact>
 </mujoco>

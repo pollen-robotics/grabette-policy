@@ -35,6 +35,29 @@
   "spacer_h8_5.stl",
   "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"
  ],
+ "collision_hulls": {
+  "source": "grabette_simgen/assets/collision_hulls/hulls.json",
+  "link_hulls_vs_world": [
+   "proximal_bend_r",
+   "proximal_shell_r",
+   "distal_r"
+  ],
+  "self_hulls": [
+   "grip_r",
+   "grip_soft_tip_r",
+   "distal_soft_tip"
+  ],
+  "hulls": {
+   "proximal_bend_r": 32,
+   "proximal_shell_r": 22,
+   "distal_r": 49,
+   "grip_r": 71,
+   "grip_soft_tip_r": 27,
+   "distal_soft_tip": 37
+  },
+  "self_collision_pairs": 196,
+  "pair_prune_m": 0.004
+ },
  "urdf": {
   "file": "grabette_right.urdf",
   "source": "/home/steve/Project/Repo/GRABETTE/grabette-slam-github/grabette-postprocess/grabette_postprocess/aruco_cube/data/urdf/grabette_right.urdf",

@@ -1,0 +1,40 @@
+{
+ "generator": "grabette_simgen/gen_floating_scene.py --decompose",
+ "method": "CoACD (Wei et al. 2022) convex decomposition, run_coacd defaults except threshold/seed",
+ "coacd_version": "1.0.14",
+ "threshold": 0.05,
+ "seed": 0,
+ "frame": "each hull is in its source mesh's STL frame (placed with that mesh's geom pos/quat)",
+ "meshes": {
+  "proximal_bend_r": {
+   "source": "proximal_bend_r.stl",
+   "source_sha256": "62550b2e3c1239ac263a650dcebbf1adf4823a8e46cf96a8868b33e1c147a862",
+   "hulls": 32
+  },
+  "proximal_shell_r": {
+   "source": "proximal_shell_r.stl",
+   "source_sha256": "fddc962985ff48fe6ac4c9179d087894dcddf67caed91083c78c3d7a4305701e",
+   "hulls": 22
+  },
+  "distal_r": {
+   "source": "distal_r.stl",
+   "source_sha256": "362d4667e9227b7962c76bb62d552213d164ce646d566c51ec614197c63ce9b0",
+   "hulls": 49
+  },
+  "grip_r": {
+   "source": "grip_r.stl",
+   "source_sha256": "f8b1214aa50fc7084e099ef2f5f551b97709bb78fd29258e0ab1aca328f31437",
+   "hulls": 71
+  },
+  "grip_soft_tip_r": {
+   "source": "grip_soft_tip_r.stl",
+   "source_sha256": "31f1008317de9ac94448f6b32477cc1b9fa69c838cde672725e8585b076e9ce1",
+   "hulls": 27
+  },
+  "distal_soft_tip": {
+   "source": "distal_soft_tip.stl",
+   "source_sha256": "f14ba434010cf30492af4bc5dfe5009342498d306f12cca7919986e14066223b",
+   "hulls": 37
+  }
+ }
+}
