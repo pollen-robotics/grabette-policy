@@ -121,6 +121,13 @@ def _texture(GL, w: int, h: int, fmt: tuple, filt) -> int:
     return t
 
 
+def _glsl330(GL) -> bool:
+    """True if the current GL context compiles the `#version 330` shaders above. macOS only
+    gives MuJoCo a legacy 2.1 context (GLSL 1.20): the post-processing then runs on the CPU."""
+    major, minor = GL.glGetString(GL.GL_SHADING_LANGUAGE_VERSION).decode().split()[0].split(".")[:2]
+    return (int(major), int(minor)) >= (3, 30)
+
+
 def _framebuffer(GL, tex: int) -> int:
     f = GL.glGenFramebuffers(1)
     GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, f)
@@ -247,10 +254,14 @@ class FullFrameFisheye:
     def _init_post(self) -> None:
         """GL objects of the post-processing on the GPU (Task 11c): the atlas texture (MuJoCo's
         offscreen buffer is copied into it), the remap table, the gain, the intermediate
-        images and the two programs (see _REMAP_FS / _BLUR_FS)."""
+        images and the two programs (see _REMAP_FS / _BLUR_FS). None without GLSL 3.30
+        (macOS): the post-processing then runs on the CPU (_post_cpu)."""
         from OpenGL import GL
         from OpenGL.GL.shaders import compileProgram, compileShader
         self._GL = GL
+        self._cpu_post = not _glsl330(GL)
+        if self._cpu_post:
+            return
         W, H, aw, ah = self.width, self.height, self.lay.atlas_w, self.lay.atlas_h
         maps = np.dstack([self.lay.map_x, self.lay.map_y]).astype(np.float32)
         gain = np.ones((H, W, 3), np.float32) if self.gain is None else self.gain
@@ -291,6 +302,8 @@ class FullFrameFisheye:
         (blur_px), gain, on the GPU; one read-back of the output image. Same arithmetic as the
         CPU chain cv2.remap(INTER_LINEAR) -> cv2.GaussianBlur -> cv2.multiply(gain) (8-bit
         rounding after the remap, the blur and the gain); test_fisheye compares the two."""
+        if self._cpu_post:
+            return self._post_cpu()
         GL, W, H = self._GL, self.width, self.height
         aw, ah = self.lay.atlas_w, self.lay.atlas_h
         GL.glPushAttrib(GL.GL_ENABLE_BIT | GL.GL_VIEWPORT_BIT | GL.GL_COLOR_BUFFER_BIT)
@@ -331,6 +344,19 @@ class FullFrameFisheye:
             GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
         GL.glPopAttrib()
         mujoco.mjr_setBuffer(mujoco.mjtFramebuffer.mjFB_OFFSCREEN.value, self._con)
+        return img
+
+    def _post_cpu(self) -> np.ndarray:
+        """_post on the CPU, for GL contexts without GLSL 3.30 (macOS): the atlas is read back
+        and goes through the cv2 chain the GPU path reproduces (~3 ms per frame at 960x720)."""
+        aw, ah = self.lay.atlas_w, self.lay.atlas_h
+        atlas = np.empty((ah, aw, 3), np.uint8)        # bottom-up rows, as map_y
+        mujoco.mjr_readPixels(atlas, None, mujoco.MjrRect(0, 0, aw, ah), self._con)
+        img = cv2.remap(atlas, self.lay.map_x, self.lay.map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        if self.blur_px > 0:
+            img = cv2.GaussianBlur(img, (0, 0), self.blur_px)
+        if self.gain is not None:
+            img = cv2.multiply(img, self.gain, dtype=cv2.CV_8U)
         return img
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
