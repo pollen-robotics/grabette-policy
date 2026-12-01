@@ -119,6 +119,18 @@ def _style(grounding, rng: np.random.Generator, scene: SceneSample | None = None
     return default_style() if grounding is None else sample_style(grounding, rng, scene, spec)
 
 
+def sample_episode(spec: TaskSpec, grounding, seed: int, rig=None):
+    """(scene, randomization, sampled style) of `seed`: drawn in this order from ONE parent
+    rng seeded by the seed (DECISIONS 8). `generate` (run_episode) and `eval` (simeval) both
+    call it, so a seed is the same scene, look, light rig, distractors and camera mount in
+    both. The style is drawn even when unused (eval, a style override): same rng stream."""
+    rng = np.random.default_rng(seed)
+    scene = sample_scene(spec, grounding, rng)
+    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(rig),
+                                None if grounding is None else grounding.realism)
+    return scene, rand, _style(grounding, rng, scene, spec)
+
+
 def plan_episode(spec: TaskSpec, scene: SceneSample, style: SkillStyle,
                  scene_xml=None) -> Plan:
     """Chain the spec's solver skills from the start pose, then a SETTLE_S open pause.
@@ -244,12 +256,8 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     """
     if "head" in spec.cameras:
         raise NotImplementedError("head camera (Casquette) not implemented in v1")
-    rng = np.random.default_rng(seed)
     rig = getattr(emb, "rig", None)
-    scene = sample_scene(spec, grounding, rng)
-    rand = sample_randomization(spec.environment.randomize, scene, spec, rng, rig_mounts(rig),
-                                None if grounding is None else grounding.realism)
-    sampled = _style(grounding, rng, scene, spec)    # drawn anyway: same rng stream either way
+    scene, rand, sampled = sample_episode(spec, grounding, seed, rig)
     style = sampled if style is None else style
 
     model, idx = build_scene(spec, emb, scene, rand)
