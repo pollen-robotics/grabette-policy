@@ -1,0 +1,261 @@
+"""OpenArm + Gripette eval (Task 19): frames, placement, same scene, IK path, failure
+classification, CLI."""
+import functools
+from pathlib import Path
+
+import mujoco
+import numpy as np
+import pytest
+from scipy.spatial.transform import Rotation
+
+import grabette_simgen
+from grabette_simgen import simeval
+from grabette_simgen.embodiments import get_embodiment
+from grabette_simgen.embodiments.openarm import ArmPlacement, control_from_pose_frame
+from grabette_simgen.frames import _T_pose_root, pose_from_root, pose_to_T
+from grabette_simgen.grounding import load_grounding
+from grabette_simgen.runner import sample_episode
+from grabette_simgen.simeval_openarm import OpenArmEvalEnv, body_delta, delta_request, summary_extra
+from grabette_simgen.spec import load_task
+
+RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
+PILOT_GP = Path("/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/pilot_v12_500_graspproj_chunkrel")
+F = np.diag([1.0, -1.0, -1.0])
+
+
+@functools.lru_cache(maxsize=1)
+def _ctx():
+    spec = load_task(RED_CUBE)
+    g = load_grounding(RED_CUBE, spec)
+    return spec, g, get_embodiment("openarm", rig=g.rig), get_embodiment("floating", rig=g.rig)
+
+
+def _T(R, p):
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, p
+    return T
+
+
+def _rot_deg(A, B):
+    return float(np.degrees(Rotation.from_matrix(A.T @ B).magnitude()))
+
+
+def test_pose_frame_on_the_arm():
+    """X = T_oakl_P: the arm's gripper (camera, gripper_center, finger tips) seen from X is the
+    Grabette's seen from the dataset pose frame P (same rigid gripper), and X is the measured
+    value of the report: t (-12.05, -5.98, -11.45) mm, rotvec (-1.16, -0.59, -0.87) deg."""
+    _, g, arm, _ = _ctx()
+    X = control_from_pose_frame(g.rig)
+    np.testing.assert_allclose(X[:3, 3] * 1e3, [-12.05, -5.98, -11.45], atol=0.01)
+    np.testing.assert_allclose(np.degrees(Rotation.from_matrix(X[:3, :3]).as_rotvec()), [-1.16, -0.59, -0.87],
+                               atol=0.01)
+    from grabette_simgen.embodiments.openarm import _arm_tools
+    _, m, _ = _arm_tools()
+    d = mujoco.MjData(m)
+    mujoco.mj_kinematics(m, d)
+    site = lambda n: _T(d.site_xmat[m.site(n).id].reshape(3, 3), d.site_xpos[m.site(n).id])  # noqa: E731
+    T_wX = site("oak_l") @ X
+    fm = mujoco.MjModel.from_xml_path(str(g.rig.scene_xml))
+    fd = mujoco.MjData(fm)
+    mujoco.mj_forward(fm, fd)
+    root = fm.body("grabette_root").id
+    T_wP = _T(fd.xmat[root].reshape(3, 3), fd.xpos[root]) @ np.linalg.inv(_T_pose_root(*g.rig.pose_correction))
+    fsite = lambda n: _T(fd.site_xmat[fm.site(n).id].reshape(3, 3), fd.site_xpos[fm.site(n).id])  # noqa: E731
+    c = fm.camera("gripette_cam").id
+    pairs = {"camera": (site("camera"), _T(fd.cam_xmat[c].reshape(3, 3) @ F, fd.cam_xpos[c]))}
+    for n in ("gripper_center", "thumb_tip", "finger_tip"):
+        pairs[n] = (site(n), fsite(n))
+    for n, (Ta, Tf) in pairs.items():
+        A, B = np.linalg.inv(T_wX) @ Ta, np.linalg.inv(T_wP) @ Tf
+        assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 2e-4, n          # finger_tip: 0.1 mm export rounding
+        assert _rot_deg(A[:3, :3], B[:3, :3]) < 0.01, n
+
+
+def test_placement_round_trip():
+    """dataset pose -> robot control frame -> dataset pose: the start pose of P, through the
+    placement and the IK start joints, comes back within IK precision; the base is upright,
+    the table at table_z below it."""
+    spec, g, arm, _ = _ctx()
+    from grabette_simgen.embodiments.openarm import TABLE_TOP_Z, _arm_tools
+    kin, _, table_z = _arm_tools()
+    for seed in (simeval.EVAL_SEED0, simeval.EVAL_SEED0 + 1, 7):
+        scene, _, _ = sample_episode(spec, g, seed, arm.rig)
+        pl = arm.place(scene)
+        assert pl.feasible
+        T_wP_start = arm.T_world_L(scene) @ pose_from_root(scene.start_T_L, *arm.rig.pose_correction)
+        T_wP = pl.T_world_base @ kin.forward(pl.q0) @ arm.X
+        assert np.linalg.norm(T_wP[:3, 3] - T_wP_start[:3, 3]) < 1e-3
+        assert _rot_deg(T_wP[:3, :3], T_wP_start[:3, :3]) < 0.5
+        np.testing.assert_allclose(pl.T_world_base[:3, 2], [0, 0, 1], atol=1e-9)
+        assert pl.T_world_base[2, 3] == pytest.approx(TABLE_TOP_Z - table_z, abs=1e-9)
+
+
+def test_same_scene_as_floating():
+    """A seed builds the floating eval's scene (objects, lights) and the wrist camera sits at
+    the same pose relative to the pose frame (incl. the seed's mount jitter / rotation)."""
+    spec, g, arm, flt = _ctx()
+    c = simeval.Contract(None, None)
+    seed = simeval.EVAL_SEED0
+    ea, ef = OpenArmEvalEnv(spec, arm, g, c, render=False), simeval.SimEvalEnv(spec, flt, g, c, render=False)
+    ea.reset(seed)
+    ef.reset(seed)
+    ma, mf = ea.sim.model, ef.sim.model
+    for b in ("cube", "tray"):
+        np.testing.assert_allclose(ma.body(b).pos, mf.body(b).pos, atol=1e-12)
+        np.testing.assert_allclose(ma.body(b).quat, mf.body(b).quat, atol=1e-12)
+    la = {ma.light(i).name: ma.light_pos[i] for i in range(ma.nlight) if ma.light(i).name}
+    lf = {mf.light(i).name: mf.light_pos[i] for i in range(mf.nlight) if mf.light(i).name}
+    rig = [k for k in lf if k not in ("main_light",) and mf.light_active[mf.light(k).id]]   # the light rig
+    assert rig and set(rig) <= set(la)
+    for k in rig:
+        np.testing.assert_allclose(la[k], lf[k], atol=1e-12)
+
+    def cam_in_P(env, T_wP):
+        d, cid = env.sim.data, env.sim.model.camera("gripette_cam").id
+        return np.linalg.inv(T_wP) @ _T(d.cam_xmat[cid].reshape(3, 3), d.cam_xpos[cid])
+    A = cam_in_P(ea, ea._T_world_control() @ ea.X)
+    B = cam_in_P(ef, simeval.pose_from_root(ef._T_world_root(), ef.off, ef.rv))
+    assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 1e-6 and _rot_deg(A[:3, :3], B[:3, :3]) < 1e-5
+    # the start: the arm's anchor within 1 mm / 1 deg of the floating one (both settle)
+    T = np.linalg.inv(ef.T_wP0) @ ea.T_wP0
+    assert np.linalg.norm(T[:3, 3]) < 1e-3 and _rot_deg(np.eye(3), T[:3, :3]) < 1.0
+    ea.close()
+    ef.close()
+
+
+def test_body_delta_is_chunk_relative_deltas():
+    """The client's delta = grabette_chunkrel.ChunkRelativeDeltas within a chunk (the reference
+    cancels), and its 6D form decodes to the same rotation on the server side."""
+    from grabette_chunkrel.chunk_relative import ChunkRelativeDeltas, from_chunk_relative
+    from gripette_core.rotation import rotation_6d_to_matrix
+    rng = np.random.default_rng(1)
+    rel = np.zeros((6, 8))
+    rel[:, :3] = np.cumsum(rng.normal(scale=0.01, size=(6, 3)), axis=0)
+    rel[:, 3:6] = np.cumsum(rng.normal(scale=0.05, size=(6, 3)), axis=0)
+    ref = np.concatenate([rng.normal(scale=0.1, size=3), Rotation.random(random_state=rng).as_rotvec()])
+    ab = from_chunk_relative(rel, ref)
+    crd = ChunkRelativeDeltas()
+    prev = ref
+    for i in range(len(rel)):
+        dp, dr6, _ = crd.step(rel[i])
+        dT = body_delta(prev, ab[i, :6])
+        prev = ab[i, :6]
+        np.testing.assert_allclose(dT[:3, 3], dp, atol=1e-6)
+        req = delta_request(dT)
+        np.testing.assert_allclose(req.dr6d, dr6, atol=1e-6)
+        np.testing.assert_allclose(rotation_6d_to_matrix(np.array(req.dr6d)), dT[:3, :3], atol=1e-6)
+
+
+class _KinematicArm:
+    """ArmInterface whose joints are exactly the last command (no physics)."""
+
+    def __init__(self, q):
+        self.q = np.array(q, float)
+
+    def get_positions(self):
+        return self.q.copy()
+
+    def send_command_rad(self, q):
+        self.q = np.array(q, float)
+
+    def set_torque(self, enable):
+        pass
+
+
+@pytest.mark.skipif(not PILOT_GP.is_dir(), reason="pilot conversion absent")
+@pytest.mark.parametrize("control_frame", ["oak_l", "pose"])
+def test_ik_path_on_recorded_poses(control_frame):
+    """A recorded episode's actions through the real server (gripette_core ArmServicer, the
+    real IK settings) on a kinematic arm: the integrator target, mapped back to the dataset
+    frame, is the recorded pose (re-anchored) within 1 mm / 0.2 deg (dataset pose -> control
+    frame -> dataset pose). With oak_l, the CONTROL frame follows the recorded motion instead."""
+    from gripette_core.arm_service import ArmServicer
+    from gripette_core.rotation import rotation_6d_to_matrix
+    spec, g, arm, _ = _ctx()
+    seeds, acts = simeval.dataset_episodes(PILOT_GP)
+    scene, _, _ = sample_episode(spec, g, seeds[0], arm.rig)
+    pl = arm.place(scene)
+    env = OpenArmEvalEnv(spec, arm, g, simeval.dataset_contract(PILOT_GP), render=False,
+                         control_frame=control_frame)
+    fake = _KinematicArm(pl.q0)
+    srv = ArmServicer(fake, env._kin, pl.q0, 0.0, max_target_lead_mm=80.0)
+    srv.stop()
+    srv._latest_target_joints = pl.q0.copy()
+    srv._sync_target_from_robot()
+    T0 = _T(rotation_6d_to_matrix(srv._target_r6d), srv._target_pos)
+    X, Xi = arm.X, np.linalg.inv(arm.X)
+    A = acts[0][:120, :6]
+    T_A0i = np.linalg.inv(pose_to_T(A[0, :3], A[0, 3:]))
+    for k in range(1, len(A)):
+        dP = body_delta(A[k - 1], A[k])
+        dC = dP if control_frame == "oak_l" else X @ dP @ Xi
+        assert srv.SendCartesianDelta(delta_request(dC), None).success
+        fake.q = srv._latest_target_joints.copy()
+        T = _T(rotation_6d_to_matrix(srv._target_r6d), srv._target_pos)
+        rel = T_A0i @ pose_to_T(A[k, :3], A[k, 3:])
+        want = T0 @ rel if control_frame == "oak_l" else T0 @ X @ rel @ Xi
+        assert np.linalg.norm(T[:3, 3] - want[:3, 3]) < 1e-3, k
+        assert _rot_deg(T[:3, :3], want[:3, :3]) < 0.2, k
+
+
+def test_failure_classification(monkeypatch):
+    """arm_frozen (the server's IK-jump latch) ends the episode; an infeasible start is
+    excluded and listed; the summary splits failures into kinematic / physics by arm flags."""
+    spec, g, arm, _ = _ctx()
+    env = OpenArmEvalEnv(spec, arm, g, simeval.Contract(None, None), render=False)
+    env.reset(simeval.EVAL_SEED0)
+    from gripette_core.proto import arm_pb2
+    monkeypatch.setattr(env.srv, "SendCartesianDelta",
+                        lambda req, ctx: arm_pb2.ArmCommandResponse(success=False, error="motion frozen (latch)"))
+    _, done, info = env.step(np.concatenate([env.cmd_pose, [0.0, 0.0]]))
+    assert done and info["reason"] == "arm_frozen" and "frozen" in env.arm_flags()
+    env.close()
+
+    class Agent:
+        n_inferences = 0
+
+        def reset(self, seed):
+            pass
+    monkeypatch.setattr(arm, "place", lambda scene, T=None: ArmPlacement(None, None, None, None, {"pos": 3}))
+    res, _ = simeval.run_episode(env, Agent(), simeval.EVAL_SEED0)
+    assert res["reason"] == "start_infeasible" and res["arm"]["placement"]["reasons"] == {"pos": 3}
+
+    def r(seed, ok, flags, reason=None, corrected=False):
+        return {"seed": seed, "success": ok, "reason": reason, "time_s": 5.0, "wall_s": 1.0,
+                "table_contact": {"frames": 0, "max_depth_mm": 0.0, "first_s": None},
+                "track_pos_mm": {"p50": 1, "p95": 2, "max": 3}, "track_rot_deg": {"p50": 1, "p95": 2, "max": 3},
+                "arm": {"control_frame": "oak_l", "flags": flags,
+                        "placement": {"feasible": reason != "start_infeasible", "corrected": corrected},
+                        "ctrl_track_pos_mm": {"p50": 1, "p95": 2}, "ctrl_track_rot_deg": {"p50": 1, "p95": 2},
+                        "cmd_divergence": {"max_mm": 0.0}, "pedestal_min_clearance_mm": 20.0}}
+    results = [r(1, True, ["driver_clip"]), r(2, False, ["unreachable"], "timeout:not_lifted:cube"),
+               r(3, False, ["ik_limit"], "timeout:not_lifted:cube", corrected=True),
+               r(4, False, ["frozen"], "arm_frozen"), r(5, False, [], "start_infeasible")]
+    s = simeval.summarize(results)
+    assert s["episodes"] == 4 and s["infeasible_start_seeds"] == [5]
+    a = summary_extra(results)["arm"]
+    assert a["failure_class"] == {"kinematic": 2, "physics": 1}      # ik_limit alone: informational
+    assert a["flags_failed_episodes"] == {"unreachable": 1, "ik_limit": 1, "frozen": 1}
+    assert a["flags_all_episodes"] == {"driver_clip": 1, "unreachable": 1, "ik_limit": 1, "frozen": 1}
+    assert a["corrected_seeds"] == [3] and a["placed_seeds"] == 4 and a["infeasible_start_seeds"] == [5]
+
+
+@pytest.mark.skipif(not PILOT_GP.is_dir(), reason="pilot conversion absent")
+def test_cli_eval_openarm(tmp_path):
+    """`simgen eval --embodiment openarm` runs a replay through the arm env and writes the arm
+    summary; the default embodiment stays floating."""
+    import json
+
+    from click.testing import CliRunner
+
+    from grabette_simgen.cli import main
+    h = CliRunner().invoke(main, ["eval", "--help"])
+    assert "openarm" in h.output and "[default: floating]" in h.output
+    out = tmp_path / "ev"
+    r = CliRunner().invoke(main, ["eval", str(RED_CUBE), "--replay", str(PILOT_GP), "--episodes", "1",
+                                  "--embodiment", "openarm", "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    s = json.loads((out / "summary.json").read_text())
+    assert s["episodes"] == 1 and s["arm"]["control_frame"] == "oak_l" and s["arm"]["placed_seeds"] == 1
+    ep = json.loads(next((out / "episodes").glob("*.json")).read_text())
+    assert {"rejects", "cmd_divergence", "ctrl_track_pos_mm", "flags"} <= set(ep["arm"])

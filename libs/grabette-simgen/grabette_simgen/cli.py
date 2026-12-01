@@ -441,10 +441,17 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
 @click.option("--ceiling", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
               help="summary.json of a --replay run of the policy's training data: its rate (the "
                    "env's ceiling for that data) is stored and printed next to the policy's.")
-@click.option("--embodiment", type=click.Choice(["floating"]), default="floating", show_default=True)
+@click.option("--embodiment", type=click.Choice(["floating", "openarm"]), default="floating",
+              show_default=True,
+              help="floating: the Grabette on a mocap weld; openarm: the OpenArm + Gripette driven "
+                   "through the real robot's control path (simeval_openarm.py).")
+@click.option("--control-frame", "control_frame", type=click.Choice(["oak_l", "pose"]), default="oak_l",
+              show_default=True,
+              help="openarm only: the frame the pose deltas drive. oak_l = the real stack (its "
+                   "CONTROL_FRAME); pose = the dataset pose frame on the arm.")
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
-             ceiling: Path | None, embodiment: str):
+             ceiling: Path | None, embodiment: str, control_frame: str):
     """Closed-loop evaluation of a policy in TASK's generated scenes (simeval.py): success
     rate with a 95 % interval, failure reasons, mean episode time, per-episode JSON and
     sample videos."""
@@ -459,6 +466,13 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     spec = load_task(task)
     grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment, **_rig_kw(grounding))
+    if embodiment == "openarm":
+        from .simeval_openarm import OpenArmEvalEnv
+
+        def make_env(*args, **kw):
+            return OpenArmEvalEnv(*args, control_frame=control_frame, **kw)
+    else:
+        make_env = simeval.SimEvalEnv
     extra = {}
     if ceiling is not None:
         c = json.loads(ceiling.read_text())
@@ -479,7 +493,7 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
         lens = {seeds_all[i]: len(acts[i]) for i in sel}
         # the record, then a hold for the settle the trimmed record no longer contains
         timeout = (lambda s: (lens[s] - 1) / simeval.FPS + simeval.REPLAY_HOLD_S)
-        env = simeval.SimEvalEnv(spec, emb, grounding, contract, render=video > 0, start="record")
+        env = make_env(spec, emb, grounding, contract, render=video > 0, start="record")
     else:
         import torch
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -492,7 +506,8 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
             click.echo(f"warning: seeds {s0}..{s0 + episodes - 1} are below the held-out block "
                        f"(>= {simeval.EVAL_SEED0}); generation/training seeds start at 0")
         timeout = simeval.TIMEOUT_S if timeout_s is None else timeout_s
-        env = simeval.SimEvalEnv(spec, emb, grounding, contract)
+        env = make_env(spec, emb, grounding, contract)
+    click.echo(f"embodiment: {embodiment}" + (f" (control frame {control_frame})" if embodiment == "openarm" else ""))
     click.echo(f"contract: image {contract.image_hw}, gripper "
                f"{'(strategy, closure)' if contract.projection is not None else 'raw angles'}, "
                f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses")
@@ -522,4 +537,11 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     if s["invalid_start_seeds"]:
         click.echo(f"  not counted (start already penetrating the table; generation would count them "
                    f"as table_penetration): {s['invalid_start_seeds']}")
+    if s["infeasible_start_seeds"]:
+        click.echo(f"  not counted (no arm placement reaches the start): {s['infeasible_start_seeds']}")
+    if "arm" in s:
+        a = s["arm"]
+        click.echo(f"  arm: placement corrected on {len(a['corrected_seeds'])}/{a['placed_seeds']} seeds; "
+                   f"failures {a['failure_class']}; flags on failed episodes {a['flags_failed_episodes']}, "
+                   f"on all {a['flags_all_episodes']}")
     click.echo(f"-> {out}")

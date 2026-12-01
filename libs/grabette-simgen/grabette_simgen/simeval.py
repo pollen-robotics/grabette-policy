@@ -72,6 +72,9 @@ OBS_NOISE_STREAM = 0x5E5   # observation finger noise: default_rng([seed, OBS_NO
 _T_ANCHOR = np.eye(4)
 _T_ANCHOR[:3, :3] = R_ANCHOR
 ANCHOR_POSE = np.concatenate(T_to_pose(_T_ANCHOR))     # [0,0,0,-1.209,1.209,-1.209]
+# Episodes not counted (the scene's start, not the agent): the start already penetrates the
+# table, or (OpenArm) no placement of the arm reaches it.
+INVALID_STARTS = ("start_penetration", "start_infeasible")
 
 
 @dataclass(frozen=True)
@@ -549,9 +552,11 @@ def _run_episode(env, agent, seed, timeout_s, video, t0):
             frames.append(np.concatenate([resize_like_dataset(o["full_image"], (360, 480)),
                                           env.third_person()], axis=1))
 
-    frame(obs)
-    if env.start_penetration:
-        res = {"success": False, "reason": "start_penetration", "predicates": {}}
+    if obs is not None:                  # None: no episode (an arm start no placement reaches)
+        frame(obs)
+    invalid = getattr(env, "invalid_start", None) or ("start_penetration" if env.start_penetration else None)
+    if invalid:
+        res = {"success": False, "reason": invalid, "predicates": {}}
     else:
         info = {"success": False, "reason": None, "predicates": {}}
         for _ in range(int(round(timeout_s * FPS))):
@@ -586,7 +591,7 @@ def summarize(results: list[dict]) -> dict:
       the metric before table contact stopped ending episodes;
     * table contact: share of episodes with a frame > 1 mm deep, depth p50 / max over them;
     plus failure reasons, times, pose tracking error."""
-    valid = [r for r in results if r["reason"] != "start_penetration"]
+    valid = [r for r in results if r["reason"] not in INVALID_STARTS]
     k, n = sum(r["success"] for r in valid), len(valid)
     touched = [r for r in valid if r["table_contact"]["frames"] > 0]
     kc = sum(r["success"] and r["table_contact"]["frames"] == 0 for r in valid)
@@ -610,6 +615,7 @@ def summarize(results: list[dict]) -> dict:
         "table_contact_depth_mm_max": float(np.max(depth)) if depth else None,
         "table_contact_successes": sum(r["success"] for r in touched),
         "invalid_start_seeds": [r["seed"] for r in results if r["reason"] == "start_penetration"],
+        "infeasible_start_seeds": [r["seed"] for r in results if r["reason"] == "start_infeasible"],
         "mean_time_s": float(np.mean([r["time_s"] for r in valid])) if n else 0.0,
         "mean_time_success_s": float(np.mean([r["time_s"] for r in valid if r["success"]])) if k else None,
         "mean_wall_s": float(np.mean([r["wall_s"] for r in results])) if results else 0.0,
@@ -657,7 +663,9 @@ def evaluate(env: SimEvalEnv, agent, seeds, out: Path, n_video: int = 0,
             f"({res['time_s']:.1f} s sim, {res['wall_s']:.1f} s wall, "
             f"track p95 {res['track_pos_mm']['p95']:.1f} mm"
             + (f", table contact {tc['frames']} frames, max {tc['max_depth_mm']:.1f} mm "
-               f"from {tc['first_s']:.1f} s" if tc["frames"] else "") + ")")
-    summary = {**summarize(results), **(extra or {})}
+               f"from {tc['first_s']:.1f} s" if tc["frames"] else "")
+            + (f", arm {res['arm']['flags']}" if res.get("arm", {}).get("flags") else "") + ")")
+    more = getattr(env, "summary_extra", None)          # embodiment aggregates (OpenArm)
+    summary = {**summarize(results), **(more(results) if more else {}), **(extra or {})}
     (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     return summary
