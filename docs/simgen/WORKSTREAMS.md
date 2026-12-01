@@ -22,11 +22,11 @@ One owner per stream. Owners are filled in at the kickoff.
 
 | # | Stream | Owner | Main files / folders | First deliverable |
 |---|---|---|---|---|
-| 1 | simgen core: looks, rendering, lighting | | `realism.py`, `realism_build.py`, `texture_library.py`, `fisheye.py`, light rig in `randomize.py` | 500-episode pilot v2 + stats vs real |
+| 1 | simgen core: looks, rendering, lighting | | `realism.py`, `realism_build.py`, `texture_library.py`, `fisheye.py`, light rig in `randomize.py` | #21 | 500-episode pilot v2 + stats vs real |
 | 2 | Sim eval at training time | | `robots/openarm/openarm_gripette_simu/`, `policies/*` (eval callback) | Success rate logged every K training steps |
 | 3 | Co-training experiments | | `policies/*`, training configs, HF Jobs | Real only vs real + sim at one ratio, same steps |
-| 4 | Scale-up & infra | | `runner.py`, `writer.py`, `cli.py`, CI | Per-worker dataset shards, CI with the texture library |
-| 5 | Grounding & new tasks | | `grounding.py`, `localize.py`, `tray_shape.py`, `tasks/<task>/` | Blue-box registration fix, then a second task |
+| 4 | Scale-up & infra | | `runner.py`, `writer.py`, `cli.py`, CI | #26 | Per-worker dataset shards, CI with the texture library |
+| 5 | Grounding & new tasks | | `grounding.py`, `localize.py`, `tray_shape.py`, `tasks/<task>/` | #28 | Blue-box registration fix, then a second task |
 | 6 | OpenArm embodiment in simgen | stream 2 or 1 | `embodiments/`, `skills.py`, `sampling.py` | Generation with the arm (reach, IK) |
 
 Streams 2 and 3 need no simgen code changes to start: they work against a frozen dataset version and the
@@ -57,7 +57,7 @@ Keep these small and stable; change them by PR with the other owner as reviewer.
 | Interface | Producer -> consumer | Content |
 |---|---|---|
 | Dataset version | 1 -> 2, 3 | `pilot_vNN` LeRobot datasets (raw, `_480`, `_graspproj`, `_graspproj_chunkrel`), generated commit + task spec hash in the metadata, Hub copy tagged `v3.0` |
-| Eval scene export (to build) | 1 -> 2 | `seed -> MJCF scene (with look and lights) + object poses + success predicate (predicates.evaluate_success)` |
+| #22 | Eval scene export (to build) | 1 -> 2 | `seed -> MJCF scene (with look and lights) + object poses + success predicate (predicates.evaluate_success)` |
 | Task spec | 5 -> 1, 6 | `tasks/<task>/task.yaml` schema (`spec.py`) |
 | Real data format | real pipeline -> all | features, shapes, 30 fps, 480x360, same converters: resize -> `grabette_dataset_tools.grasp_projection_convert` -> chunk-relative stats |
 
@@ -85,22 +85,22 @@ Keep these small and stable; change them by PR with the other owner as reviewer.
    `grabette-dataset-tools` or `grabette-chunkrel` from simgen work. Stream 2 owns `openarm_gripette_simu`.
 9. **Real world.** Robot time and paid compute (HF Jobs) are planned with a cost estimate and agreed first.
 
-## Open items (one GitHub issue each)
+## Open items (GitHub issues, labels `simgen` + `stream:*`)
 
-| Item | Stream |
-|---|---|
+| Issue | Item | Stream |
+|---|---|---|
 | 500-episode pilot v2 with all looks, stats vs real, blue-box offsets re-measured | 1 |
 | Eval scene export (`seed -> scene + predicate`) | 1 |
-| Sim eval: training callback (phase 1) | 2 |
-| Sim eval: simgen scenes (phase 2), validation vs real (phase 3) | 2 |
-| First co-training run + HF Jobs cost estimate | 3 |
+| #23 | Sim eval: training callback (phase 1) | 2 |
+| #24 | Sim eval: simgen scenes (phase 2), validation vs real (phase 3) | 2 |
+| #25 | First co-training run + HF Jobs cost estimate | 3 |
 | Per-worker dataset shards (the single LeRobot writer caps 2 workers at 1.16x) | 4 |
-| CI: tests need the CC0 texture library (`simgen library fetch`) | 4 |
+| #27 | CI: tests need the CC0 texture library (`simgen library fetch`) | 4 |
 | Blue-box registration on plain marble (8/32 episodes register); other blue-box tables (episodes from ~430) | 5 |
-| OpenArm embodiment (plan Task 12) | 6 |
-| simgen README and skill (plan Task 13) | 1 |
-| Cables (camera flex, finger sensor) not modelled; CAD export with cables if needed | 1 |
-| gripette-sim fisheye remap centre at W/2 instead of (W-1)/2 (~0.8 px) | owner of gripette-sim |
+| #29 | OpenArm embodiment (plan Task 12) | 6 |
+| #30 | simgen README and skill (plan Task 13) | 1 |
+| #31 | Cables (camera flex, finger sensor) not modelled; CAD export with cables if needed | 1 |
+| #32 | gripette-sim fisheye remap centre at W/2 instead of (W-1)/2 (~0.8 px) | owner of gripette-sim |
 
 ## History
 
