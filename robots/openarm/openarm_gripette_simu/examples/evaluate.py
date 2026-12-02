@@ -437,8 +437,13 @@ def parse_args():
                         "granularity (sync cartesian mode only)")
     p.add_argument("--jpeg_quality", type=int, default=None, help="encode images as JPEG at this quality (1-100) before sending")
     p.add_argument("--resize", action="store_true", default=False, help="downscale images to the model's resize resolution before sending (transport-only; requires a server whose policy resizes internally, e.g. diffusion)")
-    p.add_argument("--arm_addr", type=str, default="localhost:50052", help="ArmService gRPC address")
-    p.add_argument("--gripper_addr", type=str, default="localhost:50051", help="GripperService gRPC address")
+    p.add_argument("--arm_addr", type=str, nargs="+", default=["localhost:50052"],
+                   help="ArmService gRPC address. A multi-arm (bimanual) checkpoint takes "
+                        "one NAME=HOST:PORT per arm, NAME being the arm's camera prefix "
+                        "in the checkpoint (e.g. left=localhost:50052 right=localhost:50053).")
+    p.add_argument("--gripper_addr", type=str, nargs="+", default=["localhost:50051"],
+                   help="GripperService gRPC address; NAME=HOST:PORT per arm for a "
+                        "multi-arm checkpoint, as --arm_addr.")
     p.add_argument("--device", type=str, default="cuda", help="Compute device")
     p.add_argument("--num_episodes", type=int, default=20, help="Number of evaluation episodes")
     p.add_argument("--max_steps", type=int, default=300, help="Max steps per episode")
@@ -537,7 +542,8 @@ def parse_args():
                         "first frames (position AND pitch). Find it by jogging the arm "
                         "until the live view matches a demo start frame, then reading "
                         "the joints (examples/read_arm_state.py). Default: the server's "
-                        "built-in home.")
+                        "built-in home. Multi-arm checkpoint: every arm's joints, "
+                        "concatenated in the checkpoint's arm order (logged at startup).")
     p.add_argument("--return_home", action="store_true",
                    help="On exit (normal end, Ctrl-C or crash), after reopening the "
                         "gripper, move the arm back to --home_joints (or the server's "
@@ -645,14 +651,15 @@ def parse_args():
                         "(projected channels are 0..1, raw angles reach ~1.6 rad) "
                         "and logs what it decided. Override with on/off if a raw "
                         "dataset happens to stay under 1 rad on both joints.")
-    p.add_argument("--start_gripper", type=float, nargs=2, default=[0.0, 0.0],
-                   metavar=("PROX", "DIST"),
+    p.add_argument("--start_gripper", type=float, nargs="+", default=[0.0, 0.0],
+                   metavar="RAD",
                    help="Gripper opening commanded at each episode start. MUST match the "
                         "demos' typical first-frame state, or the policy starts conditioned "
                         "on an out-of-distribution gripper state. Sim datasets start fully "
                         "open (0 0, the default); real Grabette demos start partially "
                         "squeezed (e.g. 0.40 0.30 for the pick-can dataset — check with "
-                        "ood_check.py / the dataset's first-frame stats).")
+                        "ood_check.py / the dataset's first-frame stats). PROX DIST, or "
+                        "one pair per arm (checkpoint arm order) for a multi-arm checkpoint.")
     p.add_argument(
         "--n_action_steps",
         type=int,
@@ -675,6 +682,8 @@ def parse_args():
         p.error("either --checkpoint or --policy_addr is required")
     if args.grip_assist is not None and args.async_exec:
         p.error("--grip_assist is sync-mode only (not --async_exec)")
+    if len(args.start_gripper) % 2:
+        p.error("--start_gripper takes PROX DIST pairs")
     return args
 
 
@@ -1216,7 +1225,7 @@ def policy_action_queue(policy):
     return q.get("action") if isinstance(q, dict) else None
 
 
-def act_image_size(policy):
+def act_image_size(policy, key="observation.images.cam0"):
     """(h, w) an ACT checkpoint was trained on, or None for other policies.
 
     ACT feeds the frame to its backbone as is (no internal resize, unlike
@@ -1226,8 +1235,45 @@ def act_image_size(policy):
     config = getattr(policy, "config", None)
     if getattr(config, "type", None) != "act":
         return None
-    _c, h, w = config.input_features["observation.images.cam0"].shape
+    _c, h, w = config.input_features[key].shape
     return int(h), int(w)
+
+
+def checkpoint_arms(config):
+    """Arm names of a multi-arm checkpoint, in its action order, or None.
+
+    Bimanual Grabette datasets carry one camera per arm,
+    `observation.images.<arm>_cam0`, and concatenate one action block per arm
+    (convert_dataset.arm_blocks). The action order is what splits the action,
+    so it is read from `action_feature_names` (`<arm>_dx` ...) when the config
+    records them; the camera order is only the fallback.
+    """
+    names = [k.removeprefix("observation.images.").removesuffix("_cam0")
+             for k in config.input_features
+             if k.startswith("observation.images.") and k.endswith("_cam0")]
+    if len(names) < 2:
+        return None
+    order = [n.removesuffix("_dx") for n in getattr(config, "action_feature_names", None) or []
+             if n.endswith("_dx")]
+    if order and sorted(order) != sorted(names):
+        raise SystemExit(f"Checkpoint cameras {names} do not match its action arms {order}.")
+    return order or names
+
+
+def per_arm_addrs(values, arms, flag):
+    """One address per arm, in `arms` order. A single-arm policy takes one plain
+    HOST:PORT; a multi-arm one takes NAME=HOST:PORT per arm, so an address can
+    never be applied to the wrong arm."""
+    if arms is None:
+        if len(values) != 1:
+            raise SystemExit(f"{flag}: one address expected for a single-arm policy, got {values}.")
+        return list(values)
+    named = dict(v.split("=", 1) for v in values if "=" in v)
+    if len(named) != len(values) or sorted(named) != sorted(arms):
+        raise SystemExit(
+            f"{flag}: this checkpoint drives arms {arms}; pass one NAME=HOST:PORT per arm, e.g. "
+            + " ".join(f"{a}=<host>:<port>" for a in arms) + f" (got {values}).")
+    return [named[a] for a in arms]
 
 
 def match_image_size(img, hw):
@@ -1846,6 +1892,126 @@ def run_episode(
     }
 
 
+def run_episode_bimanual(
+    policy,
+    preprocessor,
+    postprocessor,
+    arms,
+    arm_pb2,
+    gripper_pb2,
+    device,
+    max_steps,
+    fps,
+    task,
+    grasp_projection=None,
+    clamp_pos_m=None,
+    clamp_rot_rad=None,
+    translation_gain=1.0,
+    grip_gain=1.0,
+    grip_torque_limit=0.0,
+    log_deltas=False,
+    debug=False,
+    dump_dir=None,
+) -> dict:
+    """Sync episode for a multi-arm checkpoint (local policy, per-step deltas).
+
+    Each tick: one observation per arm (its camera as
+    `observation.images.<name>_cam0`, its 2D gripper state concatenated in arm
+    order), one inference, then the action split into one 11D delta per arm.
+
+    arms: dicts with name, arm_stub, gripper_stub, camera, grip_ref, in the
+    checkpoint's arm order. Success is not polled (the real server's check is a
+    stub): score with --ask_success.
+    """
+    n_clamped = n_rejected = 0
+    dt = 1.0 / fps
+    steps = max_steps
+    episode_start = time.perf_counter()
+    if dump_dir is not None:
+        dump_dir = _Path(dump_dir)
+        dump_dir.mkdir(parents=True, exist_ok=True)
+
+    for step in range(max_steps):
+        loop_start = time.perf_counter()
+        images, states = [], []
+        for arm in arms:
+            img, st, _ts = build_observation(arm["arm_stub"], arm_pb2, arm["camera"], False,
+                                             None, None, grasp_projection=grasp_projection)
+            images.append(img)
+            states.append(st)
+        state = np.concatenate(states).astype(np.float32)
+
+        if dump_dir is not None:
+            for arm, img in zip(arms, images):
+                cv2.imwrite(str(dump_dir / f"obs_{step:05d}_{arm['name']}.png"),
+                            cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
+                            [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            with open(dump_dir / "state.jsonl", "a") as f:
+                f.write(_json.dumps({"step": step, "state": [float(v) for v in state]}) + "\n")
+
+        batch = {"observation.state": torch.from_numpy(state).unsqueeze(0).to(device), "task": task}
+        for arm, img in zip(arms, images):
+            key = f"observation.images.{arm['name']}_cam0"
+            im = torch.from_numpy(match_image_size(img, act_image_size(policy, key))).float() / 255.0
+            batch[key] = im.permute(2, 0, 1).contiguous().unsqueeze(0).to(device)
+        with torch.no_grad():
+            action = postprocessor(policy.select_action(preprocessor(batch))).squeeze(0).cpu().numpy()
+
+        frozen_error = None
+        for arm, a in zip(arms, np.split(action, len(arms))):
+            dp, dr6 = a[:3] * translation_gain, a[3:9]
+            if clamp_pos_m is not None or clamp_rot_rad is not None:
+                dp, dr6, was = clamp_delta(dp, dr6, clamp_pos_m, clamp_rot_rad)
+                n_clamped += int(was)
+            resp = arm["arm_stub"].SendCartesianDelta(arm_pb2.CartesianDelta(
+                dx=float(dp[0]), dy=float(dp[1]), dz=float(dp[2]), dr6d=dr6.tolist()))
+            if not resp.success:
+                n_rejected += 1
+                if "frozen" in resp.error:
+                    frozen_error = f"{arm['name']} arm: {resp.error}"
+                elif n_rejected <= 5 or n_rejected % 25 == 0:
+                    print(f"ARM REJECTED delta #{n_rejected} ({arm['name']}): {resp.error}", flush=True)
+            g1, g2 = float(a[9]), float(a[10])
+            if grasp_projection is not None:
+                g1, g2 = grasp_projection.decode(g1, g2)
+                g1, g2, _ = clamp_to_command_limits(g1, g2)
+            g1, g2 = apply_grip_gain(g1, g2, grip_gain, arm["grip_ref"])
+            arm["gripper_stub"].SendMotorCommand(gripper_pb2.MotorCommand(
+                motor1_goal=g1, motor2_goal=g2,
+                motor1_torque_limit=grip_torque_limit, motor2_torque_limit=grip_torque_limit))
+            if log_deltas:
+                r = rotation_6d_to_rotation_matrix_numpy(dr6.reshape(1, 6))[0]
+                ang = np.degrees(np.arccos(np.clip((np.trace(r) - 1.0) / 2.0, -1.0, 1.0)))
+                d_mm = dp * 1000.0
+                print(f"step {step:3d} | {arm['name']:>5} | Δpos mm: [{d_mm[0]:+6.2f} {d_mm[1]:+6.2f} "
+                      f"{d_mm[2]:+6.2f}] |Δ| {np.linalg.norm(d_mm):5.2f} | Δrot {ang:5.2f}° "
+                      f"| grip prox={g1:+.3f} dist={g2:+.3f}", flush=True)
+        if frozen_error is not None:
+            print(f"\nARM MOTION FROZEN at step {step}: {frozen_error}\nAborting episode — "
+                  f"Reset/re-home the arms before the next one.", flush=True)
+            steps = step + 1
+            break
+
+        if debug:
+            debug_display(cv2.cvtColor(np.hstack([match_image_size(img, images[0].shape[:2])
+                                                  for img in images]), cv2.COLOR_RGB2BGR))
+
+        if (remaining := dt - (time.perf_counter() - loop_start)) > 0:
+            time.sleep(remaining)
+
+    if n_rejected > 0:
+        print(f"WARNING: the arm servers rejected {n_rejected} command(s) this episode — "
+              f"see the 'ARM REJECTED' lines above.", flush=True)
+    return {
+        "success": False,
+        "steps": steps,
+        "displacement_mm": 0.0,
+        "duration_s": time.perf_counter() - episode_start,
+        "n_clamped": n_clamped,
+        "n_rejected": n_rejected,
+    }
+
+
 def run_episode_async(
     policy,
     preprocessor,
@@ -2172,6 +2338,7 @@ def main():
     policy = preprocessor = postprocessor = None
     client = remote_k = remote_img_wh = None
     remote_frames = 2
+    arms = None
 
     if remote:
         # Lazy import: the whole point of remote mode is that the client
@@ -2306,6 +2473,27 @@ def main():
         # which takes the server - see resolve_action_space.
         state_dim = policy.config.robot_state_feature.shape[0]
         action_dim = policy.config.action_feature.shape[0]
+        arms = checkpoint_arms(policy.config)
+        if arms:
+            # Per-arm widths from here on: each arm's block is a single-arm action.
+            state_dim //= len(arms)
+            action_dim //= len(arms)
+            unsupported = [flag for flag, on in (
+                ("--async_exec", args.async_exec),
+                ("--grip_assist", args.grip_assist is not None),
+                ("--latch_close", args.latch_close is not None),
+                ("--commit_close", args.commit_close is not None),
+                ("--skip_stale", args.skip_stale),
+                ("--max_ticks > 1", args.max_ticks > 1),
+                ("--log_gripper", args.log_gripper),
+                ("--log_latency", args.log_latency),
+                ("chunk-relative actions", chunk_relative is not None),
+            ) if on]
+            if unsupported:
+                raise SystemExit(f"Multi-arm checkpoint ({', '.join(arms)}): not supported "
+                                 f"yet with {', '.join(unsupported)}.")
+            logger.info(f"Multi-arm checkpoint: arms {arms} (this order for --home_joints "
+                        f"and --start_gripper)")
         # Cross-check the representation against the checkpoint's own width, so a
         # wrong --chunk_relative fails at load rather than on the arm.
         if chunk_relative is not None and action_dim != 8:
@@ -2318,13 +2506,20 @@ def main():
     # ---- Connect to simulator ----
     from openarm_gripette_simu.proto import arm_pb2, arm_pb2_grpc, gripper_pb2, gripper_pb2_grpc
 
-    arm_channel = grpc.insecure_channel(args.arm_addr)
-    arm_stub = arm_pb2_grpc.ArmServiceStub(arm_channel)
-    gripper_channel = grpc.insecure_channel(args.gripper_addr)
-    gripper_stub = gripper_pb2_grpc.GripperServiceStub(gripper_channel)
+    # One entry per arm, in the checkpoint's arm order; a single-arm policy has one.
+    arm_channels = [grpc.insecure_channel(a)
+                    for a in per_arm_addrs(args.arm_addr, arms, "--arm_addr")]
+    gripper_channels = [grpc.insecure_channel(a)
+                        for a in per_arm_addrs(args.gripper_addr, arms, "--gripper_addr")]
+    arm_stubs = [arm_pb2_grpc.ArmServiceStub(c) for c in arm_channels]
+    gripper_stubs = [gripper_pb2_grpc.GripperServiceStub(c) for c in gripper_channels]
+    n_arms = len(arm_stubs)
+    arm_stub, gripper_stub = arm_stubs[0], gripper_stubs[0]
 
-    arm_stub.Ping(arm_pb2.ArmPingRequest())
-    gripper_stub.Ping(gripper_pb2.PingRequest())
+    for s in arm_stubs:
+        s.Ping(arm_pb2.ArmPingRequest())
+    for s in gripper_stubs:
+        s.Ping(gripper_pb2.PingRequest())
     logger.info("Connected to simulator")
 
     # How many joints does the arm on the other end actually have? Asked of the
@@ -2332,19 +2527,31 @@ def main():
     # disagree with the thing being driven, and the failure mode of a flag that
     # disagreed would be a wrong-width command, not an error. 7 on the OpenArm,
     # 6 on the reBot.
-    arm_dof = len(arm_stub.GetArmState(arm_pb2.GetArmStateRequest()).joint_positions)
+    arm_dofs = [len(s.GetArmState(arm_pb2.GetArmStateRequest()).joint_positions) for s in arm_stubs]
+    if len(set(arm_dofs)) != 1:
+        raise SystemExit(f"The arms report different joint counts {dict(zip(arms, arm_dofs))}.")
+    arm_dof = arm_dofs[0]
     logger.info(f"Arm reports {arm_dof} joints")
 
-    if args.home_joints is not None and len(args.home_joints) != arm_dof:
+    if args.home_joints is not None and len(args.home_joints) != arm_dof * n_arms:
         raise SystemExit(
             f"--home_joints has {len(args.home_joints)} values but the arm has "
-            f"{arm_dof} joints. Reset would be handed a pose of the wrong "
-            f"width.")
+            f"{arm_dof} joints" + (f" (x{n_arms} arms)" if n_arms > 1 else "") + ". Reset would "
+            f"be handed a pose of the wrong width.")
+    home_joints = ([args.home_joints[i * arm_dof:(i + 1) * arm_dof] for i in range(n_arms)]
+                   if args.home_joints is not None else [None] * n_arms)
+    if len(args.start_gripper) not in (2, 2 * n_arms):
+        raise SystemExit(f"--start_gripper takes 2 values, or 2 per arm ({2 * n_arms}).")
+    grip_refs = [tuple(args.start_gripper[2 * i:2 * i + 2]) if len(args.start_gripper) > 2
+                 else tuple(args.start_gripper) for i in range(n_arms)]
 
     if not args.policy_addr:
         joint_mode = resolve_action_space(action_dim, arm_dof, chunk_relative,
                                           args.checkpoint)
         use_relative_proprio = (state_dim > 2) and not joint_mode
+        if arms and (joint_mode or use_relative_proprio):
+            raise SystemExit("Multi-arm checkpoints are supported with Cartesian deltas and "
+                             "a 2D gripper state per arm only.")
         logger.info(
             f"Policy: action_space={'joint' if joint_mode else 'cartesian'}, "
             f"state_dim={state_dim}, action_dim={action_dim}, "
@@ -2354,8 +2561,10 @@ def main():
     # Persistent camera stream: opened ONCE for the whole run. Opening a fresh
     # gRPC stream per observation blocked ~200 ms/step (measured), silently
     # turning the 50 Hz control loop into a ~5 Hz one.
-    camera = CameraStream(gripper_stub, gripper_pb2)
-    camera.get()  # block until the first frame arrives
+    cameras = [CameraStream(s, gripper_pb2) for s in gripper_stubs]
+    for c in cameras:
+        c.get()  # block until the first frame arrives
+    camera = cameras[0]
     logger.info("Camera stream up")
 
     # ---- SAFETY: never leave the gripper clamped on exit ----------------
@@ -2376,29 +2585,31 @@ def main():
         if getattr(_teardown, "done", False):
             return
         _teardown.done = True
-        try:
-            gripper_stub.SendMotorCommand(gripper_pb2.MotorCommand(
-                motor1_goal=float(args.start_gripper[0]),
-                motor2_goal=float(args.start_gripper[1]),
-                motor1_torque_limit=float(args.grip_torque_limit),
-                motor2_torque_limit=float(args.grip_torque_limit),
-            ))
-            print(f"gripper reopened to {tuple(args.start_gripper)} on exit", flush=True)
-        except Exception as e:  # noqa: BLE001 — best-effort teardown
-            print(f"WARNING: could not reopen the gripper on exit: {e}", flush=True)
+        for g_stub, ref in zip(gripper_stubs, grip_refs):
+            try:
+                g_stub.SendMotorCommand(gripper_pb2.MotorCommand(
+                    motor1_goal=float(ref[0]),
+                    motor2_goal=float(ref[1]),
+                    motor1_torque_limit=float(args.grip_torque_limit),
+                    motor2_torque_limit=float(args.grip_torque_limit),
+                ))
+                print(f"gripper reopened to {ref} on exit", flush=True)
+            except Exception as e:  # noqa: BLE001 — best-effort teardown
+                print(f"WARNING: could not reopen the gripper on exit: {e}", flush=True)
         if args.return_home:
             # Reset blocks until the ramp is done, so it must also run before
             # the channels close.
-            try:
-                resp = lift_then_reset(arm_stub, arm_pb2, args.home_joints,
-                                       args.home_lift, args.fps)
-                if resp.success:
-                    print("arm returned home on exit", flush=True)
-                else:
-                    print(f"WARNING: return home failed: {resp.error}", flush=True)
-            except Exception as e:  # noqa: BLE001 — best-effort teardown
-                print(f"WARNING: could not return the arm home on exit: {e}", flush=True)
-        for close in (camera.stop, arm_channel.close, gripper_channel.close):
+            for a_stub, home in zip(arm_stubs, home_joints):
+                try:
+                    resp = lift_then_reset(a_stub, arm_pb2, home, args.home_lift, args.fps)
+                    if resp.success:
+                        print("arm returned home on exit", flush=True)
+                    else:
+                        print(f"WARNING: return home failed: {resp.error}", flush=True)
+                except Exception as e:  # noqa: BLE001 — best-effort teardown
+                    print(f"WARNING: could not return the arm home on exit: {e}", flush=True)
+        for close in ([c.stop for c in cameras]
+                      + [c.close for c in arm_channels + gripper_channels]):
             try:
                 close()
             except Exception:  # noqa: BLE001 — already going away
@@ -2422,11 +2633,12 @@ def main():
         if args.no_reset:
             logger.info("--no_reset: starting from the arm's current pose")
         else:
-            reset_resp = lift_then_reset(arm_stub, arm_pb2, args.home_joints,
-                                         args.home_lift, args.fps)
-            if not reset_resp.success:
-                logger.error(f"Reset failed: {reset_resp.error}")
+            reset_resps = [lift_then_reset(s, arm_pb2, home, args.home_lift, args.fps)
+                           for s, home in zip(arm_stubs, home_joints)]
+            if not all(r.success for r in reset_resps):
+                logger.error(f"Reset failed: {'; '.join(r.error for r in reset_resps if not r.success)}")
                 continue
+            reset_resp = reset_resps[0]
 
         # Re-set the gripper opening between episodes. arm_stub.Reset() only
         # re-randomizes the arm/cube; without this, the gripper retains the
@@ -2434,8 +2646,8 @@ def main():
         # must match the demos' typical FIRST-FRAME state (--start_gripper):
         # a fully-open (0,0) start is itself out of distribution for datasets
         # recorded with a partially-squeezed trigger (real Grabette demos).
-        gripper_stub.SendMotorCommand(gripper_pb2.MotorCommand(
-            motor1_goal=args.start_gripper[0], motor2_goal=args.start_gripper[1]))
+        for g_stub, ref in zip(gripper_stubs, grip_refs):
+            g_stub.SendMotorCommand(gripper_pb2.MotorCommand(motor1_goal=ref[0], motor2_goal=ref[1]))
 
         # Reset policy action queue (remote mode keeps its queue client-side —
         # nothing to reset here, run_episode starts each episode with a fresh
@@ -2473,7 +2685,30 @@ def main():
             squeeze=args.assist_squeeze,
         ) if args.grip_assist is not None else None)
 
-        if args.async_exec:
+        if arms:
+            result = run_episode_bimanual(
+                policy=policy,
+                preprocessor=preprocessor,
+                postprocessor=postprocessor,
+                arms=[{"name": n, "arm_stub": a, "gripper_stub": g, "camera": c, "grip_ref": r}
+                      for n, a, g, c, r in zip(arms, arm_stubs, gripper_stubs, cameras, grip_refs)],
+                arm_pb2=arm_pb2,
+                gripper_pb2=gripper_pb2,
+                device=device,
+                max_steps=args.max_steps,
+                fps=args.fps,
+                task=args.task,
+                grasp_projection=projection,
+                clamp_pos_m=(args.clamp_pos_mm / 1000.0) if args.clamp_pos_mm else None,
+                clamp_rot_rad=(np.deg2rad(args.clamp_rot_deg)) if args.clamp_rot_deg else None,
+                translation_gain=args.translation_gain,
+                grip_gain=args.grip_gain,
+                grip_torque_limit=args.grip_torque_limit,
+                log_deltas=args.log_deltas,
+                debug=args.debug,
+                dump_dir=(f"{args.dump_obs}/ep{ep:03d}" if args.dump_obs else None),
+            )
+        elif args.async_exec:
             if joint_mode or use_relative_proprio:
                 raise SystemExit("--async_exec supports gripper-only (2D state) cartesian models only.")
             result = run_episode_async(
