@@ -187,7 +187,11 @@ def test_spec_hash_without_rig_unchanged():
     cfg = _cfg("from_demos", rig=False)
     r = spec.environment.randomize
     r = r.model_copy(update={"lighting": cfg.lighting})
-    old = spec.model_copy(update={"environment": spec.environment.model_copy(update={"randomize": r})})
+    # the Task 22 roll cap (solver params) did not exist then either
+    solver = [{n: {k: v for k, v in p.items() if k != "approach_roll_cap_deg"}} for c in spec.solver
+              for n, p in c.items()]
+    old = spec.model_copy(update={"environment": spec.environment.model_copy(update={"randomize": r}),
+                                  "solver": solver})
     assert old.spec_hash() == "e54a1c21496e"
     assert spec.spec_hash() != old.spec_hash()
 
