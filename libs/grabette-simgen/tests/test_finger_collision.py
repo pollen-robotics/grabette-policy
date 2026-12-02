@@ -95,8 +95,11 @@ def test_open_hand_has_no_self_contact():
 
 def test_full_close_is_stopped_by_the_housing():
     """Fingers driven to their limits (90, 90 deg) under the eval torque cap stop at the
-    housing (the distal pad meets it before the distal limit) within 1.5 deg of the true-mesh
-    boundary instead of reaching 90 deg."""
+    housing within 1.5 deg of the true-mesh boundary instead of reaching 90 deg. Measured
+    (Task 22 review round 1): proximal 61.2, distal 74.5 deg; the distal pad (hull 23) presses
+    on the housing (grip_r hull 29) and the distal actuator sits at its 0.8 N.m cap, so the
+    distal stops short of its limit (at the 1.6 N.m generation cap: 60.6 / 89.7 deg). Before
+    Task 22 the pad-pad contact stopped the proximal at 57 deg, before that contact."""
     m = _model()
     d = mujoco.MjData(m)
     P, D = _close(m, d, np.pi / 2)

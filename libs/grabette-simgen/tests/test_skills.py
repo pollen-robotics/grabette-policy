@@ -809,6 +809,25 @@ def test_roll_cap_beyond(no_ease):
         np.testing.assert_allclose(w.T_L[:3, 2], w0.T_L[:3, 2], atol=1e-6)
 
 
+def test_roll_cap_place_starts_from_the_pick(no_ease):
+    """Review round 1: place reads the roll correction from the held pose, so an uncapped pick
+    followed by a capped place starts its carry without a roll jump and still releases at the
+    cap."""
+    from grabette_simgen.skills import approach_roll
+    style = default_style()
+    style.demo = D = _synthetic_demo(style)
+    base_p, base_c = _plan(style)
+    cap = abs(np.degrees(approach_roll(base_p[-1].T_L[:3, :3]))) - 10.0
+    state = _state(CUBE, TRAY)
+    state.T_L, state.t = base_p[-1].T_L, base_p[-1].t                # uncapped grasp held
+    c = place(state, "cube", "tray", style, approach_roll_cap_deg=cap)
+    R0, R1 = base_c[0].T_L[:3, :3], c[0].T_L[:3, :3]
+    assert np.degrees(Rotation.from_matrix(R0.T @ R1).magnitude()) < 1.0
+    ic, ir = D.index(D.t_contact), D.index(D.t_release)
+    r_rel = np.degrees(approach_roll(base_c[ir - ic - 1].T_L[:3, :3]))
+    assert np.degrees(approach_roll(c[ir - ic - 1].T_L[:3, :3])) == pytest.approx(np.sign(r_rel) * cap, abs=1e-6)
+
+
 def test_red_cube_task_caps_roll_at_30():
     """Task 22 ruling: the red-cube task's pick and place cap the approach roll at 30 deg."""
     spec = load_task(RED_CUBE)

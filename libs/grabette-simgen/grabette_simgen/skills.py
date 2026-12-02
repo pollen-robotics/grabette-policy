@@ -820,8 +820,8 @@ def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_r
     about its approach axis through the held object's centre, from the grasp's roll
     difference at the lift-off to roll_deg at the release (minimum-jerk), the retreat with
     the release's correction. None: the demo's own rolls.
-    roll_cap_deg (Task 22, instead of roll_deg): the same blend, from the grasp's own cap
-    correction (`_grasp_straight` theta, 0 within the cap) at the lift-off to the release
+    roll_cap_deg (Task 22, instead of roll_deg): the same blend, from the roll correction the
+    held grasp carries (T0 vs the demo grasp, 0 for a grasp within the cap) at the lift-off to the release
     pose's (its demo roll capped to +-roll_cap_deg, 0 within the cap); both 0: unchanged."""
     from .localize import tray_period
     from .writer import real_grip_to_sim         # lazy: writer -> spec -> skills
@@ -845,7 +845,9 @@ def _carry_warp(state: SceneState, obj: str, target: str, style: SkillStyle, z_r
         th0 = _wrap_pi(approach_roll(T0[:3, :3]) - approach_roll(P[0, :3, :3]))
         th1 = _wrap_pi(math.radians(roll_deg) - approach_roll(P[k, :3, :3]))
     elif roll_cap_deg is not None:                 # roll cap (Task 22): corrections only beyond the cap
-        th0 = _grasp_straight(state, obj, style, roll_cap_deg=roll_cap_deg)[3]
+        # the roll pick actually applied: the held pose T0 vs the demo grasp (a roll about the
+        # approach axis, so the roll difference is that angle; 0 for an uncapped pick)
+        th0 = _wrap_pi(approach_roll(T0[:3, :3]) - approach_roll(_grasp(state, obj, style)[0][:3, :3]))
         r1 = approach_roll(P[k, :3, :3])
         r1_target = _roll_target(r1, None, roll_cap_deg)
         th1 = 0.0 if r1_target is None else _wrap_pi(r1_target - r1)
@@ -949,13 +951,14 @@ def place(scene_state: SceneState, object: str, target: str, style: SkillStyle,
     (`_carry_warp`); None = the demo's roll.
     approach_roll_cap_deg (Task 22, task.yaml; instead of approach_roll_deg): the warped
     carry goes from the capped grasp's correction to the release pose's demo roll capped to
-    +-this (`_carry_warp`); pass the pick's value.
+    +-this (`_carry_warp`); the carry starts from whatever roll the pick applied.
 
     Assumes the object is held as `pick` grasped it (same gripper-object pose: the
     current pose `scene_state.T_L`); the fallback carry keeps the gripper orientation, so
     the object moves by pure translation.
     """
-    _roll_target(0.0, approach_roll_deg, approach_roll_cap_deg)     # at most one of the two
+    if approach_roll_deg is not None and approach_roll_cap_deg is not None:
+        raise ValueError("give approach_roll_deg or approach_roll_cap_deg, not both")
     _, c_pick, a = _grasp(scene_state, object, style)
     tx, ty, _ = scene_state.poses[target]
     z_release = _support_top(scene_state.objects[target]) + \
