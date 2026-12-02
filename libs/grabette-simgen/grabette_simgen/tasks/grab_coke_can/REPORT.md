@@ -32,11 +32,14 @@ MUJOCO_GL=cgl simgen generate $T -n 10 --out ~/grabette-work/sim_data/grab_coke_
 ```
 
 ## Assumptions
-- **Can size 66 x 115 mm (standard 33 cl), estimated.** A first guess (slim can, 58 x 146 mm, from
-  the distant fisheye frames) failed the eye check. The real lid centre, projected through the real
-  camera poses at the grounded can xy, sits at 115-130 mm in 12 views, never at 146 mm. A "330 ml"
-  label is readable in episode 4. The fingertip gap at the demo squeeze angles reads 55 mm
-  (p10-p90 53.5-58.9), under the body width: the fingers touch with their pads, not at the tip sites.
+- **Can size 66 x 115 mm: nominal, not measured.** The operator identified a standard 330 ml
+  Coca-Cola Zero can. The manufacturer spec of the 330 ml standard can is 66 mm x 115.2 mm
+  ([Crown](https://www.crowncork.com/beverage-packaging/products/beverage-cans/113oz-330ml-standard);
+  lid end ~52 mm, [Ardagh](https://www.ardaghmetalpackaging.com/metal/europe/graphics-portal/can-templates)).
+  The wrist frames agree: the real lid centre, projected through the real camera poses at the
+  grounded can xy, sits at 115-130 mm in 12 views. My first guess from the fisheye frames (slim can,
+  58 x 146 mm) failed the eye check. The fingertip gap at the demo squeeze angles reads 55 mm
+  (p10-p90 53.5-58.9), under the 66 mm body: the real pads are compressed (see the conversion failure).
 - **Mass 0.345 kg**: an unopened can (flat tab in every frame looked at). Not measured.
 - **Colour**: one red `rgba [0.75, 0.08, 0.10]`, by eye. The silver lid and the print are not modelled.
 - **Can pose**: fingertip-midpoint fallback for all 134 episodes. `detect:` handles boxes only.
@@ -66,8 +69,8 @@ rigid 66 mm cylinder. The real fingers hold 0.66 / 0.68 (compliant pads). `segme
 grasp held within 0.06 closure for 25 frames, so it misses the close. Drop > 0.06 closure in
 10/10 seeds at r 33 mm, 10/10 with a 50 g can, 5/10 at r 29 mm, 3/10 at r 27.5 mm, 1/10 at r 26 mm.
 Options: (a) keep the true size; the sim episodes are not usable for co-training until fixed
-(current state). (b) Shrink the can to ~52 mm to match the real finger angles: wrong
-geometry, still 1/10. (c) Engine or scene work: compliant sim pads, or a squeeze target set
+(current state). (b) Shrink the can to ~52 mm to match the real finger angles: 14 mm below the
+known 66 mm, and still 1/10. (c) Engine or scene work: compliant sim pads, or a squeeze target set
 at the contact. Decision for the operator.
 
 Solve failures: all four (seeds 1001, 1018, 2001, 2009) are 5-10 mm below the table at t = 0.13 s,
@@ -120,7 +123,8 @@ caps solve near 92 %. The red cube has the same mechanism, at a lower rate (DECI
    jumps). The skill omits them, and they caught the main problem here. Fix: add a step 9b that
    converts the 10 eye-check episodes and counts the closes.
 10. **Size estimation**: no method is given, and estimating by eye from fisheye frames was wrong
-    by 31 mm. Fix: in the eye check, project the object outline through the real camera poses
+    by 31 mm. Fix: ask the operator what the object is (a commercial product has published
+    dimensions); otherwise, or to check, project the object outline through the real camera poses
     (`realism_build._session(...).cam_poses`) for a few candidate sizes.
 11. **Task string**: "exactly the dataset's task string" can be a slug (`grab-coke-can`). Fix: if
     it is not an instruction, ask; `normalize_raw --task` can set it when CLEAN is built.
