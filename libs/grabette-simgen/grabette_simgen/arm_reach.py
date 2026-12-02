@@ -31,6 +31,17 @@ whatever the caller searched before; `ReachSearch.search`):
    box), stopping once the margin reaches MARGIN_GOOD.
 A feasible episode costs ~0.05-3 s (1-70 chains); proving that none of the ~2000-3000 shell
 candidates works costs ~45-70 s (Task 24 report).
+
+Collision gate (Task 25, `search(..., gate=True)`, spec `arm_collision_gate`): a candidate is
+feasible only if, in addition, every frame of its IK chain passes
+openarm_gripette_simu.collision_gate.ArmCollisionGate (arm vs arm, arm vs the robot base /
+pedestal, arm links vs the table plane at the candidate's depth; GATE_MARGIN), checked at the
+episode's 30 fps: the 10 Hz IK joints and GATE_SUBSTEPS - 1 linear joint interpolations between
+consecutive ones, with the plan's finger angles (Plan.track_q_real). The sweep then runs on past
+chain-feasible but colliding candidates, the climb only moves to gated ones. No placement passes
+the chain -> failure cause "unreachable_arm"; some pass the chain but none the gate -> cause
+"arm_collision". Every feasible outcome also carries `gap`: the closest pair over the episode at
+the chosen placement (measured up to GAP_CAP), whether the gate was on or not.
 """
 import contextlib
 import functools
@@ -65,6 +76,11 @@ CLIMB_DIVISORS = (1, 2, 4)  # climb steps = the coarse steps / these
 # fixed generator), padded by SHELL_PAD so the prefilter never drops a reachable candidate.
 SHELL_SAMPLES, SHELL_SEED, SHELL_PAD = 20000, 0, 0.02
 LIMIT_EPS = 1e-3         # rad: a joint this close to its IK limit is "at the limit"
+# Collision gate (Task 25): checks per 10 Hz IK step (3 = the episode's 30 fps), and the
+# distance up to which the closest pair of the chosen placement is measured (m)
+GATE_SUBSTEPS = 3
+GAP_CAP = 0.02
+UNREACHABLE_CAUSE, COLLISION_CAUSE = "unreachable_arm", "arm_collision"
 
 
 def _quiet():
@@ -86,7 +102,9 @@ class ArmReach:
     episode's L frame (what the eval needs: it does not depend on which start pose anchors the
     episode); min_joint_margin (rad); stage: "warm" | "sweep" | "climb" | "none"; n_chains,
     time_s: the search's cost; failure (infeasible only): the candidate that got furthest
-    along the episode, its reason, step, and the joints at an IK limit there."""
+    along the episode, its reason, step, and the joints at an IK limit there; with the gate, its
+    "cause" (UNREACHABLE_CAUSE | COLLISION_CAUSE). gate: the collision gate was applied. gap
+    (feasible only): the closest gate pair over the episode at the placement (`_gap`)."""
     feasible: bool
     placement: tuple | None
     T_L_base: np.ndarray | None
@@ -95,6 +113,15 @@ class ArmReach:
     n_chains: int
     time_s: float
     failure: dict | None = None
+    gate: bool = False
+    gap: dict | None = None
+
+    @property
+    def cause(self) -> str | None:
+        """Why infeasible: UNREACHABLE_CAUSE or COLLISION_CAUSE (None when feasible)."""
+        if self.feasible:
+            return None
+        return (self.failure or {}).get("cause", UNREACHABLE_CAUSE)
 
     def to_json(self) -> dict:
         b = None
@@ -107,7 +134,8 @@ class ArmReach:
         return {"feasible": self.feasible, "placement": p, "base_in_L": b,
                 "T_L_base": None if self.T_L_base is None else self.T_L_base.tolist(),
                 "min_joint_margin": self.min_joint_margin, "stage": self.stage, "n_chains": self.n_chains,
-                "failure": self.failure}             # no wall time: the metadata stays reproducible
+                "failure": self.failure,             # no wall time: the metadata stays reproducible
+                **({"gate": True} if self.gate else {}), **({"gap": self.gap} if self.gap is not None else {})}
 
     @classmethod
     def from_json(cls, d: dict) -> "ArmReach":
@@ -115,13 +143,17 @@ class ArmReach:
         p = d["placement"]
         return cls(d["feasible"], None if p is None else tuple(p[k] for k in ("table_below_shoulder", "x", "y", "psi_deg")),
                    None if d["T_L_base"] is None else np.array(d["T_L_base"], dtype=float), d["min_joint_margin"],
-                   d["stage"], d["n_chains"], float(d.get("time_s", 0.0)), d.get("failure"))
+                   d["stage"], d["n_chains"], float(d.get("time_s", 0.0)), d.get("failure"),
+                   bool(d.get("gate", False)), d.get("gap"))
 
 
-def driver_kinematics_kw() -> dict:
-    """Kinematics kwargs of the driver-aware IK (as scripts/placement_search/common.kin_kw)."""
-    from openarm_gripette.config_openarm7_follower import RIGHT_DEFAULT_JOINTS_LIMITS as LIM
+def driver_kinematics_kw(overrides_deg: dict | None = None) -> dict:
+    """Kinematics kwargs of the driver-aware IK (as scripts/placement_search/common.kin_kw).
+    overrides_deg: {driver joint name: (lo, hi) deg} replacing RIGHT_DEFAULT_JOINTS_LIMITS
+    entries (measurements only, e.g. joint_2 at its mechanical range; default none)."""
+    from openarm_gripette.config_openarm7_follower import RIGHT_DEFAULT_JOINTS_LIMITS
     from openarm_gripette_simu.kinematics import driver_ik_limits
+    LIM = {**RIGHT_DEFAULT_JOINTS_LIMITS, **(overrides_deg or {})}
     drv = [LIM[f"joint_{i}"] for i in range(1, 8)]          # ArmSpec order = joint_1..joint_7
     return {"joint_limits": driver_ik_limits(drv, margin_deg=DRIVER_MARGIN_DEG),
             "position_weight": IK_POSITION_WEIGHT, "orientation_weight": IK_ORIENTATION_WEIGHT}
@@ -134,14 +166,21 @@ def control_trajectory(plan, rig, X: np.ndarray, step_s: float = STEP_S) -> np.n
     return pose_from_root(T, *rig.pose_correction) @ np.linalg.inv(X)
 
 
-class ReachSearch:
-    """The driver-aware Retargeter and the per-episode placement search (module doc)."""
+def finger_trajectory(plan, step_s: float = STEP_S) -> np.ndarray:
+    """(N,2) the plan's real finger angles (proximal, distal; Plan.track_q_real) at the times
+    of control_trajectory."""
+    return np.array([plan.track_q_real(t) for t in np.arange(0.0, plan.duration + 1e-9, step_s)])
 
-    def __init__(self):
+
+class ReachSearch:
+    """The driver-aware Retargeter and the per-episode placement search (module doc).
+    driver_overrides_deg: see driver_kinematics_kw (measurements only)."""
+
+    def __init__(self, driver_overrides_deg: dict | None = None):
         from openarm_gripette_simu.kinematics import Kinematics
         from openarm_gripette_simu.retarget import Limits, Retargeter, load_retarget_model
         with _quiet():
-            kin = Kinematics(**driver_kinematics_kw())
+            kin = Kinematics(**driver_kinematics_kw(driver_overrides_deg))
             self.rt = Retargeter(kin, load_retarget_model(), replace(Limits(), qstep_max=QSTEP_MAX), n_iter=N_ITER)
         # placo keeps solver state between IK calls, so the same chain run twice can end on another
         # IK branch; every chain starts from this state (deterministic search)
@@ -157,6 +196,47 @@ class ReachSearch:
         self._lo = np.array([a[0] for a in BOX])
         self._hi = np.array([a[1] for a in BOX])
         self._scale = np.array([a[2] for a in BOX])
+        # built after the placo Kinematics (whose IK answers are fixed by the process state when
+        # it is built, see "the search process"): the solver is built exactly as in Task 24
+        from openarm_gripette_simu.collision_gate import ArmCollisionGate
+        self.gate = ArmCollisionGate()                     # the decision (GATE_MARGIN)
+        self.gauge = ArmCollisionGate(detect=GAP_CAP)        # the gap measurement
+
+    # --- collision gate (Task 25) -----------------------------------------------
+    @staticmethod
+    def _gate_frames(q: np.ndarray, F: np.ndarray | None):
+        """(joints, fingers) at the episode's 30 fps: the 10 Hz IK joints q (N,7) and
+        GATE_SUBSTEPS - 1 linear interpolations between consecutive ones; F (N,2) likewise
+        (None = open)."""
+        F = np.zeros((len(q), 2)) if F is None else np.asarray(F, dtype=float)[:len(q)]
+        for i in range(len(q)):
+            for k in range(GATE_SUBSTEPS if i + 1 < len(q) else 1):
+                s = k / GATE_SUBSTEPS
+                j = min(i + 1, len(q) - 1)
+                yield i, (1 - s) * q[i] + s * q[j], (1 - s) * F[i] + s * F[j]
+
+    def gate_check(self, q: np.ndarray, F, table_below_shoulder: float) -> dict | None:
+        """None if every frame of the chain q passes the gate, else the first violation."""
+        self.gate.table_z = self.shoulder_z - table_below_shoulder
+        for i, qi, fi in self._gate_frames(q, F):
+            reason = self.gate.check(qi, fi)
+            if reason is not None:
+                return {"step": i, "reason": reason}
+        return None
+
+    def _gap(self, q: np.ndarray, F, table_below_shoulder: float) -> dict:
+        """The closest gate pair over the chain q (mm, capped at GAP_CAP), overall and by kind."""
+        self.gauge.table_z = self.shoulder_z - table_below_shoulder
+        from openarm_gripette_simu.collision_gate import Gap
+        best, kinds = (0, Gap(GAP_CAP, None, None)), {}
+        for i, qi, fi in self._gate_frames(q, F):
+            for k, g in self.gauge.gaps(qi, fi).items():
+                kinds[k] = min(kinds.get(k, np.inf), g.dist)
+                if g.dist < best[1].dist:
+                    best = (i, g)
+        i, g = best
+        return {"min_mm": round(1e3 * g.dist, 4), "kind": g.kind, "pair": None if g.pair is None else list(g.pair),
+                "step": i, "cap_mm": 1e3 * GAP_CAP, "by_kind_mm": {k: round(1e3 * v, 4) for k, v in sorted(kinds.items())}}
 
     def _shell(self) -> None:
         """Wrist centre (r_wrist_pitch anchor) in the control frame, and its distance range from
@@ -215,10 +295,13 @@ class ReachSearch:
         return [f"{n}:{'lo' if a else 'hi'}" for n, a, b in zip(ARM_JOINT_NAMES, lo, hi) if a or b]
 
     # --- search -----------------------------------------------------------------
-    def search(self, C: np.ndarray) -> ArmReach:
-        """The placement of the episode whose control frame trajectory (in L) is C (module doc)."""
+    def search(self, C: np.ndarray, F: np.ndarray | None = None, gate: bool = False) -> ArmReach:
+        """The placement of the episode whose control frame trajectory (in L) is C (module doc);
+        F (N,2): its finger angles (finger_trajectory; None = open); gate: apply the collision
+        gate (a candidate must also pass it)."""
         t0 = time.perf_counter()
-        seen: dict = {}
+        seen: dict = {}                  # candidate -> its chain (ChainResult)
+        gated: dict = {}                 # chain-feasible candidate -> None (passes) | first violation
 
         def ev(c):
             c = tuple(round(float(v), 6) for v in c)
@@ -226,10 +309,21 @@ class ReachSearch:
                 seen[c] = self.chain(C, c)
             return c, seen[c]
 
+        def passes(c) -> bool:
+            """Chain-feasible and (gate on) collision-free; the gate runs once per candidate,
+            only when asked (it costs ~0.5 ms a frame)."""
+            if not seen[c].ok:
+                return False
+            if not gate:
+                return True
+            if c not in gated:
+                gated[c] = self.gate_check(seen[c].q, F, c[0])
+            return gated[c] is None
+
         found = None
         c, r = ev(WARM_START)
         stage = "warm"
-        if r.ok:
+        if passes(c):
             found = c
         else:
             stage = "sweep"
@@ -240,36 +334,62 @@ class ReachSearch:
                 if not self._in_shell(W_L, self.base_in_L(C[0], g)):
                     continue
                 c, r = ev(g)
-                if r.ok:
+                if passes(c):
                     found = c
                     break
         if found is None:
-            return self._infeasible(C, seen, t0)
+            return self._infeasible(C, seen, gated, t0, gate)
         cur, rc = found, seen[found]
         for div in CLIMB_DIVISORS:
             step = self._scale / div
             while rc.min_joint_margin < MARGIN_GOOD:
-                best = None
+                # the chain-feasible neighbours, in neighbour order; the best = Task 24's scan
+                # (a neighbour replaces the best so far if its margin is larger by MARGIN_EPS);
+                # with the gate, a best that fails it is dropped and the scan redone
+                nbs = []
                 for i, sgn in itertools.product(range(4), (-1.0, 1.0)):
                     nb = np.array(cur)
                     nb[i] += sgn * step[i]
                     if np.any(nb < self._lo - 1e-9) or np.any(nb > self._hi + 1e-9):
                         continue
                     k, rk = ev(nb)
-                    if rk.ok and rk.min_joint_margin > (rc if best is None else seen[best]).min_joint_margin + MARGIN_EPS:
-                        best = k
+                    if rk.ok:
+                        nbs.append(k)
+                while True:
+                    best = None
+                    for k in nbs:
+                        if seen[k].min_joint_margin > (rc if best is None else seen[best]).min_joint_margin + MARGIN_EPS:
+                            best = k
+                    if best is None or passes(best):
+                        break
+                    nbs.remove(best)
                 if best is None:
                     break
                 cur, rc, stage = best, seen[best], "climb"
         return ArmReach(True, cur, self.base_in_L(C[0], cur), float(rc.min_joint_margin), stage, len(seen),
-                        time.perf_counter() - t0)
+                        time.perf_counter() - t0, gate=gate, gap=self._gap(rc.q, F, cur[0]))
 
-    def _infeasible(self, C, seen: dict, t0: float) -> ArmReach:
-        """No placement: the failure of the candidate that got furthest along the episode."""
-        c, r = max(seen.items(), key=lambda kv: (kv[1].fail_frame, kv[0]))
-        failure = {"placement": list(c), "reason": r.reason, "fail_step": int(r.fail_frame), "n_steps": len(C),
-                   "limits_at_fail": self._limits_hit(r.q[-1])}
-        return ArmReach(False, None, None, None, "none", len(seen), time.perf_counter() - t0, failure)
+    def _infeasible(self, C, seen: dict, gated: dict, t0: float, gate: bool) -> ArmReach:
+        """No placement. Unreachable (no candidate passes the chain): the failure of the
+        candidate that got furthest along the episode. Colliding (some pass the chain, none the
+        gate): the first of them (search order), its violation, and the count by kind."""
+        colliding = [c for c, v in gated.items() if v is not None]
+        if colliding:
+            c = colliding[0]
+            kinds: dict = {}
+            for v in gated.values():
+                k = v["reason"].split()[0]
+                kinds[k] = kinds.get(k, 0) + 1
+            failure = {"cause": COLLISION_CAUSE, "placement": list(c), "reason": gated[c]["reason"],
+                       "fail_step": int(gated[c]["step"]), "n_steps": len(C), "limits_at_fail": [],
+                       "n_chain_feasible": len(colliding), "collision_kinds": dict(sorted(kinds.items()))}
+        else:
+            c, r = max(seen.items(), key=lambda kv: (kv[1].fail_frame, kv[0]))
+            failure = {"placement": list(c), "reason": r.reason, "fail_step": int(r.fail_frame), "n_steps": len(C),
+                       "limits_at_fail": self._limits_hit(r.q[-1])}
+            if gate:
+                failure = {"cause": UNREACHABLE_CAUSE, **failure}
+        return ArmReach(False, None, None, None, "none", len(seen), time.perf_counter() - t0, failure, gate=gate)
 
 
 # --- the search process -------------------------------------------------------------------
@@ -287,17 +407,23 @@ class ReachSearch:
 
 class SearchProcess:
     """Client of the search process (`python -m grabette_simgen.arm_reach RFD WFD`): `search` and
-    `chain_at_base` as ReachSearch's, run there; `info`: shoulder_z, box bounds."""
+    `chain_at_base` as ReachSearch's, run there; `info`: shoulder_z, box bounds.
+    driver_overrides_deg: ReachSearch's (measurements only; default: the driver limits)."""
 
-    def __init__(self):
+    def __init__(self, driver_overrides_deg: dict | None = None):
+        import json
         import os
         import subprocess
         import sys
         from multiprocessing.connection import Connection
+
+        from .pool import THREAD_VARS
         r1, w1 = os.pipe()                       # requests
         r2, w2 = os.pipe()                       # replies
-        env = dict(os.environ, PYTHONHASHSEED="0")
-        self.proc = subprocess.Popen([sys.executable, "-m", "grabette_simgen.arm_reach", str(r1), str(w2)],
+        # one thread per BLAS / OpenMP pool whoever starts it (a pool worker or a main process)
+        env = dict(os.environ, PYTHONHASHSEED="0", **{k: "1" for k in THREAD_VARS})
+        self.proc = subprocess.Popen([sys.executable, "-m", "grabette_simgen.arm_reach", str(r1), str(w2),
+                                      json.dumps(driver_overrides_deg or {})],
                                      pass_fds=(r1, w2), env=env, stdout=subprocess.DEVNULL)
         os.close(r1)
         os.close(w2)
@@ -305,14 +431,19 @@ class SearchProcess:
         self.info = self._call("info")
 
     def _call(self, name, *args):
-        self._tx.send((name, args))
-        ok, value = self._rx.recv()
+        try:
+            self._tx.send((name, args))
+            ok, value = self._rx.recv()
+        except (BrokenPipeError, EOFError, ConnectionResetError) as e:
+            raise RuntimeError(f"arm_reach search process (pid {self.proc.pid}) died during {name!r}: "
+                               f"returncode {self.proc.poll()}") from e
         if not ok:
             raise RuntimeError(f"arm_reach search process: {value}")
         return value
 
-    def search(self, C: np.ndarray) -> ArmReach:
-        return self._call("search", np.asarray(C, dtype=float))
+    def search(self, C: np.ndarray, F: np.ndarray | None = None, gate: bool = False) -> ArmReach:
+        return self._call("search", np.asarray(C, dtype=float), None if F is None else np.asarray(F, dtype=float),
+                          bool(gate))
 
     def chain_at_base(self, C: np.ndarray, T_L_base: np.ndarray, table_below_shoulder: float):
         return self._call("chain_at_base", np.asarray(C, dtype=float), np.asarray(T_L_base, dtype=float),
@@ -326,11 +457,11 @@ class SearchProcess:
             self.proc.kill()
 
 
-def _serve(rfd: int, wfd: int) -> None:
+def _serve(rfd: int, wfd: int, driver_overrides_deg: dict | None = None) -> None:
     """The search process: build the ReachSearch, then answer requests until EOF."""
     from multiprocessing.connection import Connection
     rx, tx = Connection(rfd, writable=False), Connection(wfd, readable=False)
-    s = ReachSearch()
+    s = ReachSearch({k: tuple(v) for k, v in (driver_overrides_deg or {}).items()} or None)
     info = {"shoulder_z": s.shoulder_z, "lo": s._lo.tolist(), "hi": s._hi.tolist(), "box": BOX}
     while True:
         try:
@@ -354,17 +485,20 @@ def searcher() -> SearchProcess:
     return sp
 
 
-def episode_reach(plan, rig) -> ArmReach:
+def episode_reach(plan, rig, gate: bool = False) -> ArmReach:
     """Placement search of a planned episode (the floating Grabette's plan, rig = its recording
-    rig): its control frame trajectory through the rig's pose frame and the arm's X."""
+    rig): its control frame trajectory through the rig's pose frame and the arm's X; gate: with
+    the collision gate (spec arm_collision_gate), on the plan's finger angles."""
     from .embodiments.openarm import control_from_pose_frame
-    return searcher().search(control_trajectory(plan, rig, control_from_pose_frame(rig)))
+    return searcher().search(control_trajectory(plan, rig, control_from_pose_frame(rig)),
+                             finger_trajectory(plan), gate=gate)
 
 
 if __name__ == "__main__":
+    import json
     import sys
 
     # the package's module, not this __main__ copy: the replies must unpickle as
     # grabette_simgen.arm_reach.ArmReach in the client
     from grabette_simgen.arm_reach import _serve as serve
-    serve(int(sys.argv[1]), int(sys.argv[2]))
+    serve(int(sys.argv[1]), int(sys.argv[2]), json.loads(sys.argv[3]) if len(sys.argv) > 3 else None)

@@ -20,6 +20,13 @@ print("dropped vs old", sorted(set(old["episodes"]) - set(new["episodes"])),
       "added", sorted(set(new["episodes"]) - set(old["episodes"])))
 u = p.get("unreachable_redrawn", {}).get("per_style", {})
 print("unreachable draws", sum(len(v) for v in u.values()), "styles with any", len(u))
+# Task 25: the rejection cause (unreachable_arm / arm_collision; Task 24 pools have none = unreachable_arm)
+print("by cause", dict(Counter(x.get("cause", "unreachable_arm") for v in u.values() for x in v)))
+for v in u.values():
+    for x in v:
+        if x.get("cause") == "arm_collision":
+            f = x["failure"]
+            print("  arm_collision seed", x["seed"], f["n_chain_feasible"], "reaching placements", f["collision_kinds"], f["reason"])
 c = Counter()
 for v in u.values():
     for x in v:

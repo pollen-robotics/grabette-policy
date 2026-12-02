@@ -52,6 +52,10 @@ GRIP_NOISE_RAD = (0.0016, 0.00064)
 GRIP_NOISE_STREAM = 0x5E4      # the noise generator: default_rng([seed, GRIP_NOISE_STREAM])
 # Task 24: the failure reason of a draw no OpenArm placement reaches (spec `arm_reachable`)
 UNREACHABLE_ARM = "unreachable_arm"
+# Task 25: ... and of a draw every reaching placement of which fails the collision gate (spec
+# `arm_collision_gate`); both are rejected and redrawn
+ARM_COLLISION = "arm_collision"
+ARM_REJECTS = (UNREACHABLE_ARM, ARM_COLLISION)
 
 
 def _gripper_mesh_verts(model: mujoco.MjModel, bodies) -> list[tuple[int, np.ndarray]]:
@@ -246,10 +250,12 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
 
     Returns (record, success, info); the record's rest is trimmed (`trim_rest`);
     with spec.arm_reachable (Task 24) the plan is first checked for an OpenArm placement
-    (arm_reach.episode_reach): none -> (None, False, info) with reason "unreachable_arm" and
-    nothing simulated; else the placement is in rec.meta["arm_placement"];
+    (arm_reach.episode_reach; with spec.arm_collision_gate, Task 25, the placement must also
+    pass the collision gate): none -> (None, False, info) with reason "unreachable_arm" (no
+    placement reaches) or "arm_collision" (every reaching one collides) and nothing simulated;
+    else the placement is in rec.meta["arm_placement"];
     info = {"predicates": {name: bool},
-    "reason": None | "unreachable_arm" | "table_penetration" | "gripper_blocked" |
+    "reason": None | "unreachable_arm" | "arm_collision" | "table_penetration" | "gripper_blocked" |
         "not_lifted:<obj>" | "failed:<pred>+<pred>",
     "max_lift": {picked object: highest rise above its spawn z (m)},
     "max_table_penetration": max(0, table top z - lowest gripper mesh vertex z) over
@@ -270,9 +276,9 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     if spec.arm_reachable:              # Task 24: before any simulation, the plan alone decides
         from .arm_reach import episode_reach
         from .rig import default_rig
-        reach = episode_reach(plan, default_rig() if rig is None else rig)
+        reach = episode_reach(plan, default_rig() if rig is None else rig, gate=spec.arm_collision_gate)
         if not reach.feasible:
-            return None, False, {"predicates": {}, "reason": UNREACHABLE_ARM, "max_lift": {},
+            return None, False, {"predicates": {}, "reason": reach.cause, "max_lift": {},
                                  "max_table_penetration": 0.0, "max_track_rot_deg": 0.0,
                                  "scene": _jsonable(scene), "randomization": _jsonable(rand),
                                  "style": _jsonable(style), "arm_reach": reach.to_json()}

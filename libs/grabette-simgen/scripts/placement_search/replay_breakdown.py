@@ -21,7 +21,8 @@ for run in sys.argv[1:]:
         if e["success"]:
             continue
         f = set(e["arm"]["flags"])
-        k = ("unreachable" if f & {"frozen", "rejected", "unreachable"} else
+        k = ("arm_collision" if "arm_collision" in f else
+             "unreachable" if f & {"frozen", "rejected", "unreachable"} else
              "joint_limit" if "driver_clip" in f else
              "arm_table_contact" if f & {"arm_contact", "pedestal"} else "physics")
         fail[k] += 1
@@ -33,3 +34,12 @@ for run in sys.argv[1:]:
           f"corrected {len(s['arm']['corrected_seeds'])}")
     print("   failures:", dict(fail), " reasons:", dict(reasons))
     print("   flags on all:", s["arm"]["flags_all_episodes"])
+    if any("gate" in e["arm"] for e in valid):          # Task 25: the collision gate on the measured joints
+        gv = [e for e in valid if e["arm"]["gate"]["violation_frames"]]
+        gate_clean = sum(1 for e in valid if e["success"] and not e["arm"]["gate"]["violation_frames"])
+        kinds = collections.Counter(k for e in gv for k in e["arm"]["gate"]["violation_frames"])
+        pairs = collections.Counter(tuple(e["arm"]["gate"]["min_gap_pair"]) for e in gv)
+        print(f"   gate (margin {valid[0]['arm']['gate']['margin_mm']:.0f} mm): violations in {len(gv)} eps "
+              f"{sorted(e['seed'] for e in gv)}, by kind {dict(kinds)}, closest pairs {dict(pairs)}; "
+              f"task success without a violation {gate_clean}/{len(valid)}; arm_collision "
+              f"{[e['seed'] for e in valid if e['reason'] == 'arm_collision']}")

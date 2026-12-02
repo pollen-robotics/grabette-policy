@@ -36,14 +36,28 @@ def test_spec_switch():
     """red_cube_green_tray turns the filter on; off, the spec hashes as before Task 24 (the style
     pool's hash at 7fd9bca)."""
     spec, _ = _ctx()
-    assert spec.arm_reachable
-    assert spec.model_copy(update={"arm_reachable": False}).spec_hash() == "2255dea76e6f"
+    assert spec.arm_reachable and spec.arm_collision_gate
+    assert spec.model_copy(update={"arm_reachable": False, "arm_collision_gate": False}).spec_hash() == "2255dea76e6f"
+    # Task 25: without the collision gate, the hash of Task 24 (b3c4503 / 7da05c6)
+    assert spec.model_copy(update={"arm_collision_gate": False}).spec_hash() == "45adeac27670"
+    with pytest.raises(ValueError):
+        type(spec).model_validate({**spec.model_dump(), "arm_reachable": False})
+
+
+def _traj_f(seed: int):
+    """(control trajectory, finger trajectory) of a seed's plan."""
+    from grabette_simgen.arm_reach import finger_trajectory
+    spec, g = _ctx()
+    scene, _, style = sample_episode(spec, g, seed, g.rig)
+    plan = plan_episode(spec, scene, style, g.rig.scene_xml)
+    return control_trajectory(plan, g.rig, control_from_pose_frame(g.rig)), finger_trajectory(plan)
 
 
 def _same(a: ArmReach, b: ArmReach) -> bool:
     """Bit-identical search outcomes."""
     return (a.feasible == b.feasible and a.placement == b.placement and a.min_joint_margin == b.min_joint_margin
             and a.stage == b.stage and a.n_chains == b.n_chains and a.failure == b.failure
+            and a.gate == b.gate and a.gap == b.gap
             and (a.T_L_base is None) == (b.T_L_base is None)
             and (a.T_L_base is None or np.array_equal(a.T_L_base, b.T_L_base)))
 
@@ -77,12 +91,35 @@ def test_search_order_independent():
     try:
         ra = {s: a.search(_traj(s)) for s in seeds}
         rb = {s: b.search(_traj(s)) for s in reversed(seeds)}
+        # Task 25: with the collision gate (and the plan's fingers), interleaved with gate-off searches
+        ga = {s: a.search(*_traj_f(s), gate=True) for s in seeds}
+        gb = {s: b.search(*_traj_f(s), gate=True) for s in reversed(seeds)}
     finally:
         a.close()
         b.close()
     for s in seeds:
         assert _same(ra[s], rb[s]), (s, ra[s], rb[s])
         assert _same(ra[s], searcher().search(_traj(s))), s      # and this process's own client
+        assert _same(ga[s], gb[s]), (s, ga[s], gb[s])
+        assert _same(ga[s], searcher().search(*_traj_f(s), gate=True)), s
+        assert ga[s].gate and not ra[s].gate
+        if ga[s].feasible:                                       # a gated placement clears the margin
+            assert ga[s].gap["min_mm"] >= 10.0 - 1e-9
+
+
+def test_search_process_death_and_threads():
+    """Re-review R1-m2 / R1-m4: a dead search process raises a RuntimeError saying so (not a bare
+    BrokenPipeError / EOFError); the process runs with one BLAS / OpenMP thread whoever starts it."""
+    from grabette_simgen.arm_reach import SearchProcess
+    from grabette_simgen.pool import THREAD_VARS
+    sp = SearchProcess()
+    env = Path(f"/proc/{sp.proc.pid}/environ").read_bytes().split(b"\0")
+    assert all(f"{k}=1".encode() in env for k in THREAD_VARS)
+    sp.proc.kill()
+    sp.proc.wait()
+    with pytest.raises(RuntimeError, match="search process .* died"):
+        sp.search(_traj(0))
+    sp.close()
 
 
 def test_search_infeasible_reports_failure():
@@ -118,6 +155,38 @@ def test_generation_rejects_unreachable(monkeypatch):
     rec, _, info = run_episode(spec, emb, 0, grounding=g, render=False)
     assert rec.meta["arm_placement"]["feasible"] and rec.meta["arm_placement"] == info["arm_reach"]
     assert rec.meta["arm_placement"]["placement"] is not None
+
+
+def _colliding(*a, **k):
+    return ArmReach(False, None, None, None, "none", 9, 0.0,
+                    {"cause": "arm_collision", "placement": [0.42, 0, 0, 0], "reason": "self collision -1.0 mm < 10 mm: a / b",
+                     "fail_step": 3, "n_steps": 50, "limits_at_fail": [], "n_chain_feasible": 2,
+                     "collision_kinds": {"self": 2}}, gate=True)
+
+
+def test_generation_rejects_colliding(monkeypatch):
+    """Task 25: with the gate on (the task's switch), the search is asked to gate; a draw whose
+    reaching placements all collide fails as `arm_collision` before any simulation; solve
+    redraws it like an unreachable one and reports the cause."""
+    from click.testing import CliRunner
+
+    import grabette_simgen.runner as runner
+    from grabette_simgen.cli import main
+    from grabette_simgen.runner import ARM_COLLISION
+    spec, g = _ctx()
+    emb = get_embodiment("floating", rig=g.rig)
+    asked = []
+    with monkeypatch.context() as mp:
+        mp.setattr(arm_reach, "episode_reach", lambda plan, rig, gate=False: asked.append(gate) or _colliding())
+        mp.setattr(runner, "build_scene", lambda *a, **k: pytest.fail("simulated a colliding draw"))
+        rec, ok, info = run_episode(spec, emb, 0, grounding=g, render=False)
+    assert asked == [True] and rec is None and not ok and info["reason"] == ARM_COLLISION
+    assert ArmReach.from_json(info["arm_reach"]).cause == ARM_COLLISION
+    monkeypatch.setattr(runner, "run_episode", lambda spec, emb, seed, **kw: (
+        None, False, {"reason": ARM_COLLISION, "arm_reach": _colliding().to_json()}) if seed == 1 else
+        (None, True, {"reason": None}))
+    r = CliRunner().invoke(main, ["solve", str(RED_CUBE), "-n", "2", "--seed0", "0"])
+    assert r.exit_code == 0 and "2/2" in r.output and "arm_collision" in r.output and "all colliding" in r.output, r.output
 
 
 def test_recorded_placements(tmp_path):
@@ -195,7 +264,7 @@ def test_eval_per_episode_placement(monkeypatch):
     env.reset(seed)
     pl = env.placement
     scene, _, style = sample_episode(spec, g, seed, g.rig)
-    want = searcher().search(control_trajectory(plan_episode(spec, scene, style, g.rig.scene_xml), g.rig, arm.X))
+    want = searcher().search(*_traj_f(seed), gate=spec.arm_collision_gate)          # as the eval searches
     wj = want.to_json()
     assert pl.feasible and not pl.corrected
     assert {k: pl.reach[k] for k in ("placement", "T_L_base", "min_joint_margin")} == \
@@ -211,7 +280,7 @@ def test_eval_per_episode_placement(monkeypatch):
     # a replayed dataset's recorded placement is used as is (no search)
     env2 = OpenArmEvalEnv(spec, arm, g, simeval.Contract(None, None), render=False,
                           stored_placements={seed: wj})
-    monkeypatch.setattr(arm_reach, "episode_reach", lambda *a: pytest.fail("searched a recorded seed"))
+    monkeypatch.setattr(arm_reach, "episode_reach", lambda *a, **k: pytest.fail("searched a recorded seed"))
     env2.reset(seed)
     assert env2.reach_source == "dataset" and env2.placement.reach["placement"] == wj["placement"]
     env2.close()

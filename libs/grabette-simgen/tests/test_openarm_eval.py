@@ -267,6 +267,35 @@ def test_failure_classification(monkeypatch):
     assert a["corrected_seeds"] == [3] and a["placed_seeds"] == 4 and a["infeasible_start_seeds"] == [5]
 
 
+def test_collision_gate_in_eval(monkeypatch):
+    """Task 25: the gate runs on the measured joints each frame. A near miss (closer than the
+    margin) is recorded and does not end the episode; a self / body interpenetration ends it as
+    `arm_collision` (a kinematic failure)."""
+    from openarm_gripette_simu.collision_gate import Gap
+    spec, g, arm, _ = _ctx()
+    env = OpenArmEvalEnv(spec, arm, g, simeval.Contract(None, None), render=False)
+    env.reset(simeval.EVAL_SEED0)
+    assert env._gate.table_z == pytest.approx(arm.table_z)
+    hold = np.concatenate([env.cmd_pose, [0.0, 0.0]])
+    _, done, info = env.step(hold)
+    assert not done and info["reason"] is None
+    near = {"self": Gap(0.004, "self", ("j6_a_3_step", "j8_a_2_step")), "table": Gap(0.008, "table", ("x", "y"))}
+    monkeypatch.setattr(env._gate, "gaps", lambda q, f: near)
+    _, done, info = env.step(hold)
+    st = env.stats()["arm"]["gate"]
+    assert not done and info["reason"] is None and "gate" in env.arm_flags()
+    assert st["violation_frames"] == {"self": 1, "table": 1} and st["min_gap_mm"] == pytest.approx(4.0)
+    assert st["collision"] is None
+    monkeypatch.setattr(env._gate, "gaps", lambda q, f: {"body": Gap(-0.002, "body", ("hfsb6_6060_750_1_step", "j2_b_2_step"))})
+    _, done, info = env.step(hold)              # the hulls overlap but the meshes do not: no collision
+    assert not done and info["reason"] is None and env.stats()["arm"]["gate"]["collision"] is None
+    monkeypatch.setattr(env._gate, "mesh_distance", lambda pair: 0.0)
+    _, done, info = env.step(hold)
+    assert done and info["reason"] == "arm_collision" and "arm_collision" in env.arm_flags()
+    assert env.stats()["arm"]["gate"]["collision"]["pair"] == ["hfsb6_6060_750_1_step", "j2_b_2_step"]
+    env.close()
+
+
 @pytest.mark.skipif(not PILOT_GP.is_dir(), reason="pilot conversion absent")
 def test_cli_eval_openarm(tmp_path):
     """`simgen eval --embodiment openarm` runs a replay through the arm env and writes the arm

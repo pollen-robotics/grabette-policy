@@ -31,10 +31,14 @@ def main():
 
 
 def _reach_detail(info: dict) -> str:
-    """Why no OpenArm placement reaches an `unreachable_arm` draw (arm_reach failure), else ''."""
+    """Why no OpenArm placement reaches an `unreachable_arm` draw, or why every reaching one of
+    an `arm_collision` draw collides (arm_reach failure), else ''."""
     f = (info.get("arm_reach") or {}).get("failure")
     if not f:
         return ""
+    if f.get("cause") == "arm_collision":
+        return (f": {f['n_chain_feasible']} reaching placements, all colliding {f['collision_kinds']}; "
+                f"first: step {f['fail_step']}/{f['n_steps']} ({f['reason']})")
     return (f": furthest at step {f['fail_step']}/{f['n_steps']} ({f['reason']}), "
             f"joints at IK limit {f['limits_at_fail'] or 'none'}")
 
@@ -409,7 +413,7 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
     With the task's arm_reachable filter, a draw no OpenArm placement reaches is rejected
     and the next seed drawn, as generation does (listed, not counted; at most 3N draws)."""
     from .embodiments import get_embodiment
-    from .runner import UNREACHABLE_ARM, run_episode
+    from .runner import ARM_REJECTS, run_episode
     from .grounding import load_grounding
     from .spec import load_task
 
@@ -417,14 +421,15 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
     grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment, **_rig_kw(grounding))
     min_rate = MIN_RATE[embodiment] if min_rate is None else min_rate
-    ok, done, reasons, rejected = 0, 0, Counter(), []
+    ok, done, reasons, rejected, rej_causes = 0, 0, Counter(), [], Counter()
     for seed in range(seed0, seed0 + 3 * n):
         if done >= n:
             break
         _, success, info = run_episode(spec, emb, seed, grounding=grounding, render=False)
-        if info["reason"] == UNREACHABLE_ARM:
+        if info["reason"] in ARM_REJECTS:
             rejected.append(seed)
-            click.echo(f"seed {seed}: rejected ({UNREACHABLE_ARM}){_reach_detail(info)}")
+            rej_causes[info["reason"]] += 1
+            click.echo(f"seed {seed}: rejected ({info['reason']}){_reach_detail(info)}")
             continue
         done += 1
         ok += success
@@ -432,10 +437,10 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
             reasons[info["reason"]] += 1
             click.echo(f"seed {seed}: {info['reason']}")
     if rejected:
-        click.echo(f"rejected draws ({UNREACHABLE_ARM}, redrawn): {len(rejected)} {rejected}")
+        click.echo(f"rejected draws ({dict(rej_causes)}, redrawn): {len(rejected)} {rejected}")
     if done < n:                         # the redraws ran out: the rate would be over fewer episodes
         click.echo(f"FAIL: only {done}/{n} episodes evaluated within {3 * n} draws "
-                   f"({len(rejected)} rejected as {UNREACHABLE_ARM})")
+                   f"({len(rejected)} rejected as {' / '.join(ARM_REJECTS)})")
         sys.exit(1)
     rate = ok / n
     click.echo(f"{spec.name} [{embodiment}] success rate: {ok}/{n} = {rate:.0%} (min {min_rate:.0%})")
@@ -478,7 +483,8 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
 @click.option("--placement", type=click.Choice(list(PLACEMENT_CHOICES)), default=None,
               help=f"openarm only: the robot placement (embodiments/openarm_placements.py) "
                    f"[default: {DEFAULT_PLACEMENT}]. per_episode = per seed, where its planned episode is "
-                   f"reachable with the driver limits (arm_reach.py; seeds no placement reaches are "
+                   f"reachable with the driver limits (arm_reach.py; with the task's arm_collision_gate "
+                   f"also collision-free; seeds no placement reaches are "
                    f"excluded); nominal ones, one for every seed: t23 = Task 23's driver-limit-aware "
                    f"re-search (table 0.42 m below the shoulder); t23_table034 = the same with the table "
                    f"kept at 0.34 m; t19 = the previous one (plan Task 12 setup).")

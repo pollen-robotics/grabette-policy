@@ -100,11 +100,12 @@ def demo_paths(g: Grounding, clean_root: Path | None = None) -> dict[int, dict]:
 def _sweep_one(args) -> dict:
     """(task dir, embodiment, grounding position, seeds, demo path) -> per-run
     results of that style. With spec.arm_reachable (Task 24) a draw no OpenArm placement
-    reaches is rejected (listed in "unreachable") and redrawn with the next seed after the
+    reaches (or, Task 25, whose reaching placements all collide) is rejected (listed in
+    "unreachable" with its cause) and redrawn with the next seed after the
     last one, as generation does (at most 2 x len(seeds) redraws)."""
     from .embodiments import get_embodiment
     from .grounding import load_grounding
-    from .runner import UNREACHABLE_ARM, run_episode
+    from .runner import ARM_REJECTS, run_episode
     from .spec import load_task
     task, embodiment, i, seeds, path = args
     spec = load_task(task)
@@ -118,8 +119,8 @@ def _sweep_one(args) -> dict:
     while todo:
         seed = todo.pop(0)
         _, ok, info = run_episode(spec, emb, seed, grounding=g, render=False, style=style)
-        if info["reason"] == UNREACHABLE_ARM:
-            unreachable.append({"seed": seed, "failure": info["arm_reach"]["failure"]})
+        if info["reason"] in ARM_REJECTS:
+            unreachable.append({"seed": seed, "cause": info["reason"], "failure": info["arm_reach"]["failure"]})
             nxt = next(extra, None)
             if nxt is not None:
                 todo.append(nxt)
@@ -162,7 +163,8 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
                    f"--min-success {min_success} --embodiment {embodiment}",
         "criterion": f"the episode's style (no jitter) succeeds on >= {min_success} of the "
                      f"grounded scenes of seeds {seeds[0]}-{seeds[-1]} ({embodiment})"
-                     + (f"; with the arm_reachable filter, a draw no OpenArm placement reaches is "
+                     + (f"; with the arm_reachable filter, a draw no OpenArm placement reaches (or, with "
+                        f"the arm_collision_gate, whose reaching placements all collide) is "
                         f"redrawn with the next seeds after {seeds[-1]} (at most {2 * len(seeds)} "
                         f"redraws per style), so the scenes are the first {len(seeds)} reachable ones; "
                         f"per_style_ok = successes / {len(seeds)} requested runs (user decision "
@@ -174,7 +176,9 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "kept": len(keep), "total": len(rows),
         "kept_low_distal": sum(e in low for e in keep), "total_low_distal": len(low),
         "per_style_ok": {str(ep): f"{k}/{len(seeds)}" for ep, k in n_ok.items()},
-        **({"unreachable_redrawn": {"what": "draws no OpenArm placement reaches (spec arm_reachable, "
+        **({"unreachable_redrawn": {"what": "draws no OpenArm placement reaches (spec arm_reachable; cause "
+                                            "unreachable_arm) or whose reaching placements all collide (spec "
+                                            "arm_collision_gate; cause arm_collision; "
                                             "arm_reach.py): rejected, redrawn with the next seeds after "
                                             f"{seeds[-1]}", "per_style": unreachable}}
            if unreachable else {}),

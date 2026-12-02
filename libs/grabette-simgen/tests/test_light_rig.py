@@ -191,7 +191,8 @@ def test_spec_hash_without_rig_unchanged():
     solver = [{n: {k: v for k, v in p.items() if k != "approach_roll_cap_deg"}} for c in spec.solver
               for n, p in c.items()]
     old = spec.model_copy(update={"environment": spec.environment.model_copy(update={"randomize": r}),
-                                  "solver": solver, "arm_reachable": False})    # nor the Task 24 filter
+                                  "solver": solver, "arm_reachable": False,       # nor the Task 24 filter
+                                  "arm_collision_gate": False})             # nor the Task 25 gate
     assert old.spec_hash() == "e54a1c21496e"
     assert spec.spec_hash() != old.spec_hash()
 
