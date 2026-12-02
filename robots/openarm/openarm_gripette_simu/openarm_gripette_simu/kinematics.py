@@ -6,6 +6,8 @@ keeps the historical import surface (`Kinematics`, `ARM_JOINT_NAMES`, the frame
 constants) working unchanged, so no caller had to move.
 """
 
+from dataclasses import replace
+
 import numpy as np
 from gripette_core.kinematics import (  # noqa: F401  (re-exported)
     CAMERA_FRAME,
@@ -53,18 +55,48 @@ OPENARM_SPEC = ArmSpec(
 )
 
 
+def driver_ik_limits(driver_limits_deg, margin_deg: float = 3.0) -> tuple[tuple[str, float, float], ...]:
+    """IK joint limits (rad) that keep every joint inside a driver's command range.
+
+    driver_limits_deg: 7 (lo, hi) pairs in degrees, in ARM_JOINT_NAMES order (the
+    driver's joint_1..joint_7, e.g. RIGHT_DEFAULT_JOINTS_LIMITS of openarm_gripette's
+    config_openarm7_follower.py). Each joint gets the URDF range intersected with the
+    driver range shrunk by margin_deg (so IK never parks on the driver's stop); the
+    wrist roll also stays within ROLL_IK_LIMIT. Pass the result as
+    `Kinematics(joint_limits=...)`: placo's limit overrides REPLACE the URDF ones,
+    hence the explicit intersection here.
+    """
+    if len(driver_limits_deg) != len(ARM_JOINT_NAMES):
+        raise ValueError(f"expected {len(ARM_JOINT_NAMES)} (lo, hi) pairs, got {len(driver_limits_deg)}")
+    urdf = _Kinematics(replace(OPENARM_SPEC, joint_limits=())).robot        # the URDF ranges
+    out = []
+    for name, (lo_d, hi_d) in zip(ARM_JOINT_NAMES, driver_limits_deg):
+        i = urdf.get_joint_offset(name)
+        lo = max(float(urdf.model.lowerPositionLimit[i]), float(np.radians(lo_d + margin_deg)))
+        hi = min(float(urdf.model.upperPositionLimit[i]), float(np.radians(hi_d - margin_deg)))
+        if name == "r_wrist_roll":
+            lo, hi = max(lo, -ROLL_IK_LIMIT), min(hi, ROLL_IK_LIMIT)
+        if lo >= hi:
+            raise ValueError(f"{name}: empty IK range ({np.degrees(lo):.1f}, {np.degrees(hi):.1f}) deg")
+        out.append((name, lo, hi))
+    return tuple(out)
+
+
 class Kinematics(_Kinematics):
     """`gripette_core.Kinematics` pre-bound to the OpenArm right arm.
 
     Signature is unchanged from before the core split, so `Kinematics()`,
     `Kinematics(orientation_weight=10.0)` and `Kinematics(model_dir=...)` all
-    behave exactly as they did.
+    behave exactly as they did. joint_limits: IK limit overrides (joint, lo, hi)
+    in rad replacing OPENARM_SPEC's (default None = OPENARM_SPEC's: the wrist roll
+    at ROLL_IK_LIMIT), e.g. `driver_ik_limits(...)`.
     """
 
     def __init__(self, model_dir=None, position_weight: float = 100.0,
-                 orientation_weight: float = 1.0):
+                 orientation_weight: float = 1.0, joint_limits=None):
+        spec = OPENARM_SPEC if joint_limits is None else replace(OPENARM_SPEC, joint_limits=tuple(joint_limits))
         super().__init__(
-            OPENARM_SPEC,
+            spec,
             model_dir=model_dir,
             position_weight=position_weight,
             orientation_weight=orientation_weight,
