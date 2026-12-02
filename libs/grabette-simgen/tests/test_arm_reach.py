@@ -1,6 +1,7 @@
 """Per-episode OpenArm placement (Task 24): the search, the generation filter, the eval's
 per_episode mode."""
 import functools
+import json
 from pathlib import Path
 
 import numpy as np
@@ -39,24 +40,49 @@ def test_spec_switch():
     assert spec.model_copy(update={"arm_reachable": False}).spec_hash() == "2255dea76e6f"
 
 
-def test_search_feasible_deterministic():
-    """A reachable seed: the placement found is in the box, the whole episode is feasible there
-    (Retargeter.chain at the returned base), and a second search gives the same answer."""
+def _same(a: ArmReach, b: ArmReach) -> bool:
+    """Bit-identical search outcomes."""
+    return (a.feasible == b.feasible and a.placement == b.placement and a.min_joint_margin == b.min_joint_margin
+            and a.stage == b.stage and a.n_chains == b.n_chains and a.failure == b.failure
+            and (a.T_L_base is None) == (b.T_L_base is None)
+            and (a.T_L_base is None or np.array_equal(a.T_L_base, b.T_L_base)))
+
+
+def test_search_feasible():
+    """A reachable seed: the placement found is in the box and the whole episode is feasible
+    there (Retargeter.chain at the returned base)."""
     s = searcher()
     C = _traj(0)
-    a, b = s.search(C), s.search(C)
+    a = s.search(C)
     assert a.feasible and a.stage in ("warm", "sweep", "climb")
-    assert a.placement == b.placement and a.min_joint_margin == b.min_joint_margin
-    np.testing.assert_array_equal(a.T_L_base, b.T_L_base)
-    lo, hi = s._lo, s._hi
+    lo, hi = np.array(s.info["lo"]), np.array(s.info["hi"])
     assert np.all(np.array(a.placement) >= lo - 1e-9) and np.all(np.array(a.placement) <= hi + 1e-9)
     r = s.chain_at_base(C, a.T_L_base, a.placement[0])
-    assert r.ok and r.min_joint_margin == pytest.approx(a.min_joint_margin)
+    assert r.ok and r.min_joint_margin == a.min_joint_margin
     # the base: upright, the table (L z = 0) at the placement's depth below the shoulder
     np.testing.assert_allclose(a.T_L_base[:3, 2], [0, 0, 1], atol=1e-9)
-    assert a.T_L_base[2, 3] == pytest.approx(-(s.shoulder_z - a.placement[0]), abs=1e-9)
+    assert a.T_L_base[2, 3] == pytest.approx(-(s.info["shoulder_z"] - a.placement[0]), abs=1e-9)
     j = a.to_json()
     assert j["placement"]["table_below_shoulder"] == a.placement[0] and j["base_in_L"]["z"] == a.T_L_base[2, 3]
+    assert "time_s" not in j and _same(ArmReach.from_json(j), a)       # metadata: no wall time, round trip
+
+
+def test_search_order_independent():
+    """Review C1: a seed's search does not depend on what was searched before, nor on the
+    process: two search processes, seeds in opposite orders (and the caller's own history in
+    between), give bit-identical results per seed. Seed 7 was order dependent before the fix."""
+    from grabette_simgen.arm_reach import SearchProcess
+    seeds = (7, 55, 64)
+    a, b = SearchProcess(), SearchProcess()
+    try:
+        ra = {s: a.search(_traj(s)) for s in seeds}
+        rb = {s: b.search(_traj(s)) for s in reversed(seeds)}
+    finally:
+        a.close()
+        b.close()
+    for s in seeds:
+        assert _same(ra[s], rb[s]), (s, ra[s], rb[s])
+        assert _same(ra[s], searcher().search(_traj(s))), s      # and this process's own client
 
 
 def test_search_infeasible_reports_failure():
@@ -92,6 +118,46 @@ def test_generation_rejects_unreachable(monkeypatch):
     rec, _, info = run_episode(spec, emb, 0, grounding=g, render=False)
     assert rec.meta["arm_placement"]["feasible"] and rec.meta["arm_placement"] == info["arm_reach"]
     assert rec.meta["arm_placement"]["placement"] is not None
+
+
+def test_recorded_placements(tmp_path):
+    """The replay eval's stored placements: meta/simgen.json "arm_placement" by seed; none for a
+    dataset generated without the filter; a misaligned list is an error."""
+    from grabette_simgen.simeval_openarm import recorded_placements
+    meta = tmp_path / "meta"
+    meta.mkdir()
+    j = _infeasible().to_json()
+    (meta / "simgen.json").write_text(json.dumps({"seeds": [3, 5], "arm_placement": [j, None]}))
+    assert recorded_placements(tmp_path) == {3: j}
+    (meta / "simgen.json").write_text(json.dumps({"seeds": [3, 5]}))
+    assert recorded_placements(tmp_path) == {}
+    (meta / "simgen.json").write_text(json.dumps({"seeds": [3, 5], "arm_placement": [j]}))
+    with pytest.raises(ValueError):
+        recorded_placements(tmp_path)
+
+
+def test_solve_fails_when_redraws_run_out(monkeypatch):
+    """Review I3: solve fails (not a rate over fewer episodes) when the unreachable redraws leave
+    fewer than N episodes within its 3N draws."""
+    from click.testing import CliRunner
+
+    import grabette_simgen.runner as runner
+    from grabette_simgen.cli import main
+    seeds = []
+
+    def fake(spec, emb, seed, **kw):
+        seeds.append(seed)
+        if seed % 2:
+            return None, False, {"reason": UNREACHABLE_ARM, "arm_reach": _infeasible().to_json()}
+        return None, True, {"reason": None}
+    monkeypatch.setattr(runner, "run_episode", fake)
+    r = CliRunner().invoke(main, ["solve", str(RED_CUBE), "-n", "2", "--seed0", "0"])
+    assert r.exit_code == 0 and seeds == [0, 1, 2] and "2/2" in r.output, r.output
+    monkeypatch.setattr(runner, "run_episode", lambda spec, emb, seed, **kw: (
+        None, False, {"reason": UNREACHABLE_ARM, "arm_reach": _infeasible().to_json()}) if seed else
+        (None, True, {"reason": None}))
+    r = CliRunner().invoke(main, ["solve", str(RED_CUBE), "-n", "2", "--seed0", "0"])
+    assert r.exit_code == 1 and "only 1/2 episodes" in r.output, r.output
 
 
 def test_style_sweep_redraws_unreachable(monkeypatch):

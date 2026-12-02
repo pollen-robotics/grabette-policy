@@ -433,7 +433,10 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
             click.echo(f"seed {seed}: {info['reason']}")
     if rejected:
         click.echo(f"rejected draws ({UNREACHABLE_ARM}, redrawn): {len(rejected)} {rejected}")
-    n = max(done, 1)
+    if done < n:                         # the redraws ran out: the rate would be over fewer episodes
+        click.echo(f"FAIL: only {done}/{n} episodes evaluated within {3 * n} draws "
+                   f"({len(rejected)} rejected as {UNREACHABLE_ARM})")
+        sys.exit(1)
     rate = ok / n
     click.echo(f"{spec.name} [{embodiment}] success rate: {ok}/{n} = {rate:.0%} (min {min_rate:.0%})")
     for reason, count in reasons.most_common():
@@ -501,12 +504,11 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     emb = get_embodiment(embodiment, **_rig_kw(grounding),
                          **({"placement": placement} if embodiment == "openarm" else {}))
     if embodiment == "openarm":
-        from .simeval_openarm import OpenArmEvalEnv
+        from .simeval_openarm import OpenArmEvalEnv, recorded_placements
         stored = {}
         if replay_root is not None and placement == PER_EPISODE:
             # the generation's per-episode placements (spec arm_reachable), reused as recorded
-            sj = json.loads((replay_root / "meta" / "simgen.json").read_text())
-            stored = {s: a for s, a in zip(sj["seeds"], sj.get("arm_placement") or []) if a is not None}
+            stored = recorded_placements(replay_root)
             click.echo(f"per_episode placement: {len(stored)} recorded in the dataset, the other seeds searched")
 
         def make_env(*args, **kw):

@@ -19,10 +19,9 @@ in the robot base frame plus the table depth below the shoulder pitch axis, sear
 23's full box (scripts/placement_search/search.py COARSE and --depths): depth 0.34-0.50 m,
 x -0.15..0.40 m, y -0.60..0.10 m, psi -75..60 deg.
 
-Search (no random draw; every chain starts from the same solver state, so a search repeats
-exactly within a process; across processes placo's IK differs in the last bits, which an IK
-branch or a threshold can amplify into another placement (Task 24 report): the generation stores
-its placement and the replay eval reuses it; `ReachSearch.search`):
+Search (no random draw; every chain starts from the same solver state; run in a dedicated
+process, see "the search process" below, so the result is a function of the trajectory alone,
+whatever the caller searched before; `ReachSearch.search`):
 1. warm start: Task 23's nominal "t23"; else
 2. sweep: the box's coarse grid (0.04 m, 0.05 m, 0.05 m, 15 deg), candidates whose wrist
    centre would leave the arm's reach shell skipped (`_shell`), in order of distance from t23,
@@ -108,7 +107,7 @@ class ArmReach:
         return {"feasible": self.feasible, "placement": p, "base_in_L": b,
                 "T_L_base": None if self.T_L_base is None else self.T_L_base.tolist(),
                 "min_joint_margin": self.min_joint_margin, "stage": self.stage, "n_chains": self.n_chains,
-                "time_s": self.time_s, "failure": self.failure}
+                "failure": self.failure}             # no wall time: the metadata stays reproducible
 
     @classmethod
     def from_json(cls, d: dict) -> "ArmReach":
@@ -116,7 +115,7 @@ class ArmReach:
         p = d["placement"]
         return cls(d["feasible"], None if p is None else tuple(p[k] for k in ("table_below_shoulder", "x", "y", "psi_deg")),
                    None if d["T_L_base"] is None else np.array(d["T_L_base"], dtype=float), d["min_joint_margin"],
-                   d["stage"], d["n_chains"], d["time_s"], d.get("failure"))
+                   d["stage"], d["n_chains"], float(d.get("time_s", 0.0)), d.get("failure"))
 
 
 def driver_kinematics_kw() -> dict:
@@ -273,10 +272,86 @@ class ReachSearch:
         return ArmReach(False, None, None, None, "none", len(seen), time.perf_counter() - t0, failure)
 
 
+# --- the search process -------------------------------------------------------------------
+# Why a process of its own (Task 24 review C1): a placo Kinematics answers every IK query the same
+# way for its whole life (any order, any history), but two Kinematics built in the same or in
+# different processes can answer bit-differently: 30 built in one process gave 5 different sets
+# of solutions to the same 15 IK queries. Which one an object gets is fixed when it is BUILT and
+# depends on the process's state at that moment (heap layout: consistent with placo keeping its
+# tasks in containers ordered by memory address, so the soft tasks are summed into the QP in
+# another order). The search amplifies those last bits (IK branches, the margin thresholds) into
+# other placements and feasibility decisions. So the one ReachSearch is built in a dedicated
+# process, first thing after its imports and with PYTHONHASHSEED=0: every caller (any generate
+# worker, any seed order, any run) queries an identically built solver, and the search is a
+# function of the trajectory alone.
+
+class SearchProcess:
+    """Client of the search process (`python -m grabette_simgen.arm_reach RFD WFD`): `search` and
+    `chain_at_base` as ReachSearch's, run there; `info`: shoulder_z, box bounds."""
+
+    def __init__(self):
+        import os
+        import subprocess
+        import sys
+        from multiprocessing.connection import Connection
+        r1, w1 = os.pipe()                       # requests
+        r2, w2 = os.pipe()                       # replies
+        env = dict(os.environ, PYTHONHASHSEED="0")
+        self.proc = subprocess.Popen([sys.executable, "-m", "grabette_simgen.arm_reach", str(r1), str(w2)],
+                                     pass_fds=(r1, w2), env=env, stdout=subprocess.DEVNULL)
+        os.close(r1)
+        os.close(w2)
+        self._tx, self._rx = Connection(w1, readable=False), Connection(r2, writable=False)
+        self.info = self._call("info")
+
+    def _call(self, name, *args):
+        self._tx.send((name, args))
+        ok, value = self._rx.recv()
+        if not ok:
+            raise RuntimeError(f"arm_reach search process: {value}")
+        return value
+
+    def search(self, C: np.ndarray) -> ArmReach:
+        return self._call("search", np.asarray(C, dtype=float))
+
+    def chain_at_base(self, C: np.ndarray, T_L_base: np.ndarray, table_below_shoulder: float):
+        return self._call("chain_at_base", np.asarray(C, dtype=float), np.asarray(T_L_base, dtype=float),
+                          float(table_below_shoulder))
+
+    def close(self) -> None:
+        self._tx.close()                         # the server sees EOF and exits
+        try:
+            self.proc.wait(timeout=10)
+        except Exception:                        # noqa: BLE001 - a stuck server is killed
+            self.proc.kill()
+
+
+def _serve(rfd: int, wfd: int) -> None:
+    """The search process: build the ReachSearch, then answer requests until EOF."""
+    from multiprocessing.connection import Connection
+    rx, tx = Connection(rfd, writable=False), Connection(wfd, readable=False)
+    s = ReachSearch()
+    info = {"shoulder_z": s.shoulder_z, "lo": s._lo.tolist(), "hi": s._hi.tolist(), "box": BOX}
+    while True:
+        try:
+            name, args = rx.recv()
+        except EOFError:
+            return
+        try:
+            if name not in ("info", "search", "chain_at_base"):
+                raise ValueError(f"unknown request {name!r}")
+            tx.send((True, info if name == "info" else getattr(s, name)(*args)))
+        except Exception as e:                   # noqa: BLE001 - handed to the client
+            tx.send((False, f"{type(e).__name__}: {e}"))
+
+
 @functools.lru_cache(maxsize=1)
-def searcher() -> ReachSearch:
-    """One ReachSearch per process (building the IK and sampling the shell takes ~1 s)."""
-    return ReachSearch()
+def searcher() -> SearchProcess:
+    """This process's client of the search process (started on first use, ~10 s; closed at exit)."""
+    import atexit
+    sp = SearchProcess()
+    atexit.register(sp.close)
+    return sp
 
 
 def episode_reach(plan, rig) -> ArmReach:
@@ -284,3 +359,12 @@ def episode_reach(plan, rig) -> ArmReach:
     rig): its control frame trajectory through the rig's pose frame and the arm's X."""
     from .embodiments.openarm import control_from_pose_frame
     return searcher().search(control_trajectory(plan, rig, control_from_pose_frame(rig)))
+
+
+if __name__ == "__main__":
+    import sys
+
+    # the package's module, not this __main__ copy: the replies must unpickle as
+    # grabette_simgen.arm_reach.ArmReach in the client
+    from grabette_simgen.arm_reach import _serve as serve
+    serve(int(sys.argv[1]), int(sys.argv[2]))

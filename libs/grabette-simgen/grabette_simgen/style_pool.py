@@ -161,7 +161,13 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "command": f"simgen style-pool {Path(task).name} --seeds {len(seeds)} "
                    f"--min-success {min_success} --embodiment {embodiment}",
         "criterion": f"the episode's style (no jitter) succeeds on >= {min_success} of the "
-                     f"grounded scenes of seeds {seeds[0]}-{seeds[-1]} ({embodiment})",
+                     f"grounded scenes of seeds {seeds[0]}-{seeds[-1]} ({embodiment})"
+                     + (f"; with the arm_reachable filter, a draw no OpenArm placement reaches is "
+                        f"redrawn with the next seeds after {seeds[-1]} (at most {2 * len(seeds)} "
+                        f"redraws per style), so the scenes are the first {len(seeds)} reachable ones; "
+                        f"per_style_ok = successes / {len(seeds)} requested runs (user decision "
+                        f"2026-12-02: a style left with fewer reachable runs is dropped, pool "
+                        f"accepted at its kept count)" if unreachable else ""),
         "date": datetime.date.today().isoformat(),
         "grounding_sha256": file_sha256(gpath),
         "spec_hash": spec.spec_hash(),

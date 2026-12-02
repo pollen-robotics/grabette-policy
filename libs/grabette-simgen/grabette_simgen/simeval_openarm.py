@@ -479,6 +479,18 @@ class OpenArmEvalEnv(SimEvalEnv):
         return self._ext.render().copy()
 
 
+def recorded_placements(dataset_root) -> dict:
+    """{seed: ArmReach json} of a simgen dataset's meta/simgen.json "arm_placement" (Task 24,
+    aligned with its "seeds"; empty for a dataset generated without the arm_reachable filter)."""
+    import json
+    from pathlib import Path
+    sj = json.loads((Path(dataset_root) / "meta" / "simgen.json").read_text())
+    arm = sj.get("arm_placement") or []
+    if arm and len(arm) != len(sj["seeds"]):
+        raise ValueError(f"{dataset_root}: {len(arm)} arm placements for {len(sj['seeds'])} seeds")
+    return {int(s): a for s, a in zip(sj["seeds"], arm) if a is not None}
+
+
 def summary_extra(results: list[dict]) -> dict:
     """Arm aggregates over the valid episodes: placement corrections, arm flags (all, failed),
     failure class (kinematic = a failed episode with a KINEMATIC_FLAGS flag, else physics:

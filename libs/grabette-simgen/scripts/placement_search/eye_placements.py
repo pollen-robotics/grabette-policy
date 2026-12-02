@@ -36,7 +36,7 @@ def main():
     P = np.array([[r["placement"][k] for k in ("table_below_shoulder", "x", "y", "psi_deg")] for r in arm])
     B = np.array([[r["base_in_L"][k] for k in ("x", "y", "yaw_deg")] for r in arm])
     m = np.array([r["min_joint_margin"] for r in arm])
-    t = np.array([r["time_s"] for r in arm])
+    t = np.array([r.get("time_s", np.nan) for r in arm])      # not recorded since Task 24 round 1
     print("placement (anchor = the plan's frame-0 control frame, in the robot base frame):")
     hist("table below shoulder m", P[:, 0], np.arange(0.33, 0.52, 0.02))
     hist("x m", P[:, 1], np.arange(-0.175, 0.43, 0.025))
@@ -49,8 +49,9 @@ def main():
     print(f"min joint margin (rad): p10/p50/p90 {np.percentile(m, 10):.3f} {np.percentile(m, 50):.3f} "
           f"{np.percentile(m, 90):.3f}; >= 0.1 rad: {(m >= 0.1 - 1e-6).sum()}, > 0.0: {(m > 1e-6).sum()}")
     print(f"stage {dict(collections.Counter(r['stage'] for r in arm))}; t23 itself: "
-          f"{sum(r['stage'] == 'warm' for r in arm)}; search time s p50 {np.median(t):.2f} p90 "
-          f"{np.percentile(t, 90):.2f} max {t.max():.2f}; chains p50 {np.median([r['n_chains'] for r in arm]):.0f}")
+          f"{sum(r['stage'] == 'warm' for r in arm)}; chains p50 {np.median([r['n_chains'] for r in arm]):.0f}"
+          + (f"; search time s p50 {np.median(t):.2f} p90 {np.percentile(t, 90):.2f} max {t.max():.2f}"
+             if not np.isnan(t).any() else ""))
     for run in a.eval:
         same = diff = 0
         by_seed = dict(zip(seeds, arm))

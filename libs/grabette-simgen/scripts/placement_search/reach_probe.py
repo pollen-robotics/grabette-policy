@@ -34,7 +34,7 @@ def job(seed):
     plan = plan_episode(spec, scene, style, g.rig.scene_xml)
     t_plan = time.perf_counter() - t
     r = episode_reach(plan, g.rig)
-    return seed, t_plan, r.to_json()
+    return seed, t_plan, dict(r.to_json(), time_s=r.time_s)
 
 
 def main():

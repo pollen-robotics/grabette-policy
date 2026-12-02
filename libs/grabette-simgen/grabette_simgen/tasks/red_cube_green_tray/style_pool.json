@@ -2,7 +2,7 @@
  "provenance": {
   "what": "grounding episodes (`episode` ids) whose skill style sampling.sample_style uses",
   "command": "simgen style-pool red_cube_green_tray --seeds 5 --min-success 5 --embodiment floating",
-  "criterion": "the episode's style (no jitter) succeeds on >= 5 of the grounded scenes of seeds 0-4 (floating)",
+  "criterion": "the episode's style (no jitter) succeeds on >= 5 of the grounded scenes of seeds 0-4 (floating); with the arm_reachable filter, a draw no OpenArm placement reaches is redrawn with the next seeds after 4 (at most 10 redraws per style), so the scenes are the first 5 reachable ones; per_style_ok = successes / 5 requested runs (user decision 2026-12-02: a style left with fewer reachable runs is dropped, pool accepted at its kept count)",
   "date": "2026-12-02",
   "grounding_sha256": "252a8068a1bebe9d5a5ef99f58a6af47dde08318d87eb8bd14c11397daf28bd4",
   "spec_hash": "45adeac27670",
