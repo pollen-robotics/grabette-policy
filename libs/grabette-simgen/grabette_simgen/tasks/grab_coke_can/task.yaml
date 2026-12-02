@@ -7,13 +7,12 @@ grounding: grounding.json
 frame: level_start
 objects:
   can:
-    # ESTIMATED (2026-12-02, no measurement): a standard 33 cl can (label "330 ml" readable),
-    # nominal 66 mm x 115 mm, unopened. First guessed as a slim 58 x 146 mm can from the distant
-    # (fisheye-stretched) frames; the eye check refuted it: the lid centre projected through the
-    # real camera poses at the grounded can xy lands at 115-130 mm in 12 real views, never at
-    # 146 mm (REPORT.md). The fingertip gap at the demo squeeze angles (55 mm p50) under-reads
-    # the diameter (contact on the pads, not at the tip sites). One red cylinder: the silver lid
-    # and the print are not modelled.
+    # NOMINAL (not measured): a standard 330 ml Coca-Cola Zero can (operator, 2026-12-02).
+    # Manufacturer spec of the 330 ml standard can (Crown): body diameter 66 mm, height 115.2 mm
+    # (0.2 mm below, kept). The wrist frames agree: the lid centre projected through the real
+    # camera poses lands at 115-130 mm in 12 real views (REPORT.md). A first guess from the
+    # fisheye frames (slim can, 58 x 146 mm) was wrong. One red cylinder: the silver lid
+    # (202 end, ~52 mm) and the print are not modelled.
     shape: cylinder
     radius: 0.033
     height: 0.115
