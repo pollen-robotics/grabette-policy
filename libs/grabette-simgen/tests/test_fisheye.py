@@ -4,6 +4,7 @@ import mujoco
 import numpy as np
 import pytest
 
+from grabette_simgen import fisheye
 from grabette_simgen.fisheye import FACE_DENSITY, FullFrameFisheye, layout, lens_blur_sigma
 from grabette_simgen.realism import LENS_BLUR_PX
 from grabette_simgen.rig import default_rig
@@ -87,14 +88,21 @@ def _detail_scene() -> tuple[mujoco.MjModel, mujoco.MjData]:
     return model, data
 
 
-def test_gpu_post_matches_cpu_chain():
+@pytest.mark.parametrize("path", ["gpu", "cpu"])
+def test_gpu_post_matches_cpu_chain(path, monkeypatch):
     """The GPU remap -> blur -> gain equals cv2.remap -> cv2.GaussianBlur -> cv2.multiply (the
-    pre-11c CPU chain) on the same rendered atlas within 8-bit rounding."""
+    pre-11c CPU chain) on the same rendered atlas within 8-bit rounding. "cpu": the fallback used
+    where the GL context has no GLSL 3.30 (macOS), forced here so that it also runs on Linux."""
+    if path == "cpu":
+        monkeypatch.setattr(fisheye, "_glsl330", lambda GL: False)
     cam = default_rig().camera(W, H)
     model, data = _detail_scene()
     gain = np.dstack([np.linspace(0.6, 1.1, W, dtype=np.float32)[None].repeat(H, 0)] * 3) * [1.0, 0.97, 1.03]
     gain = gain.astype(np.float32)
     ff = FullFrameFisheye(model, model.camera("cam").id, mujoco.MjvOption(), cam, W, H, gain, 0.85)
+    if path == "gpu" and ff._cpu_post:
+        ff.close()
+        pytest.skip("GL context without GLSL 3.30 (macOS): no GPU post-processing")
     img = ff.render(data)
     lay = ff.lay
     atlas = np.zeros((lay.atlas_h, lay.atlas_w, 3), np.uint8)
