@@ -1,6 +1,7 @@
 """Task 25: are the gate's convex hulls too coarse? For gate contacts closer than LIMIT, the
 gate's (hull) distance vs the exact distance between the original (non-convex) triangle meshes
-(coal BVH, shipped with placo), per link pair.
+(coal BVH, shipped with placo), per link pair. The gate here excludes no pair (exclude=()), so
+the excluded pairs show up too.
 
 usage: hull_vs_mesh.py N_CONFIGS [--probe PROBE.json]
   configs: N random arm configurations in the driver IK limits (fixed generator), and with
@@ -84,7 +85,7 @@ def main():
         from grabette_simgen.arm_reach import driver_kinematics_kw
         from openarm_gripette_simu.collision_gate import ArmCollisionGate
         from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
-    gate = ArmCollisionGate(detect=LIMIT, prune=False)
+    gate = ArmCollisionGate(detect=LIMIT, prune=False, exclude=())      # no pair excluded: the evidence
     m, d = gate.model, gate.data
     models = {g: bvh(m, g) for g in range(m.ngeom) if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH}
     lim = {n: (lo, hi) for n, lo, hi in driver_kinematics_kw()["joint_limits"]}
