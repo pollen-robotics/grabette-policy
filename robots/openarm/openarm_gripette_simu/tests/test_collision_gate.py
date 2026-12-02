@@ -129,6 +129,19 @@ def test_wrist_pair_excluded(gate):
         assert set(g.pair) != {"j6_a_3_step", GRIPETTE_ROOT_BODY}
 
 
+def test_exclude_argument(gate):
+    """exclude=() checks the excluded pairs too (for the evidence scripts); the default is
+    EXCLUDED_PAIRS: at q = 0 the wrist yoke / Gripette hulls are the closest self pair only
+    without the exclusions."""
+    assert gate.exclude == EXCLUDED_PAIRS
+    every = ArmCollisionGate(detect=0.02, exclude=())
+    assert every.exclude == () and every.model.nexclude == 0 and gate.model.nexclude == len(EXCLUDED_PAIRS)
+    wrist = {"j6_a_3_step", GRIPETTE_ROOT_BODY}
+    q = np.zeros(7)
+    assert set(every.gaps(q)["self"].pair) == wrist
+    assert all(set(g.pair) != wrist for g in gate.gaps(q).values())
+
+
 def test_margin_default():
     g = ArmCollisionGate()
     assert g.margin == GATE_MARGIN == g.detect

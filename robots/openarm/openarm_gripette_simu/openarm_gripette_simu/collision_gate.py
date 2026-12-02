@@ -103,10 +103,13 @@ class ArmCollisionGate:
     (`table_z` property). scene: a scene holding the robot (default: retarget's table_grasp.xml;
     its table, objects, floor and pedestal proxy are not used). prune: drop the collision geoms
     lying inside another hull of their link (`_contained_geoms`; same results, faster).
+    exclude: link pairs not checked (default EXCLUDED_PAIRS; `()` checks them too, for the
+    measurements that justify the exclusions).
     """
 
     def __init__(self, margin: float = GATE_MARGIN, detect: float | None = None,
-                 table_z: float | None = None, scene: str | Path | None = None, prune: bool = True):
+                 table_z: float | None = None, scene: str | Path | None = None, prune: bool = True,
+                 exclude=EXCLUDED_PAIRS):
         from gripette_sim.simulation import inline_scene_xml
         self.margin = float(margin)
         self.detect = self.margin if detect is None else float(detect)
@@ -132,7 +135,8 @@ class ArmCollisionGate:
             g.conaffinity = _BIT_ROBOT | (_BIT_TABLE if g.parent.name not in gripette
                                           and g.parent.name != ROBOT_ROOT_BODY else 0)
             g.margin, g.gap = self.detect, 0.0
-        for a, b in EXCLUDED_PAIRS:
+        self.exclude = tuple(tuple(p) for p in exclude)
+        for a, b in self.exclude:
             ex = spec.add_exclude()
             ex.bodyname1, ex.bodyname2 = a, b
         # the table plane on a mocap body (world geoms are posed once, at compile time), compiled
