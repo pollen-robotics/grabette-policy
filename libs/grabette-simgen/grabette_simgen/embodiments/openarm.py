@@ -39,24 +39,13 @@ from ..frames import _T_pose_root, pose_from_root
 from ..rig import Rig, default_rig
 from ..sampling import SceneSample
 from .floating import CAMERA_MODULE_MESH, FPS, HIDDEN_GEOM_GROUP, IMG_SIZE, TABLE_TOP_Z, WRIST_NEAR_M
+from .openarm_placements import (DEFAULT_PLACEMENT, NOMINAL_XY_PSI, PLACEMENTS,  # noqa: F401  (re-exported)
+                                 TABLE_BELOW_SHOULDER)
 
-# The real setup (plan Task 12: /home/steve/grabette-work/put_red_cube_green_box/pipeline/
-# jointspace/meta/retarget.json, the joint-space conversion of the red-cube data): table top
-# 0.34 m below the shoulder pitch axis, nominal anchor (x, y, psi) = (0.1375 m, -0.2 m, 15 deg)
-# in the robot base frame, per-episode corrections within +-0.05 m / +-15 deg on a 5-point grid
-# per axis, preferred joint margin 0.1 rad.
-TABLE_BELOW_SHOULDER = 0.34
-NOMINAL_XY_PSI = (0.1375, -0.2, 15.0)
-# Named nominal placements: (table top below the shoulder pitch axis m, anchor x m, y m, psi deg).
-# "t19": the real setup above (Task 19). "t23": Task 23's re-search (convert_to_jointspace.
-# search_nominal with driver-aware IK: RIGHT_DEFAULT_JOINTS_LIMITS - 3 deg incl. r_arm_roll, wrist
-# roll ROLL_IK_LIMIT; over the roll-capped episodes + pilot_v12; table depth searched too):
-# reachable end to end 143/200 vs 65/200 for "t19". "t23_table034": the same search with the
-# table kept 0.34 m below the shoulder (106/200). See task-23-pedestal-report.md.
-PLACEMENTS = {"t23": (0.42, 0.05, -0.2875, -11.25),
-              "t23_table034": (0.34, 0.125, -0.30, -3.75),
-              "t19": (TABLE_BELOW_SHOULDER, *NOMINAL_XY_PSI)}
-DEFAULT_PLACEMENT = "t23"
+# Nominal placements (named; the plan Task 12 real setup is "t19"): openarm_placements.py.
+# Per-episode corrections of the nominal: within +-0.05 m / +-15 deg on a 5-point grid per axis,
+# preferred joint margin 0.1 rad (URDF-limit IK). Pending user decision (Task 23 review): a fixed
+# real pedestal cannot be moved per episode; make this driver-aware or off by default.
 CORRECTION_DXY, CORRECTION_DPSI, CORRECTION_GRID, MARGIN_TARGET = 0.05, 15.0, 5, 0.1
 
 ROBOT_ROOT_BODY = "hfsb6_6060_750_1_step"   # the arm's root (pedestal column), at the base frame

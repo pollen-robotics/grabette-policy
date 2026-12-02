@@ -8,6 +8,7 @@ import click
 import mujoco
 import numpy as np
 
+from .embodiments.openarm_placements import DEFAULT_PLACEMENT, PLACEMENTS
 from .pool import WORKERS_DEFAULT, limit_process
 
 # Default `solve --min-rate` per embodiment (design doc 5.6).
@@ -449,11 +450,11 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
               show_default=True,
               help="openarm only: the frame the pose deltas drive. oak_l = the real stack (its "
                    "CONTROL_FRAME); pose = the dataset pose frame on the arm.")
-@click.option("--placement", type=click.Choice(["t23", "t23_table034", "t19"]), default="t23", show_default=True,
-              help="openarm only: the nominal robot placement (embodiments/openarm.py PLACEMENTS). "
-                   "t23 = Task 23's driver-limit-aware re-search (table 0.42 m below the shoulder); "
-                   "t23_table034 = the same with the table kept at 0.34 m; t19 = the previous one "
-                   "(plan Task 12 setup).")
+@click.option("--placement", type=click.Choice(list(PLACEMENTS)), default=None,
+              help=f"openarm only: the nominal robot placement (embodiments/openarm_placements.py) "
+                   f"[default: {DEFAULT_PLACEMENT}]. t23 = Task 23's driver-limit-aware re-search (table "
+                   f"0.42 m below the shoulder); t23_table034 = the same with the table kept at 0.34 m; "
+                   f"t19 = the previous one (plan Task 12 setup).")
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
              ceiling: Path | None, embodiment: str, control_frame: str, placement: str):
@@ -468,12 +469,14 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
 
     if (checkpoint is None) == (replay_root is None):
         raise click.UsageError("give exactly one of --checkpoint / --replay")
+    if placement is not None and embodiment != "openarm":
+        click.echo(f"note: --placement is ignored with --embodiment {embodiment}")
+    placement = placement or DEFAULT_PLACEMENT
     spec = load_task(task)
     grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment, **_rig_kw(grounding),
                          **({"placement": placement} if embodiment == "openarm" else {}))
     if embodiment == "openarm":
-        from .embodiments.openarm import PLACEMENTS
         from .simeval_openarm import OpenArmEvalEnv
 
         def make_env(*args, **kw):

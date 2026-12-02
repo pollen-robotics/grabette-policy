@@ -277,6 +277,8 @@ def test_cli_eval_openarm(tmp_path):
     from grabette_simgen.cli import main
     h = CliRunner().invoke(main, ["eval", "--help"])
     assert "openarm" in h.output and "[default: floating]" in h.output and "--placement" in h.output
+    flat = " ".join(h.output.split())
+    assert "[t23|t23_table034|t19]" in flat and "[default: t23]" in flat
     out = tmp_path / "ev"
     r = CliRunner().invoke(main, ["eval", str(RED_CUBE), "--replay", str(PILOT_GP), "--episodes", "1",
                                   "--embodiment", "openarm", "--out", str(out)])
