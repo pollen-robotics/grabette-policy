@@ -71,7 +71,8 @@ grasp held within 0.06 closure for 25 frames, so it misses the close. Drop > 0.0
 Options: (a) keep the true size; the sim episodes are not usable for co-training until fixed
 (current state). (b) Shrink the can to ~52 mm to match the real finger angles: 14 mm below the
 known 66 mm, and still 1/10. (c) Engine or scene work: compliant sim pads, or a squeeze target set
-at the contact. Decision for the operator.
+at the contact. **Decision (operator, 2026-12-02): (a), keep the 66 mm can; the fix goes to the
+engine (sim pads), outside this task.** Until then these sim episodes are not for co-training.
 
 Solve failures: all four (seeds 1001, 1018, 2001, 2009) are 5-10 mm below the table at t = 0.13 s,
 in the grounded real start pose. 11/134 real start poses are > 1 mm below the fitted plane (hand
