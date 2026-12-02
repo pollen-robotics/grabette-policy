@@ -25,6 +25,12 @@
    "hulls": 49,
    "threshold": 0.05
   },
+  "pivot_bot_r": {
+   "source": "pivot_bot_r.stl",
+   "source_sha256": "e921f5c5136a3c4aea5469387fbeabb41e0989e09b653132aae8409f6dad6734",
+   "hulls": 19,
+   "threshold": 0.05
+  },
   "grip_r": {
    "source": "grip_r.stl",
    "source_sha256": "f8b1214aa50fc7084e099ef2f5f551b97709bb78fd29258e0ab1aca328f31437",

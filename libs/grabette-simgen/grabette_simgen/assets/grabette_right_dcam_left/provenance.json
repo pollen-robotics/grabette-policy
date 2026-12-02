@@ -44,7 +44,8 @@
   "link_hulls_vs_world": [
    "proximal_bend_r",
    "proximal_shell_r",
-   "distal_r"
+   "distal_r",
+   "pivot_bot_r"
   ],
   "self_hulls": [
    "grip_r"
@@ -55,6 +56,7 @@
    "proximal_bend_r": 32,
    "proximal_shell_r": 22,
    "distal_r": 49,
+   "pivot_bot_r": 19,
    "grip_r": 71,
    "grip_soft_tip_r": 156,
    "distal_soft_tip": 156

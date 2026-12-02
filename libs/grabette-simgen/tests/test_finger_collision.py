@@ -42,6 +42,7 @@ def test_hulls_match_provenance():
     assert m.geom_contype[m.geom("distal_r_hull0").id] == 2
     assert m.geom_contype[m.geom("grip_soft_tip_r_hull0").id] == 2
     assert m.geom_contype[m.geom("distal_soft_tip_hull0").id] == 2
+    assert m.geom_contype[m.geom("pivot_bot_r_hull0").id] == 2       # Task 22 round 2
     # Task 22: the pad hulls are as stiff as the free objects (no wedged cube after a release)
     np.testing.assert_allclose(m.geom_solref[m.geom("grip_soft_tip_r_hull0").id], [0.005, 1.0])
     assert m.geom_contype[m.geom("grip_r_hull0").id] == 0

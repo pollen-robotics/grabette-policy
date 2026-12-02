@@ -65,7 +65,10 @@ GRIPPER_BODIES = ("grip_r", "proximal_bend_r", "distal_r")
 #   fingers open (friction 2 on three cube faces) and is carried off by the retreat; this
 #   dropped 6 styles from the pool (Task 22 report). PAD_SOLREF = the free objects' own solref
 #   (shapes._FREE_CONTACT), so a pad-cube contact is as stiff as a cube-table one.
-# * LINK_HULLS (class "collision"): the moving finger links vs the world.
+# * LINK_HULLS (class "collision"): the moving finger links vs the world. pivot_bot_r (Task 22
+#   round 2, user ruling): the pivot cap under the proximal link (a Grabette-only part, not on
+#   the Gripette), visual-only before; it dipped 1.0-1.4 mm into the table in styles 22 / 26.
+#   No self pairs: on the true meshes the proximal link's parts meet grip_r only past 104 deg.
 # * SELF_HULLS (class "self_collision", contype = conaffinity = 0): surfaces that only take
 #   part in the explicit <pair>s of finger self-collision.
 # Pairs: every hull of the distal link (distal_r + its pad) vs every hull of the fixed side
@@ -78,7 +81,7 @@ GRIPPER_BODIES = ("grip_r", "proximal_bend_r", "distal_r")
 # proximal link only past distal 90.5 deg (both limits are 90 deg).
 HULLS_DIR = HERE / "assets" / "collision_hulls"
 PAD_HULLS = ("grip_soft_tip_r", "distal_soft_tip")
-LINK_HULLS = ("proximal_bend_r", "proximal_shell_r", "distal_r")
+LINK_HULLS = ("proximal_bend_r", "proximal_shell_r", "distal_r", "pivot_bot_r")
 SELF_HULLS = ("grip_r",)
 SELF_PAIR_SIDES = (("distal_r", "distal_soft_tip"), ("grip_r", "grip_soft_tip_r"))
 PAD_SOLREF = "0.005 1"

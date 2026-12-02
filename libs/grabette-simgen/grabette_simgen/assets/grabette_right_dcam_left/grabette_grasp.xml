@@ -192,6 +192,25 @@
     <mesh name="distal_r_hull46" file="distal_r_hull46.obj" />
     <mesh name="distal_r_hull47" file="distal_r_hull47.obj" />
     <mesh name="distal_r_hull48" file="distal_r_hull48.obj" />
+    <mesh name="pivot_bot_r_hull0" file="pivot_bot_r_hull0.obj" />
+    <mesh name="pivot_bot_r_hull1" file="pivot_bot_r_hull1.obj" />
+    <mesh name="pivot_bot_r_hull2" file="pivot_bot_r_hull2.obj" />
+    <mesh name="pivot_bot_r_hull3" file="pivot_bot_r_hull3.obj" />
+    <mesh name="pivot_bot_r_hull4" file="pivot_bot_r_hull4.obj" />
+    <mesh name="pivot_bot_r_hull5" file="pivot_bot_r_hull5.obj" />
+    <mesh name="pivot_bot_r_hull6" file="pivot_bot_r_hull6.obj" />
+    <mesh name="pivot_bot_r_hull7" file="pivot_bot_r_hull7.obj" />
+    <mesh name="pivot_bot_r_hull8" file="pivot_bot_r_hull8.obj" />
+    <mesh name="pivot_bot_r_hull9" file="pivot_bot_r_hull9.obj" />
+    <mesh name="pivot_bot_r_hull10" file="pivot_bot_r_hull10.obj" />
+    <mesh name="pivot_bot_r_hull11" file="pivot_bot_r_hull11.obj" />
+    <mesh name="pivot_bot_r_hull12" file="pivot_bot_r_hull12.obj" />
+    <mesh name="pivot_bot_r_hull13" file="pivot_bot_r_hull13.obj" />
+    <mesh name="pivot_bot_r_hull14" file="pivot_bot_r_hull14.obj" />
+    <mesh name="pivot_bot_r_hull15" file="pivot_bot_r_hull15.obj" />
+    <mesh name="pivot_bot_r_hull16" file="pivot_bot_r_hull16.obj" />
+    <mesh name="pivot_bot_r_hull17" file="pivot_bot_r_hull17.obj" />
+    <mesh name="pivot_bot_r_hull18" file="pivot_bot_r_hull18.obj" />
     <mesh name="grip_r_hull0" file="grip_r_hull0.obj" />
     <mesh name="grip_r_hull1" file="grip_r_hull1.obj" />
     <mesh name="grip_r_hull2" file="grip_r_hull2.obj" />
@@ -932,6 +951,25 @@
           <geom name="proximal_bend_r_hull31" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 -0 0" mesh="proximal_bend_r_hull31" />
           <geom type="mesh" class="visual" pos="0.0267767 0.0428019 0.00914" quat="0 -0.342017 -0.939694 -0" mesh="part_1__configuration_copy_of_2x5" material="part_1__configuration_copy_of_2x5_material" />
           <geom type="mesh" class="visual" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r" material="pivot_bot_r_material" />
+          <geom name="pivot_bot_r_hull0" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull0" />
+          <geom name="pivot_bot_r_hull1" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull1" />
+          <geom name="pivot_bot_r_hull2" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull2" />
+          <geom name="pivot_bot_r_hull3" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull3" />
+          <geom name="pivot_bot_r_hull4" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull4" />
+          <geom name="pivot_bot_r_hull5" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull5" />
+          <geom name="pivot_bot_r_hull6" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull6" />
+          <geom name="pivot_bot_r_hull7" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull7" />
+          <geom name="pivot_bot_r_hull8" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull8" />
+          <geom name="pivot_bot_r_hull9" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull9" />
+          <geom name="pivot_bot_r_hull10" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull10" />
+          <geom name="pivot_bot_r_hull11" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull11" />
+          <geom name="pivot_bot_r_hull12" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull12" />
+          <geom name="pivot_bot_r_hull13" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull13" />
+          <geom name="pivot_bot_r_hull14" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull14" />
+          <geom name="pivot_bot_r_hull15" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull15" />
+          <geom name="pivot_bot_r_hull16" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull16" />
+          <geom name="pivot_bot_r_hull17" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull17" />
+          <geom name="pivot_bot_r_hull18" type="mesh" class="collision" pos="-0.0104436 0.0157273 0.001" quat="1 0 0 -0" mesh="pivot_bot_r_hull18" />
           <geom type="mesh" class="visual" pos="-0.00536235 0.00449947 0.00914" quat="0 -0.342017 -0.939694 -0" mesh="part_1__configuration_copy_of_2x5" material="part_1__configuration_copy_of_2x5_material" />
           <geom type="mesh" class="visual" pos="0.0246107 -0.00724886 -0.0507" quat="0.686371 -0.169984 -0.686371 -0.169984" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
           <geom type="mesh" class="visual" pos="0.037678 0.017515 -0.0507" quat="0.686371 -0.169984 -0.686371 -0.169984" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" />
