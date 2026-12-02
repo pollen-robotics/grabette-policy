@@ -178,6 +178,8 @@ def test_run_episode_deterministic():
     b, ok_b, info_b = run_episode(spec, emb, 7, grounding=_grounding(), render=False)
     np.testing.assert_array_equal(a.T_L_root, b.T_L_root)
     np.testing.assert_array_equal(a.grip_q, b.grip_q)
+    for i in (info_a, info_b):              # Task 24 placement search: all but its wall time
+        i["arm_reach"].pop("time_s")
     assert ok_a == ok_b and info_a == info_b
     assert set(info_a["predicates"]) == {"inside", "released", "settled"}
 

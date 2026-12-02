@@ -27,7 +27,8 @@ F = np.diag([1.0, -1.0, -1.0])
 def _ctx():
     spec = load_task(RED_CUBE)
     g = load_grounding(RED_CUBE, spec)
-    return spec, g, get_embodiment("openarm", rig=g.rig), get_embodiment("floating", rig=g.rig)
+    # the nominal placement "t23" (the per-episode default is tested in test_arm_reach.py)
+    return spec, g, get_embodiment("openarm", rig=g.rig, placement="t23"), get_embodiment("floating", rig=g.rig)
 
 
 def _T(R, p):
@@ -98,7 +99,7 @@ def test_named_placements():
     from grabette_simgen.embodiments.openarm import (DEFAULT_PLACEMENT, PLACEMENTS, TABLE_TOP_Z,
                                                      OpenArmEmbodiment, _arm_tools)
     spec, g, arm, _ = _ctx()
-    assert DEFAULT_PLACEMENT == "t23" and arm.placement_name == "t23"
+    assert DEFAULT_PLACEMENT == "per_episode" and arm.placement_name == "t23"      # Task 24 default
     assert PLACEMENTS["t19"] == (0.34, 0.1375, -0.2, 15.0)
     assert set(PLACEMENTS) == {"t23", "t23_table034", "t19"} and PLACEMENTS["t23_table034"][0] == 0.34
     old = OpenArmEmbodiment(g.rig, placement="t19")
@@ -278,13 +279,13 @@ def test_cli_eval_openarm(tmp_path):
     h = CliRunner().invoke(main, ["eval", "--help"])
     assert "openarm" in h.output and "[default: floating]" in h.output and "--placement" in h.output
     flat = " ".join(h.output.split())
-    assert "[t23|t23_table034|t19]" in flat and "[default: t23]" in flat
+    assert "[per_episode|t23|t23_table034|t19]" in flat and "[default: per_episode]" in flat
     out = tmp_path / "ev"
     r = CliRunner().invoke(main, ["eval", str(RED_CUBE), "--replay", str(PILOT_GP), "--episodes", "1",
                                   "--embodiment", "openarm", "--out", str(out)])
     assert r.exit_code == 0, r.output
     s = json.loads((out / "summary.json").read_text())
     assert s["episodes"] == 1 and s["arm"]["control_frame"] == "oak_l" and s["arm"]["placed_seeds"] == 1
-    assert s["arm"]["nominal_placement"] == "t23"
+    assert s["arm"]["nominal_placement"] == "per_episode"
     ep = json.loads(next((out / "episodes").glob("*.json")).read_text())
     assert {"rejects", "cmd_divergence", "ctrl_track_pos_mm", "flags"} <= set(ep["arm"])

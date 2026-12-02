@@ -45,7 +45,7 @@ from .embodiments.floating import FPS, IMG_SIZE
 from .frames import pose_from_root, pose_to_T
 from .predicates import evaluate_success
 from .runner import (GRIP_NOISE_RAD, LEAD_TRIM_S, LIFT_CHECK_H, MAX_TABLE_PENETRATION, MAX_TRACK_ROT_DEG,
-                     REST_V, TABLETOP_GEOM, _gripper_mesh_verts, plan_episode, sample_episode)
+                     REST_V, TABLETOP_GEOM, UNREACHABLE_ARM, _gripper_mesh_verts, plan_episode, sample_episode)
 from .scene import build_scene
 from .simeval import (ANCHOR_POSE, EVAL_FINGER_SPEED_RAD_S, EVAL_GRIP_CAP_NM, INVALID_STARTS,
                       OBS_NOISE_STREAM, SUCCESS_HOLD_S, SimEvalEnv, _rot_deg, grip_command_real,
@@ -122,11 +122,16 @@ class OpenArmEvalEnv(SimEvalEnv):
     """The OpenArm + Gripette in a generated scene, stepped one action per frame (30 Hz)."""
 
     def __init__(self, spec, emb, grounding, contract, render: bool = True, start: str = "rest",
-                 control_frame: str = "oak_l"):
+                 control_frame: str = "oak_l", stored_placements: dict | None = None):
         """start: as SimEvalEnv ("rest": the scene's start pose; "record": the generated
         record's frame 0, from the plan). control_frame: "oak_l" (the real stack) or "pose"
-        (the deltas drive the dataset pose frame on the arm)."""
+        (the deltas drive the dataset pose frame on the arm). stored_placements: {seed:
+        ArmReach json} (a replayed dataset's meta/simgen.json "arm_placement"): per_episode
+        uses these instead of searching again (placo IK differs in the last bits between
+        processes, which can change the search's answer)."""
         super().__init__(spec, emb, grounding, contract, render=render, start=start)
+        self.stored_placements = dict(stored_placements or {})
+        self.reach_source = None
         if control_frame not in ("oak_l", "pose"):
             raise ValueError(f"control_frame must be 'oak_l' or 'pose', got {control_frame!r}")
         self.control_frame = control_frame
@@ -148,15 +153,28 @@ class OpenArmEvalEnv(SimEvalEnv):
     def reset(self, seed: int, third_person: bool = False) -> dict | None:
         """Seed's scene (as generate / the floating eval), the arm placed and settled at the
         start for LEAD_TRIM_S, the server in its post-Reset state; returns the frame-0 obs, or
-        None when no placement reaches the start (invalid_start = "start_infeasible")."""
+        None when no placement reaches the start (invalid_start = "start_infeasible") or, with
+        the per-episode placement (Task 24: searched on the seed's planned episode, as
+        generation does), no placement reaches that episode ("unreachable_arm")."""
         self.close()
         scene, rand, style = sample_episode(self.spec, self.g, seed, self.rig)
         self.seed, self.invalid_start = seed, None
-        T_L_P0 = self._record_anchor(scene, style) if self.start == "record" else None
-        pl = self.placement = self.emb.place(scene, T_L_P0)
+        per_episode = getattr(self.emb, "per_episode", False)
+        plan = (plan_episode(self.spec, scene, style, self.rig.scene_xml)
+                if self.start == "record" or per_episode else None)
+        T_L_P0 = self._record_anchor(plan) if self.start == "record" else None
+        reach = None
+        self.reach_source = None
+        if per_episode:                      # Task 24: the arm placed where this seed's plan is reachable
+            from .arm_reach import ArmReach, episode_reach
+            if seed in self.stored_placements:      # the generation's own search of this episode
+                reach, self.reach_source = ArmReach.from_json(self.stored_placements[seed]), "dataset"
+            else:
+                reach, self.reach_source = episode_reach(plan, self.rig), "search"
+        pl = self.placement = self.emb.place(scene, T_L_P0, **({"reach": reach} if per_episode else {}))
         self._init_counters()
         if not pl.feasible:
-            self.invalid_start = "start_infeasible"
+            self.invalid_start = UNREACHABLE_ARM if reach is not None and not reach.feasible else "start_infeasible"
             return None
         model, idx = build_scene(self.spec, self.emb, scene, rand)
         cam = model.camera("gripette_cam").id                # the floating jitter, same place
@@ -232,11 +250,10 @@ class OpenArmEvalEnv(SimEvalEnv):
         self._ext = self._ext_cam = None
         self._arm = None
 
-    def _record_anchor(self, scene, style) -> np.ndarray:
-        """T_L_P of the generated record's frame 0: the plan at trim_rest's first frame
+    def _record_anchor(self, plan) -> np.ndarray:
+        """T_L_P of the generated record's frame 0: the seed's plan at trim_rest's first frame
         (LEAD_TRIM_S or the first frame moving >= REST_V), kinematically (the floating
         "record" start reaches it under physics, ~0.5 mm of weld sag apart)."""
-        plan = plan_episode(self.spec, scene, style, self.rig.scene_xml)
         n = round(LEAD_TRIM_S * FPS)
         p = np.array([plan.sample(k / FPS)[0][:3, 3] for k in range(n + 1)])
         moving = np.flatnonzero(np.linalg.norm(np.diff(p, axis=0), axis=1) * FPS >= REST_V)
@@ -333,7 +350,8 @@ class OpenArmEvalEnv(SimEvalEnv):
             "placement": None if pl is None else {
                 "nominal": self.emb.placement_name, "feasible": pl.feasible, "delta": None if pl.delta is None else list(pl.delta),
                 "corrected": pl.corrected, "reasons": pl.reasons,
-                "start_joint_margin": None if pl.chain is None else float(pl.chain.min_joint_margin)},
+                "start_joint_margin": None if pl.chain is None else float(pl.chain.min_joint_margin),
+                "per_episode": pl.reach, "per_episode_source": self.reach_source},
             "rejects": dict(self.rejects), "frozen": self.frozen,
             "cmd_divergence": {"max_mm": self.div_mm, "max_deg": self.div_deg,
                                "unreachable_frames": self.unreachable_frames},

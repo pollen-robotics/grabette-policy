@@ -23,6 +23,9 @@ about +z; table_z = shoulder pitch axis - the placement's table depth below it. 
 placement (PLACEMENTS: "t23" by default, "t19" = the plan Task 12 setup) for every seed; a seed whose start is infeasible there (IK, joint margin, pedestal,
 link-above-table checks of `Retargeter.chain`) gets the smallest bounded correction
 (`Retargeter.choose_delta` / `select_delta`), or is reported infeasible.
+PER_EPISODE (Task 24, the eval default): no nominal; each seed's base is where arm_reach.py's
+search over the seed's planned episode put it (driver-aware IK, Task 23's box), never corrected
+on top; a seed no placement reaches is reported (`unreachable_arm`).
 """
 import contextlib
 import functools
@@ -39,8 +42,8 @@ from ..frames import _T_pose_root, pose_from_root
 from ..rig import Rig, default_rig
 from ..sampling import SceneSample
 from .floating import CAMERA_MODULE_MESH, FPS, HIDDEN_GEOM_GROUP, IMG_SIZE, TABLE_TOP_Z, WRIST_NEAR_M
-from .openarm_placements import (DEFAULT_PLACEMENT, NOMINAL_XY_PSI, PLACEMENTS,  # noqa: F401  (re-exported)
-                                 TABLE_BELOW_SHOULDER)
+from .openarm_placements import (DEFAULT_PLACEMENT, NOMINAL_XY_PSI, PER_EPISODE,  # noqa: F401  (re-exported)
+                                 PLACEMENT_CHOICES, PLACEMENTS, TABLE_BELOW_SHOULDER)
 
 # Nominal placements (named; the plan Task 12 real setup is "t19"): openarm_placements.py.
 # Per-episode corrections of the nominal: within +-0.05 m / +-15 deg on a 5-point grid per axis,
@@ -116,12 +119,14 @@ class ArmPlacement:
     """A seed's arm placement. delta: (dx, dy, dpsi_deg) applied to the nominal one (zeros =
     nominal), None = infeasible (reasons: the Counter of every candidate's failure); q0: the
     start joints (IK of the anchor control pose); T_world_base: the robot base in the world;
-    chain: the retarget ChainResult of the start."""
+    chain: the retarget ChainResult of the start; reach: the per-episode placement search
+    (arm_reach.ArmReach.to_json) in PER_EPISODE mode."""
     delta: tuple | None
     q0: np.ndarray | None
     T_world_base: np.ndarray | None
     chain: object | None
     reasons: dict
+    reach: dict | None = None
 
     @property
     def feasible(self) -> bool:
@@ -140,16 +145,21 @@ class OpenArmEmbodiment:
     finger_tip_geoms = ("grip_soft_tip_r_collision", "distal_soft_tip_collision")
 
     def __init__(self, rig: Rig | None = None, placement: str = DEFAULT_PLACEMENT):
-        """placement: a PLACEMENTS name (the nominal robot placement)."""
+        """placement: PER_EPISODE (the default: a placement searched per episode, `place`'s
+        `reach`) or a PLACEMENTS name (one nominal robot placement for every seed)."""
         from openarm_gripette_simu.retarget import DEFAULT_SCENE
-        if placement not in PLACEMENTS:
-            raise ValueError(f"unknown placement {placement!r} (known: {sorted(PLACEMENTS)})")
+        if placement not in PLACEMENT_CHOICES:
+            raise ValueError(f"unknown placement {placement!r} (known: {sorted(PLACEMENT_CHOICES)})")
         self.rig = default_rig() if rig is None else rig
         self.base_scene = DEFAULT_SCENE
         self.placement_name = placement
-        tb, *xy_psi = PLACEMENTS[placement]
-        self.table_below_shoulder = float(tb)
-        self.nominal_xy_psi = tuple(float(v) for v in xy_psi)
+        self.per_episode = placement == PER_EPISODE
+        if self.per_episode:                # set per episode by place()
+            self.table_below_shoulder, self.nominal_xy_psi = None, None
+        else:
+            tb, *xy_psi = PLACEMENTS[placement]
+            self.table_below_shoulder = float(tb)
+            self.nominal_xy_psi = tuple(float(v) for v in xy_psi)
         self.X = control_from_pose_frame(self.rig)          # T_C_P
         self.placement: ArmPlacement | None = None          # set by place()
         self._retargeter = None
@@ -167,25 +177,34 @@ class OpenArmEmbodiment:
 
     def nominal(self):
         from openarm_gripette_simu.retarget import Placement
+        if self.per_episode:
+            raise ValueError("per_episode placement: no nominal placement")
         return Placement(self.table_z, *self.nominal_xy_psi)
 
     @property
     def table_z(self) -> float:
-        """Table top height in the robot base frame."""
+        """Table top height in the robot base frame (PER_EPISODE: of the last placed episode)."""
+        if self.table_below_shoulder is None:
+            raise ValueError("per_episode placement: no episode placed yet")
         return _arm_tools()[2] - self.table_below_shoulder
 
-    def place(self, scene: SceneSample, T_L_P0: np.ndarray | None = None) -> ArmPlacement:
+    def place(self, scene: SceneSample, T_L_P0: np.ndarray | None = None, reach=None) -> ArmPlacement:
         """Place the robot for this episode: the anchor = the control frame at the start pose
         of P (default: the scene's start, `scene.start_T_L` moved root -> pose frame), on the
-        nominal placement or the smallest feasible bounded correction. Stores and returns it;
-        build_scene (edit_spec) then puts the base there."""
+        nominal placement or the smallest feasible bounded correction; in PER_EPISODE mode, at
+        the base of `reach` (arm_reach.ArmReach of the episode's plan; infeasible -> reasons
+        {"unreachable_arm": 1}), the start joints from the driver-aware IK there, no
+        correction. Stores and returns it; build_scene (edit_spec) then puts the base there."""
         from openarm_gripette_simu.retarget import Limits, Retargeter, world_poses
-        kin, model, _ = _arm_tools()
-        if self._retargeter is None:
-            self._retargeter = Retargeter(kin, model, Limits())
         if T_L_P0 is None:
             T_L_P0 = pose_from_root(scene.start_T_L, *self.rig.pose_correction)
         T_L_C0 = T_L_P0 @ np.linalg.inv(self.X)
+        if self.per_episode:
+            self.placement = self._place_per_episode(scene, T_L_C0, reach)
+            return self.placement
+        kin, model, _ = _arm_tools()
+        if self._retargeter is None:
+            self._retargeter = Retargeter(kin, model, Limits())
         n = T_L_C0[:3, :3].T @ np.array([0.0, 0.0, 1.0])     # table normal in the anchor frame
         h0 = float(T_L_C0[2, 3])                             # anchor height above the table
         axis = np.linspace(-1.0, 1.0, CORRECTION_GRID)
@@ -203,6 +222,23 @@ class OpenArmEmbodiment:
         T_wB = self.T_world_L(scene) @ T_L_C0 @ np.linalg.inv(T_B_C0)
         self.placement = ArmPlacement(tuple(delta), np.asarray(res.q[0], dtype=float), T_wB, res, {})
         return self.placement
+
+    def _place_per_episode(self, scene: SceneSample, T_L_C0: np.ndarray, reach) -> ArmPlacement:
+        """PER_EPISODE: the base where `reach` put it (never moved by the nominal mode's
+        correction), the start joints = the driver-aware IK of the anchor control frame there
+        (arm_reach.ReachSearch.chain_at_base; it fails -> reasons {"start": ...})."""
+        from ..arm_reach import searcher
+        if reach is None:
+            raise ValueError("per_episode placement: place() needs the episode's ArmReach")
+        rj = reach.to_json()
+        if not reach.feasible:
+            return ArmPlacement(None, None, None, None, {"unreachable_arm": 1}, rj)
+        self.table_below_shoulder = float(reach.placement[0])
+        res = searcher().chain_at_base(T_L_C0[None], reach.T_L_base, self.table_below_shoulder)
+        if not res.ok:
+            return ArmPlacement(None, None, None, None, {"start": res.reason}, rj)
+        T_wB = self.T_world_L(scene) @ reach.T_L_base
+        return ArmPlacement((0.0, 0.0, 0.0), np.asarray(res.q[0], dtype=float), T_wB, res, {}, rj)
 
     # --- scene --------------------------------------------------------------
     def edit_spec(self, ms: mujoco.MjSpec) -> None:

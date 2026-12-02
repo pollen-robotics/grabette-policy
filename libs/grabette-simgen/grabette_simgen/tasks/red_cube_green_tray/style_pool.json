@@ -5,10 +5,10 @@
   "criterion": "the episode's style (no jitter) succeeds on >= 5 of the grounded scenes of seeds 0-4 (floating)",
   "date": "2026-12-02",
   "grounding_sha256": "252a8068a1bebe9d5a5ef99f58a6af47dde08318d87eb8bd14c11397daf28bd4",
-  "spec_hash": "2255dea76e6f",
-  "kept": 156,
+  "spec_hash": "45adeac27670",
+  "kept": 155,
   "total": 163,
-  "kept_low_distal": 31,
+  "kept_low_distal": 30,
   "total_low_distal": 34,
   "per_style_ok": {
    "0": "5/5",
@@ -60,7 +60,7 @@
    "53": "5/5",
    "54": "5/5",
    "55": "5/5",
-   "56": "0/5",
+   "56": "1/5",
    "57": "5/5",
    "58": "5/5",
    "59": "5/5",
@@ -132,7 +132,7 @@
    "127": "5/5",
    "128": "5/5",
    "129": "5/5",
-   "130": "5/5",
+   "130": "4/5",
    "131": "5/5",
    "132": "5/5",
    "133": "5/5",
@@ -174,6 +174,2567 @@
    "174": "5/5",
    "175": "5/5",
    "176": "5/5"
+  },
+  "unreachable_redrawn": {
+   "what": "draws no OpenArm placement reaches (spec arm_reachable, arm_reach.py): rejected, redrawn with the next seeds after 4",
+   "per_style": {
+    "0": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.55,
+        -30.0
+       ],
+       "reason": "pos 19mm",
+       "fail_step": 58,
+       "n_steps": 107,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "1": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 105,
+       "n_steps": 115,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.46,
+        -0.15,
+        -0.4,
+        -45.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 105,
+       "n_steps": 114,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "2": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.55,
+        -30.0
+       ],
+       "reason": "pos 19mm",
+       "fail_step": 50,
+       "n_steps": 97,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "8": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 113,
+       "n_steps": 126,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "10": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.05,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 18mm",
+       "fail_step": 65,
+       "n_steps": 107,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "13": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        0.1,
+        -0.35,
+        45.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 20,
+       "n_steps": 126,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 4,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.15,
+        -0.4,
+        -60.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 68,
+       "n_steps": 126,
+       "limits_at_fail": [
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "16": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        0.1,
+        -0.35,
+        45.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 20,
+       "n_steps": 105,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 83,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "18": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.55,
+        -30.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 53,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 23mm",
+       "fail_step": 99,
+       "n_steps": 106,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_elbow:hi",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 24mm",
+       "fail_step": 55,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "21": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.55,
+        -45.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 67,
+       "n_steps": 109,
+       "limits_at_fail": [
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "22": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.55,
+        -30.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 58,
+       "n_steps": 110,
+       "limits_at_fail": [
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "23": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.55,
+        -45.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 68,
+       "n_steps": 106,
+       "limits_at_fail": [
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.35,
+        -15.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 97,
+       "n_steps": 106,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "24": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.05,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 78,
+       "n_steps": 115,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 4,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.1,
+        -0.4,
+        -45.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 85,
+       "n_steps": 120,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "26": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.55,
+        -45.0
+       ],
+       "reason": "step 0.36rad",
+       "fail_step": 69,
+       "n_steps": 129,
+       "limits_at_fail": [
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "27": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.42,
+        0.0,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 18mm",
+       "fail_step": 99,
+       "n_steps": 150,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "28": [
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.2,
+        -30.0
+       ],
+       "reason": "pedestal 18mm",
+       "fail_step": 108,
+       "n_steps": 119,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "30": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.38,
+        0.05,
+        -0.45,
+        -15.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 50,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.45,
+        -15.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 51,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "31": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 86,
+       "n_steps": 110,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "33": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 18mm",
+       "fail_step": 68,
+       "n_steps": 110,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "38": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.55,
+        -45.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 74,
+       "n_steps": 126,
+       "limits_at_fail": [
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "49": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 76,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.15,
+        -0.35,
+        45.0
+       ],
+       "reason": "pedestal 17mm",
+       "fail_step": 45,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.4,
+        30.0
+       ],
+       "reason": "pedestal -5mm",
+       "fail_step": 49,
+       "n_steps": 106,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 7,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 18mm",
+       "fail_step": 77,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "51": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 19mm",
+       "fail_step": 84,
+       "n_steps": 105,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "54": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.42,
+        -0.05,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 66,
+       "n_steps": 107,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "56": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 51,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "57": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.4,
+        0.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 60,
+       "n_steps": 105,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 65,
+       "n_steps": 105,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "58": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.1,
+        -0.4,
+        -30.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 94,
+       "n_steps": 120,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 4,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.45,
+        -30.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 105,
+       "n_steps": 117,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "59": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.05,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 17mm",
+       "fail_step": 92,
+       "n_steps": 118,
+       "limits_at_fail": [
+        "r_arm_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.2875,
+        -11.25
+       ],
+       "reason": "step 0.49rad",
+       "fail_step": 91,
+       "n_steps": 118,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "61": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 18mm",
+       "fail_step": 52,
+       "n_steps": 96,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "65": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 16mm",
+       "fail_step": 52,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "67": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 17mm",
+       "fail_step": 69,
+       "n_steps": 108,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "69": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.1,
+        -0.3,
+        60.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 19,
+       "n_steps": 96,
+       "limits_at_fail": [
+        "r_arm_pitch:lo",
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 79,
+       "n_steps": 93,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "72": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.15,
+        -0.35,
+        45.0
+       ],
+       "reason": "pedestal 12mm",
+       "fail_step": 52,
+       "n_steps": 105,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "73": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.38,
+        0.15,
+        -0.4,
+        15.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 51,
+       "n_steps": 91,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 78,
+       "n_steps": 92,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "74": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.55,
+        -45.0
+       ],
+       "reason": "pos 24mm",
+       "fail_step": 57,
+       "n_steps": 103,
+       "limits_at_fail": [
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 4,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.4,
+        15.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 102,
+       "n_steps": 112,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 16mm",
+       "fail_step": 59,
+       "n_steps": 105,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "75": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.55,
+        -45.0
+       ],
+       "reason": "pos 18mm",
+       "fail_step": 56,
+       "n_steps": 104,
+       "limits_at_fail": [
+        "r_wrist_yaw:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "76": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.15,
+        -0.35,
+        45.0
+       ],
+       "reason": "pedestal 12mm",
+       "fail_step": 15,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.45,
+        0.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 77,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "78": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.05,
+        -0.45,
+        -30.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 76,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.4,
+        30.0
+       ],
+       "reason": "pedestal 11mm",
+       "fail_step": 48,
+       "n_steps": 99,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "80": [
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.42,
+        0.1,
+        -0.2,
+        -15.0
+       ],
+       "reason": "step 0.33rad",
+       "fail_step": 100,
+       "n_steps": 115,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "82": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 84,
+       "n_steps": 99,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.15,
+        -0.35,
+        45.0
+       ],
+       "reason": "pedestal 16mm",
+       "fail_step": 49,
+       "n_steps": 99,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "89": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 56,
+       "n_steps": 104,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "91": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.42,
+        0.1,
+        -0.15,
+        -30.0
+       ],
+       "reason": "step 0.31rad",
+       "fail_step": 115,
+       "n_steps": 133,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 91,
+       "n_steps": 115,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "95": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.42,
+        -0.05,
+        -0.45,
+        -45.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 42,
+       "n_steps": 85,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 72,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "98": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 72,
+       "n_steps": 89,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.1,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 82,
+       "n_steps": 90,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "100": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.15,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 92,
+       "n_steps": 99,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.15,
+        -0.35,
+        45.0
+       ],
+       "reason": "pedestal 4mm",
+       "fail_step": 44,
+       "n_steps": 94,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "101": [
+     {
+      "seed": 4,
+      "failure": {
+       "placement": [
+        0.42,
+        -0.15,
+        -0.1,
+        0.0
+       ],
+       "reason": "pedestal -2mm",
+       "fail_step": 55,
+       "n_steps": 104,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "104": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 17mm",
+       "fail_step": 42,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "106": [
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 79,
+       "n_steps": 98,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "109": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 14mm",
+       "fail_step": 49,
+       "n_steps": 91,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 51,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "114": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.2,
+        -45.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 93,
+       "n_steps": 106,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "115": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.4,
+        30.0
+       ],
+       "reason": "pos 24mm",
+       "fail_step": 42,
+       "n_steps": 89,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.34,
+        0.05,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 87,
+       "n_steps": 102,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "121": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.38,
+        0.05,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 23mm",
+       "fail_step": 41,
+       "n_steps": 86,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.05,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pedestal 19mm",
+       "fail_step": 83,
+       "n_steps": 97,
+       "limits_at_fail": [
+        "r_arm_roll:lo"
+       ]
+      }
+     }
+    ],
+    "123": [
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.38,
+        0.15,
+        -0.2,
+        -15.0
+       ],
+       "reason": "pedestal 15mm",
+       "fail_step": 112,
+       "n_steps": 128,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "124": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 74,
+       "n_steps": 90,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.1,
+        -0.3,
+        60.0
+       ],
+       "reason": "pedestal 12mm",
+       "fail_step": 23,
+       "n_steps": 94,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "129": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.55,
+        -30.0
+       ],
+       "reason": "pos 20mm",
+       "fail_step": 43,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "130": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.15,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 72,
+       "n_steps": 87,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.15,
+        -0.35,
+        45.0
+       ],
+       "reason": "pedestal 17mm",
+       "fail_step": 44,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.4,
+        0.0
+       ],
+       "reason": "pedestal 19mm",
+       "fail_step": 77,
+       "n_steps": 93,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 4,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.45,
+        -45.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 78,
+       "n_steps": 93,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.4,
+        30.0
+       ],
+       "reason": "pos 29mm",
+       "fail_step": 47,
+       "n_steps": 92,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 7,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 73,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 9,
+      "failure": {
+       "placement": [
+        0.38,
+        0.15,
+        -0.35,
+        30.0
+       ],
+       "reason": "pedestal -4mm",
+       "fail_step": 54,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 11,
+      "failure": {
+       "placement": [
+        0.34,
+        0.2,
+        -0.4,
+        15.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 78,
+       "n_steps": 93,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 12,
+      "failure": {
+       "placement": [
+        0.34,
+        0.05,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 55,
+       "n_steps": 96,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 13,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.45,
+        -30.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 74,
+       "n_steps": 92,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 14,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.15,
+        -0.4,
+        -60.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 75,
+       "n_steps": 94,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "131": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.4,
+        30.0
+       ],
+       "reason": "pos 16mm",
+       "fail_step": 19,
+       "n_steps": 104,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.34,
+        0.15,
+        -0.35,
+        -15.0
+       ],
+       "reason": "pos 16mm",
+       "fail_step": 94,
+       "n_steps": 107,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "133": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 82,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.5,
+        0.05,
+        -0.25,
+        60.0
+       ],
+       "reason": "pos 19mm",
+       "fail_step": 18,
+       "n_steps": 89,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "135": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 49,
+       "n_steps": 94,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "137": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.38,
+        0.15,
+        -0.4,
+        15.0
+       ],
+       "reason": "pedestal 18mm",
+       "fail_step": 69,
+       "n_steps": 91,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.15,
+        -0.35,
+        45.0
+       ],
+       "reason": "pedestal 0mm",
+       "fail_step": 47,
+       "n_steps": 97,
+       "limits_at_fail": [
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.45,
+        -15.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 77,
+       "n_steps": 92,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.42,
+        0.15,
+        -0.35,
+        30.0
+       ],
+       "reason": "pedestal 15mm",
+       "fail_step": 54,
+       "n_steps": 104,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 7,
+      "failure": {
+       "placement": [
+        0.34,
+        0.05,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 73,
+       "n_steps": 91,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "139": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.4,
+        30.0
+       ],
+       "reason": "pos 21mm",
+       "fail_step": 48,
+       "n_steps": 100,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        -0.05,
+        -0.4,
+        -15.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 88,
+       "n_steps": 113,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "142": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 72,
+       "n_steps": 87,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 74,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "144": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.1,
+        -0.3,
+        60.0
+       ],
+       "reason": "pedestal 12mm",
+       "fail_step": 18,
+       "n_steps": 92,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "145": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.0,
+        -0.35,
+        -15.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 85,
+       "n_steps": 96,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "146": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.4,
+        30.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 15,
+       "n_steps": 88,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.05,
+        -0.4,
+        0.0
+       ],
+       "reason": "pos 10mm",
+       "fail_step": 64,
+       "n_steps": 102,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "152": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.45,
+        -15.0
+       ],
+       "reason": "pos 14mm",
+       "fail_step": 65,
+       "n_steps": 83,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.1,
+        -0.3,
+        60.0
+       ],
+       "reason": "pedestal 1mm",
+       "fail_step": 21,
+       "n_steps": 90,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.4,
+        -30.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 73,
+       "n_steps": 91,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.4,
+        30.0
+       ],
+       "reason": "pedestal -6mm",
+       "fail_step": 44,
+       "n_steps": 95,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 7,
+      "failure": {
+       "placement": [
+        0.34,
+        -0.05,
+        -0.5,
+        -45.0
+       ],
+       "reason": "pos 17mm",
+       "fail_step": 71,
+       "n_steps": 85,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "158": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.55,
+        -30.0
+       ],
+       "reason": "step 0.47rad",
+       "fail_step": 43,
+       "n_steps": 100,
+       "limits_at_fail": [
+        "r_arm_yaw:hi",
+        "r_wrist_roll:lo"
+       ]
+      }
+     }
+    ],
+    "160": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.34,
+        0.15,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 22mm",
+       "fail_step": 41,
+       "n_steps": 85,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "161": [
+     {
+      "seed": 2,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.15,
+        -15.0
+       ],
+       "reason": "pedestal 14mm",
+       "fail_step": 84,
+       "n_steps": 96,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.45,
+        -30.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 92,
+       "n_steps": 105,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "162": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.1,
+        -0.3,
+        60.0
+       ],
+       "reason": "pedestal 19mm",
+       "fail_step": 20,
+       "n_steps": 98,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "165": [
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.46,
+        0.1,
+        -0.3,
+        60.0
+       ],
+       "reason": "pedestal 12mm",
+       "fail_step": 20,
+       "n_steps": 90,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "171": [
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.38,
+        0.1,
+        -0.2,
+        0.0
+       ],
+       "reason": "pos 17mm",
+       "fail_step": 90,
+       "n_steps": 106,
+       "limits_at_fail": [
+        "r_elbow:hi"
+       ]
+      }
+     }
+    ],
+    "173": [
+     {
+      "seed": 3,
+      "failure": {
+       "placement": [
+        0.42,
+        0.1,
+        -0.2,
+        -15.0
+       ],
+       "reason": "step 0.31rad",
+       "fail_step": 85,
+       "n_steps": 103,
+       "limits_at_fail": []
+      }
+     }
+    ],
+    "174": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.38,
+        0.15,
+        -0.4,
+        15.0
+       ],
+       "reason": "pedestal 20mm",
+       "fail_step": 50,
+       "n_steps": 93,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.42,
+        0.1,
+        -0.35,
+        45.0
+       ],
+       "reason": "pos 25mm",
+       "fail_step": 17,
+       "n_steps": 100,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 5,
+      "failure": {
+       "placement": [
+        0.34,
+        0.05,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 18mm",
+       "fail_step": 78,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.42,
+        0.1,
+        -0.35,
+        60.0
+       ],
+       "reason": "pedestal -7mm",
+       "fail_step": 47,
+       "n_steps": 104,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 7,
+      "failure": {
+       "placement": [
+        0.34,
+        0.15,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 52,
+       "n_steps": 93,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo"
+       ]
+      }
+     },
+     {
+      "seed": 8,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 11mm",
+       "fail_step": 88,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 10,
+      "failure": {
+       "placement": [
+        0.34,
+        0.0,
+        -0.5,
+        -30.0
+       ],
+       "reason": "pos 13mm",
+       "fail_step": 81,
+       "n_steps": 95,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ],
+    "175": [
+     {
+      "seed": 0,
+      "failure": {
+       "placement": [
+        0.34,
+        0.1,
+        -0.45,
+        -15.0
+       ],
+       "reason": "pos 18mm",
+       "fail_step": 73,
+       "n_steps": 92,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     },
+     {
+      "seed": 1,
+      "failure": {
+       "placement": [
+        0.5,
+        0.05,
+        -0.25,
+        60.0
+       ],
+       "reason": "pos 15mm",
+       "fail_step": 18,
+       "n_steps": 97,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:hi"
+       ]
+      }
+     },
+     {
+      "seed": 6,
+      "failure": {
+       "placement": [
+        0.42,
+        0.05,
+        -0.4,
+        30.0
+       ],
+       "reason": "pedestal 2mm",
+       "fail_step": 50,
+       "n_steps": 102,
+       "limits_at_fail": []
+      }
+     },
+     {
+      "seed": 7,
+      "failure": {
+       "placement": [
+        0.34,
+        0.15,
+        -0.5,
+        -15.0
+       ],
+       "reason": "pos 12mm",
+       "fail_step": 75,
+       "n_steps": 92,
+       "limits_at_fail": [
+        "r_arm_roll:lo",
+        "r_wrist_roll:lo",
+        "r_wrist_pitch:lo"
+       ]
+      }
+     }
+    ]
+   }
   },
   "demo_paths": "per kept episode: the demo's root poses in L at 15 Hz from frame 0 to its end (t (s), pose = x y z rotvec), with its key frame times: motion onset (> 0.01 m or 3.0 deg from frame 0), pre-grasp, contact, lift-off (> 0.003 m or 1.0 deg from the contact pose; the carry's start), release onset (style_pool.demo_paths)"
  },
@@ -292,7 +2853,6 @@
   127,
   128,
   129,
-  130,
   131,
   132,
   133,
@@ -99599,755 +102159,6 @@
    "t_contact": 1.7,
    "t_liftoff": 1.7666666666666666,
    "t_release": 3.433333333333333
-  },
-  "130": {
-   "t": [
-    0.0,
-    0.06666666666666667,
-    0.13333333333333333,
-    0.2,
-    0.26666666666666666,
-    0.3333333333333333,
-    0.4,
-    0.4666666666666667,
-    0.5333333333333333,
-    0.6,
-    0.6333333333333333,
-    0.6666666666666666,
-    0.7333333333333333,
-    0.8,
-    0.8666666666666667,
-    0.9333333333333333,
-    1.0,
-    1.0666666666666667,
-    1.1333333333333333,
-    1.2,
-    1.2666666666666666,
-    1.3333333333333333,
-    1.4,
-    1.4666666666666666,
-    1.5,
-    1.5333333333333334,
-    1.6,
-    1.6666666666666667,
-    1.7333333333333334,
-    1.8,
-    1.8666666666666667,
-    1.9333333333333333,
-    2.0,
-    2.066666666666667,
-    2.1333333333333333,
-    2.1666666666666665,
-    2.2,
-    2.2333333333333334,
-    2.2666666666666666,
-    2.3333333333333335,
-    2.4,
-    2.466666666666667,
-    2.533333333333333,
-    2.6,
-    2.6666666666666665,
-    2.7333333333333334,
-    2.8,
-    2.8666666666666667,
-    2.933333333333333,
-    3.0,
-    3.066666666666667,
-    3.1333333333333333,
-    3.2,
-    3.2666666666666666,
-    3.3333333333333335,
-    3.4,
-    3.466666666666667,
-    3.533333333333333,
-    3.6,
-    3.6666666666666665,
-    3.7333333333333334,
-    3.8,
-    3.8666666666666667,
-    3.933333333333333,
-    4.0,
-    4.066666666666666,
-    4.133333333333334,
-    4.2,
-    4.266666666666667,
-    4.333333333333333,
-    4.4,
-    4.466666666666667,
-    4.533333333333333,
-    4.6,
-    4.666666666666667,
-    4.733333333333333,
-    4.8,
-    4.866666666666666,
-    4.933333333333334,
-    5.0,
-    5.066666666666666,
-    5.1
-   ],
-   "pose": [
-    [
-     0.01246,
-     0.01853,
-     0.16411,
-     -1.327667,
-     1.463163,
-     -1.021713
-    ],
-    [
-     0.012416,
-     0.018951,
-     0.163925,
-     -1.330391,
-     1.46298,
-     -1.015278
-    ],
-    [
-     0.0122,
-     0.019218,
-     0.163866,
-     -1.331668,
-     1.463093,
-     -1.013876
-    ],
-    [
-     0.011816,
-     0.018989,
-     0.163617,
-     -1.331811,
-     1.463154,
-     -1.012045
-    ],
-    [
-     0.011733,
-     0.019313,
-     0.163044,
-     -1.332604,
-     1.463631,
-     -1.009723
-    ],
-    [
-     0.011534,
-     0.019642,
-     0.162761,
-     -1.334577,
-     1.464292,
-     -1.006583
-    ],
-    [
-     0.011493,
-     0.019712,
-     0.161917,
-     -1.334188,
-     1.465568,
-     -1.00307
-    ],
-    [
-     0.011426,
-     0.020403,
-     0.160672,
-     -1.334892,
-     1.466966,
-     -0.996842
-    ],
-    [
-     0.011719,
-     0.020287,
-     0.159445,
-     -1.335759,
-     1.469351,
-     -0.993579
-    ],
-    [
-     0.012425,
-     0.019266,
-     0.157835,
-     -1.340572,
-     1.473643,
-     -0.977393
-    ],
-    [
-     0.012494,
-     0.018384,
-     0.15731,
-     -1.344051,
-     1.475007,
-     -0.959106
-    ],
-    [
-     0.012682,
-     0.016815,
-     0.157275,
-     -1.343393,
-     1.475154,
-     -0.940527
-    ],
-    [
-     0.013046,
-     0.013215,
-     0.1576,
-     -1.327609,
-     1.470326,
-     -0.920151
-    ],
-    [
-     0.014258,
-     0.008993,
-     0.15879,
-     -1.299381,
-     1.473405,
-     -0.921807
-    ],
-    [
-     0.015583,
-     0.005877,
-     0.159549,
-     -1.28965,
-     1.472155,
-     -0.923999
-    ],
-    [
-     0.016896,
-     0.003448,
-     0.160197,
-     -1.284992,
-     1.464712,
-     -0.942769
-    ],
-    [
-     0.020661,
-     3e-06,
-     0.160118,
-     -1.28771,
-     1.479947,
-     -0.953361
-    ],
-    [
-     0.024376,
-     -0.003635,
-     0.160798,
-     -1.288065,
-     1.490423,
-     -0.970195
-    ],
-    [
-     0.030533,
-     -0.008978,
-     0.160667,
-     -1.287218,
-     1.504336,
-     -0.969267
-    ],
-    [
-     0.039962,
-     -0.016083,
-     0.161906,
-     -1.281648,
-     1.534248,
-     -0.973028
-    ],
-    [
-     0.053304,
-     -0.023869,
-     0.162012,
-     -1.269172,
-     1.569336,
-     -0.992851
-    ],
-    [
-     0.068728,
-     -0.033011,
-     0.161829,
-     -1.254079,
-     1.610301,
-     -1.017606
-    ],
-    [
-     0.087389,
-     -0.042062,
-     0.159378,
-     -1.255918,
-     1.657673,
-     -1.05347
-    ],
-    [
-     0.107482,
-     -0.054096,
-     0.155459,
-     -1.264908,
-     1.716228,
-     -1.081093
-    ],
-    [
-     0.118419,
-     -0.059037,
-     0.153189,
-     -1.263847,
-     1.75202,
-     -1.097841
-    ],
-    [
-     0.129578,
-     -0.064297,
-     0.150273,
-     -1.26006,
-     1.786884,
-     -1.104837
-    ],
-    [
-     0.153075,
-     -0.074288,
-     0.146866,
-     -1.245258,
-     1.879489,
-     -1.093141
-    ],
-    [
-     0.177911,
-     -0.085252,
-     0.142048,
-     -1.217736,
-     1.965386,
-     -1.108745
-    ],
-    [
-     0.20045,
-     -0.092288,
-     0.137617,
-     -1.227356,
-     2.026066,
-     -1.16319
-    ],
-    [
-     0.220282,
-     -0.095386,
-     0.132084,
-     -1.276066,
-     2.079784,
-     -1.215693
-    ],
-    [
-     0.235535,
-     -0.096573,
-     0.126757,
-     -1.33525,
-     2.119231,
-     -1.262743
-    ],
-    [
-     0.24632,
-     -0.098195,
-     0.121964,
-     -1.367651,
-     2.156416,
-     -1.298985
-    ],
-    [
-     0.252126,
-     -0.102421,
-     0.119853,
-     -1.347789,
-     2.206215,
-     -1.349516
-    ],
-    [
-     0.255028,
-     -0.107292,
-     0.11613,
-     -1.321279,
-     2.269446,
-     -1.382482
-    ],
-    [
-     0.255181,
-     -0.11152,
-     0.113281,
-     -1.309502,
-     2.326442,
-     -1.41817
-    ],
-    [
-     0.255263,
-     -0.113697,
-     0.111729,
-     -1.301417,
-     2.347961,
-     -1.429702
-    ],
-    [
-     0.254559,
-     -0.115275,
-     0.111478,
-     -1.2962,
-     2.358276,
-     -1.442199
-    ],
-    [
-     0.254549,
-     -0.115998,
-     0.109837,
-     -1.289699,
-     2.361104,
-     -1.454925
-    ],
-    [
-     0.254759,
-     -0.116266,
-     0.109174,
-     -1.292023,
-     2.357756,
-     -1.455672
-    ],
-    [
-     0.25459,
-     -0.116432,
-     0.108782,
-     -1.305656,
-     2.350876,
-     -1.47058
-    ],
-    [
-     0.254513,
-     -0.11625,
-     0.109301,
-     -1.32111,
-     2.345557,
-     -1.467129
-    ],
-    [
-     0.255219,
-     -0.114844,
-     0.109674,
-     -1.330236,
-     2.329987,
-     -1.450874
-    ],
-    [
-     0.253035,
-     -0.103333,
-     0.120294,
-     -1.345869,
-     2.264148,
-     -1.42481
-    ],
-    [
-     0.250394,
-     -0.076292,
-     0.138339,
-     -1.40544,
-     2.136197,
-     -1.379963
-    ],
-    [
-     0.25168,
-     -0.039345,
-     0.157123,
-     -1.459284,
-     1.973232,
-     -1.304789
-    ],
-    [
-     0.25009,
-     0.007939,
-     0.179646,
-     -1.535388,
-     1.760841,
-     -1.203192
-    ],
-    [
-     0.254616,
-     0.056397,
-     0.19346,
-     -1.605569,
-     1.567016,
-     -1.092364
-    ],
-    [
-     0.255025,
-     0.101453,
-     0.20072,
-     -1.6698,
-     1.39427,
-     -0.991668
-    ],
-    [
-     0.25964,
-     0.141232,
-     0.200128,
-     -1.749425,
-     1.271047,
-     -0.915042
-    ],
-    [
-     0.263682,
-     0.178236,
-     0.19266,
-     -1.843638,
-     1.169774,
-     -0.865378
-    ],
-    [
-     0.267597,
-     0.211976,
-     0.178502,
-     -1.949998,
-     1.08979,
-     -0.838511
-    ],
-    [
-     0.26938,
-     0.237271,
-     0.163664,
-     -2.056107,
-     1.040101,
-     -0.808036
-    ],
-    [
-     0.273065,
-     0.257344,
-     0.147252,
-     -2.149073,
-     1.020806,
-     -0.806965
-    ],
-    [
-     0.276929,
-     0.266858,
-     0.134636,
-     -2.226458,
-     1.007144,
-     -0.821732
-    ],
-    [
-     0.280272,
-     0.271953,
-     0.126064,
-     -2.26946,
-     1.005374,
-     -0.838834
-    ],
-    [
-     0.282009,
-     0.274874,
-     0.12082,
-     -2.309128,
-     0.994981,
-     -0.852669
-    ],
-    [
-     0.282819,
-     0.277017,
-     0.117652,
-     -2.323938,
-     0.979309,
-     -0.880599
-    ],
-    [
-     0.283858,
-     0.27843,
-     0.116505,
-     -2.343091,
-     0.97984,
-     -0.867529
-    ],
-    [
-     0.283744,
-     0.278436,
-     0.119574,
-     -2.328848,
-     0.990548,
-     -0.831405
-    ],
-    [
-     0.280862,
-     0.279521,
-     0.123656,
-     -2.318542,
-     0.99502,
-     -0.78906
-    ],
-    [
-     0.27625,
-     0.279043,
-     0.129535,
-     -2.302165,
-     0.987357,
-     -0.767604
-    ],
-    [
-     0.270635,
-     0.27604,
-     0.138855,
-     -2.269881,
-     0.985002,
-     -0.737823
-    ],
-    [
-     0.26326,
-     0.268801,
-     0.155153,
-     -2.198601,
-     0.991134,
-     -0.705564
-    ],
-    [
-     0.25188,
-     0.255557,
-     0.174436,
-     -2.084287,
-     1.011873,
-     -0.679527
-    ],
-    [
-     0.237577,
-     0.23247,
-     0.19318,
-     -1.942545,
-     1.031172,
-     -0.664776
-    ],
-    [
-     0.219439,
-     0.204132,
-     0.207827,
-     -1.821781,
-     1.054258,
-     -0.681669
-    ],
-    [
-     0.202307,
-     0.172866,
-     0.217206,
-     -1.700054,
-     1.071982,
-     -0.724944
-    ],
-    [
-     0.184922,
-     0.140459,
-     0.219696,
-     -1.5998,
-     1.089977,
-     -0.789049
-    ],
-    [
-     0.166262,
-     0.109688,
-     0.219048,
-     -1.522463,
-     1.109957,
-     -0.856088
-    ],
-    [
-     0.148754,
-     0.078456,
-     0.210734,
-     -1.479616,
-     1.151784,
-     -0.913653
-    ],
-    [
-     0.129413,
-     0.058315,
-     0.201439,
-     -1.441125,
-     1.206206,
-     -0.986414
-    ],
-    [
-     0.108254,
-     0.04119,
-     0.192053,
-     -1.405072,
-     1.249507,
-     -1.0428
-    ],
-    [
-     0.08828,
-     0.023956,
-     0.182839,
-     -1.382271,
-     1.285438,
-     -1.072787
-    ],
-    [
-     0.068452,
-     0.01123,
-     0.174559,
-     -1.366462,
-     1.311214,
-     -1.109135
-    ],
-    [
-     0.057417,
-     0.009823,
-     0.165115,
-     -1.345821,
-     1.314425,
-     -1.161858
-    ],
-    [
-     0.047664,
-     0.007484,
-     0.164731,
-     -1.329069,
-     1.361877,
-     -1.145305
-    ],
-    [
-     0.039049,
-     0.00795,
-     0.165404,
-     -1.30112,
-     1.370654,
-     -1.097372
-    ],
-    [
-     0.03542,
-     0.008958,
-     0.166513,
-     -1.269432,
-     1.380501,
-     -1.107294
-    ],
-    [
-     0.036159,
-     0.012248,
-     0.161719,
-     -1.296771,
-     1.35568,
-     -1.154803
-    ],
-    [
-     0.03668,
-     0.014873,
-     0.157421,
-     -1.337345,
-     1.316954,
-     -1.195473
-    ],
-    [
-     0.035749,
-     0.017218,
-     0.157818,
-     -1.356447,
-     1.2999,
-     -1.204814
-    ],
-    [
-     0.035444,
-     0.016579,
-     0.158885,
-     -1.352924,
-     1.294449,
-     -1.200382
-    ]
-   ],
-   "t_onset": 0.6333333333333333,
-   "t_pregrasp": 1.5,
-   "t_contact": 2.1666666666666665,
-   "t_liftoff": 2.2333333333333334,
-   "t_release": 3.533333333333333
   },
   "131": {
    "t": [

@@ -281,6 +281,9 @@ class TaskSpec(_Model):
     success: SuccessSpec
     embodiments: list[Literal["floating", "openarm"]]
     cameras: list[Literal["wrist", "head"]]
+    # Task 24: generation keeps only the episodes the OpenArm can reach at some per-episode
+    # placement (arm_reach.py); a draw that no placement reaches fails as `unreachable_arm`
+    arm_reachable: bool = False
 
     @model_validator(mode="after")
     def _names_registered(self):
@@ -308,6 +311,8 @@ class TaskSpec(_Model):
             rnd.pop("look_mix", None)
         if rnd["lighting"].get("rig") is None:                 # same for an unset light rig
             rnd["lighting"].pop("rig", None)
+        if not d.get("arm_reachable"):                         # same without the reach filter
+            d.pop("arm_reachable", None)
         canon = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canon.encode()).hexdigest()[:12]
 

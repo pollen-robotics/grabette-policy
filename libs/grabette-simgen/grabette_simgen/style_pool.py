@@ -99,10 +99,12 @@ def demo_paths(g: Grounding, clean_root: Path | None = None) -> dict[int, dict]:
 
 def _sweep_one(args) -> dict:
     """(task dir, embodiment, grounding position, seeds, demo path) -> per-run
-    results of that style."""
+    results of that style. With spec.arm_reachable (Task 24) a draw no OpenArm placement
+    reaches is rejected (listed in "unreachable") and redrawn with the next seed after the
+    last one, as generation does (at most 2 x len(seeds) redraws)."""
     from .embodiments import get_embodiment
     from .grounding import load_grounding
-    from .runner import run_episode
+    from .runner import UNREACHABLE_ARM, run_episode
     from .spec import load_task
     task, embodiment, i, seeds, path = args
     spec = load_task(task)
@@ -110,12 +112,22 @@ def _sweep_one(args) -> dict:
     e = g.episodes[i]
     emb = get_embodiment(embodiment, rig=g.rig)        # the grounding's recording rig
     style = episode_style(e, path=path)
-    runs = []
-    for seed in seeds:
+    runs, unreachable = [], []
+    extra = iter(range(max(seeds) + 1, max(seeds) + 1 + 2 * len(seeds)))
+    todo = list(seeds)
+    while todo:
+        seed = todo.pop(0)
         _, ok, info = run_episode(spec, emb, seed, grounding=g, render=False, style=style)
+        if info["reason"] == UNREACHABLE_ARM:
+            unreachable.append({"seed": seed, "failure": info["arm_reach"]["failure"]})
+            nxt = next(extra, None)
+            if nxt is not None:
+                todo.append(nxt)
+            continue
         runs.append({"seed": seed, "ok": bool(ok), "reason": info["reason"],
                      "max_table_penetration_mm": round(info["max_table_penetration"] * 1e3, 3)})
-    return {"episode": e["episode"], "grasp_q_real": e["grasp_q_real"], "runs": runs, "path": path}
+    return {"episode": e["episode"], "grasp_q_real": e["grasp_q_real"], "runs": runs, "path": path,
+            "seeds": list(seeds), "unreachable": unreachable}
 
 
 def sweep(task: Path, seeds: int, embodiment: str = "floating", workers: int = 1) -> list[dict]:
@@ -139,8 +151,9 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
     from .spec import load_task
     spec = load_task(task)
     gpath = grounding_path(task, spec)
-    seeds = [r["seed"] for r in rows[0]["runs"]]
+    seeds = rows[0].get("seeds") or [r["seed"] for r in rows[0]["runs"]]     # the requested ones
     n_ok = {r["episode"]: sum(x["ok"] for x in r["runs"]) for r in rows}
+    unreachable = {str(r["episode"]): r["unreachable"] for r in rows if r.get("unreachable")}
     keep = [ep for ep, k in n_ok.items() if k >= min_success]
     low = {r["episode"] for r in rows if r["grasp_q_real"][1] < LOW_DISTAL}
     prov = {
@@ -155,6 +168,10 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "kept": len(keep), "total": len(rows),
         "kept_low_distal": sum(e in low for e in keep), "total_low_distal": len(low),
         "per_style_ok": {str(ep): f"{k}/{len(seeds)}" for ep, k in n_ok.items()},
+        **({"unreachable_redrawn": {"what": "draws no OpenArm placement reaches (spec arm_reachable, "
+                                            "arm_reach.py): rejected, redrawn with the next seeds after "
+                                            f"{seeds[-1]}", "per_style": unreachable}}
+           if unreachable else {}),
         "demo_paths": f"per kept episode: the demo's root poses in L at {PATH_HZ} Hz from frame 0 "
                       f"to its end (t (s), pose = x y z rotvec), with its key frame times: motion "
                       f"onset (> {ONSET_DIST} m or {ONSET_ANGLE_DEG} deg from frame 0), pre-grasp, "

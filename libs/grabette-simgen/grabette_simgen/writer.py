@@ -129,6 +129,9 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
     if ds is None:
         raise ValueError("no episodes to write")
     ds.finalize()
+    # Task 24: each episode's OpenArm placement (runner, spec arm_reachable), when searched
+    arm = [m.get("arm_placement") for m in per_episode]
+    arm = {"arm_placement": arm} if any(a is not None for a in arm) else {}
     (out_dir / "meta" / "simgen.json").write_text(json.dumps({
         "spec_hash": spec.spec_hash(),
         "task": spec.name,
@@ -140,6 +143,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         "seeds": seeds,
         "randomization": [m.get("randomization") for m in per_episode],
         "failures": failures or {},
+        **arm,
     }, indent=2, default=_json_default) + "\n")
     return out_dir
 

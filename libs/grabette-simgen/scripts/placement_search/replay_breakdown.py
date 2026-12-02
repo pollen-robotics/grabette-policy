@@ -14,7 +14,7 @@ for run in sys.argv[1:]:
     run = Path(run)
     s = json.loads((run / "summary.json").read_text())
     eps = [json.loads(p.read_text()) for p in sorted((run / "episodes").glob("*.json"))]
-    valid = [e for e in eps if e["reason"] not in ("start_penetration", "start_infeasible")]
+    valid = [e for e in eps if e["reason"] not in ("start_penetration", "start_infeasible", "unreachable_arm")]
     fail = collections.Counter()
     reasons = collections.Counter()
     for e in valid:
@@ -28,7 +28,8 @@ for run in sys.argv[1:]:
         reasons[e["reason"].split(":")[0] + ":" + (e["reason"].split(":")[1] if ":" in e["reason"] else "")] += 1
     contact = sum(1 for e in valid if e["table_contact"]["frames"] > 0)
     print(f"{run.name}: task {s['successes']}/{s['episodes']}, clean {s['clean_successes']}/{s['episodes']}, "
-          f"invalid {len(eps) - len(valid)} {s.get('infeasible_start_seeds', [])}, gripper-table contact eps {contact}, "
+          f"invalid {len(eps) - len(valid)} {s.get('infeasible_start_seeds', [])} "
+          f"unreachable_arm {s.get('unreachable_arm_seeds', [])}, gripper-table contact eps {contact}, "
           f"corrected {len(s['arm']['corrected_seeds'])}")
     print("   failures:", dict(fail), " reasons:", dict(reasons))
     print("   flags on all:", s["arm"]["flags_all_episodes"])

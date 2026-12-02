@@ -17,4 +17,9 @@ NOMINAL_XY_PSI = (0.1375, -0.2, 15.0)
 PLACEMENTS = {"t23": (0.42, 0.05, -0.2875, -11.25),
               "t23_table034": (0.34, 0.125, -0.30, -3.75),
               "t19": (TABLE_BELOW_SHOULDER, *NOMINAL_XY_PSI)}
-DEFAULT_PLACEMENT = "t23"
+# Task 24 (user ruling 2026-12-02): the arm placed per episode where the whole planned episode is
+# reachable with the driver limits (arm_reach.py; Task 23's box, t23 as the warm start). The
+# default of `simgen eval --embodiment openarm`; the named placements above stay selectable.
+PER_EPISODE = "per_episode"
+PLACEMENT_CHOICES = (PER_EPISODE, *PLACEMENTS)
+DEFAULT_PLACEMENT = PER_EPISODE
