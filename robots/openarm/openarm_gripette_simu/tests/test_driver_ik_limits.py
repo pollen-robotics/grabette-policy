@@ -52,13 +52,19 @@ def test_driver_ik_limits_intersect(urdf):
 
 
 def test_kinematics_joint_limits_enforced():
-    """IK towards a pose that needs r_arm_roll < -6 deg stays inside the driver-aware limits."""
+    """IK towards a pose that needs r_arm_roll < -6 deg: the default Kinematics goes there, the
+    driver-aware one stays inside its limits (the override changes the solution)."""
     lims = driver_ik_limits(RIGHT_DRIVER_DEG)
     kin = Kinematics(joint_limits=lims)
     lo, hi = _limits(kin)
     np.testing.assert_allclose(lo, [v for _, v, _ in lims])
     np.testing.assert_allclose(hi, [v for _, _, v in lims])
     q = np.radians([30.0, -30.0, 0.0, 60.0, 0.0, 0.0, 0.0])               # r_arm_roll far below -6 deg
-    T = Kinematics().forward(q, frame=CONTROL_FRAME)
-    q_ik = kin.inverse(T, current_joint_positions=np.zeros(7), n_iter=300, frame=CONTROL_FRAME)
+    default = Kinematics()
+    T = default.forward(q, frame=CONTROL_FRAME)
+    # seeded at the generating configuration: the default IK stays there (it is a solution)
+    q_def = default.inverse(T, current_joint_positions=q, n_iter=300, frame=CONTROL_FRAME)
+    assert q_def[1] < np.radians(-6.0) - 1e-3
+    q_ik = kin.inverse(T, current_joint_positions=q, n_iter=300, frame=CONTROL_FRAME)
     assert np.all(q_ik >= lo - 1e-6) and np.all(q_ik <= hi + 1e-6)
+    assert q_ik[1] >= np.radians(-6.0) - 1e-6
