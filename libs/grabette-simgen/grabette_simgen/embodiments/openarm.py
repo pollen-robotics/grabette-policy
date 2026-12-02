@@ -19,8 +19,8 @@ X = t (-12.05, -5.98, -11.45) mm, rotvec (-1.16, -0.59, -0.87) deg.
 
 Placement (openarm_gripette_simu.retarget, as convert_to_jointspace): the anchor control
 frame (frame 0) at (x, y, table_z + h0) in the robot base frame, its level frame turned by psi
-about +z; table_z = shoulder pitch axis - TABLE_BELOW_SHOULDER. One NOMINAL placement (the
-real setup) for every seed; a seed whose start is infeasible there (IK, joint margin, pedestal,
+about +z; table_z = shoulder pitch axis - the placement's table depth below it. One NOMINAL
+placement (PLACEMENTS: "t23" by default, "t19" = the plan Task 12 setup) for every seed; a seed whose start is infeasible there (IK, joint margin, pedestal,
 link-above-table checks of `Retargeter.chain`) gets the smallest bounded correction
 (`Retargeter.choose_delta` / `select_delta`), or is reported infeasible.
 """
@@ -47,6 +47,16 @@ from .floating import CAMERA_MODULE_MESH, FPS, HIDDEN_GEOM_GROUP, IMG_SIZE, TABL
 # per axis, preferred joint margin 0.1 rad.
 TABLE_BELOW_SHOULDER = 0.34
 NOMINAL_XY_PSI = (0.1375, -0.2, 15.0)
+# Named nominal placements: (table top below the shoulder pitch axis m, anchor x m, y m, psi deg).
+# "t19": the real setup above (Task 19). "t23": Task 23's re-search (convert_to_jointspace.
+# search_nominal with driver-aware IK: RIGHT_DEFAULT_JOINTS_LIMITS - 3 deg incl. r_arm_roll, wrist
+# roll ROLL_IK_LIMIT; over the roll-capped episodes + pilot_v12; table depth searched too):
+# reachable end to end 143/200 vs 65/200 for "t19". "t23_table034": the same search with the
+# table kept 0.34 m below the shoulder (106/200). See task-23-pedestal-report.md.
+PLACEMENTS = {"t23": (0.42, 0.05, -0.2875, -11.25),
+              "t23_table034": (0.34, 0.125, -0.30, -3.75),
+              "t19": (TABLE_BELOW_SHOULDER, *NOMINAL_XY_PSI)}
+DEFAULT_PLACEMENT = "t23"
 CORRECTION_DXY, CORRECTION_DPSI, CORRECTION_GRID, MARGIN_TARGET = 0.05, 15.0, 5, 0.1
 
 ROBOT_ROOT_BODY = "hfsb6_6060_750_1_step"   # the arm's root (pedestal column), at the base frame
@@ -64,7 +74,7 @@ def _quiet():
 @functools.lru_cache(maxsize=1)
 def _arm_tools():
     """(Kinematics() as the retargeting uses it, the retarget model with the pedestal proxy,
-    the base-frame table height table_z)."""
+    the base-frame height of the shoulder pitch axis)."""
     with _quiet():
         from openarm_gripette_simu.kinematics import Kinematics
         from openarm_gripette_simu.retarget import load_retarget_model
@@ -72,7 +82,7 @@ def _arm_tools():
     d = mujoco.MjData(model)
     mujoco.mj_kinematics(model, d)
     shoulder = d.xanchor[model.joint("r_arm_pitch").id]
-    return kin, model, float(shoulder[2] - TABLE_BELOW_SHOULDER)
+    return kin, model, float(shoulder[2])
 
 
 def _T(R, p) -> np.ndarray:
@@ -140,11 +150,17 @@ class OpenArmEmbodiment:
     gripper_root_body = GRIPPER_BODY
     finger_tip_geoms = ("grip_soft_tip_r_collision", "distal_soft_tip_collision")
 
-    def __init__(self, rig: Rig | None = None, nominal_xy_psi=NOMINAL_XY_PSI):
+    def __init__(self, rig: Rig | None = None, placement: str = DEFAULT_PLACEMENT):
+        """placement: a PLACEMENTS name (the nominal robot placement)."""
         from openarm_gripette_simu.retarget import DEFAULT_SCENE
+        if placement not in PLACEMENTS:
+            raise ValueError(f"unknown placement {placement!r} (known: {sorted(PLACEMENTS)})")
         self.rig = default_rig() if rig is None else rig
         self.base_scene = DEFAULT_SCENE
-        self.nominal_xy_psi = tuple(float(v) for v in nominal_xy_psi)
+        self.placement_name = placement
+        tb, *xy_psi = PLACEMENTS[placement]
+        self.table_below_shoulder = float(tb)
+        self.nominal_xy_psi = tuple(float(v) for v in xy_psi)
         self.X = control_from_pose_frame(self.rig)          # T_C_P
         self.placement: ArmPlacement | None = None          # set by place()
         self._retargeter = None
@@ -162,7 +178,12 @@ class OpenArmEmbodiment:
 
     def nominal(self):
         from openarm_gripette_simu.retarget import Placement
-        return Placement(_arm_tools()[2], *self.nominal_xy_psi)
+        return Placement(self.table_z, *self.nominal_xy_psi)
+
+    @property
+    def table_z(self) -> float:
+        """Table top height in the robot base frame."""
+        return _arm_tools()[2] - self.table_below_shoulder
 
     def place(self, scene: SceneSample, T_L_P0: np.ndarray | None = None) -> ArmPlacement:
         """Place the robot for this episode: the anchor = the control frame at the start pose
@@ -170,7 +191,7 @@ class OpenArmEmbodiment:
         nominal placement or the smallest feasible bounded correction. Stores and returns it;
         build_scene (edit_spec) then puts the base there."""
         from openarm_gripette_simu.retarget import Limits, Retargeter, world_poses
-        kin, model, table_z = _arm_tools()
+        kin, model, _ = _arm_tools()
         if self._retargeter is None:
             self._retargeter = Retargeter(kin, model, Limits())
         if T_L_P0 is None:

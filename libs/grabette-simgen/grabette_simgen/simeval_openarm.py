@@ -331,7 +331,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         s["arm"] = {
             "control_frame": self.control_frame,
             "placement": None if pl is None else {
-                "feasible": pl.feasible, "delta": None if pl.delta is None else list(pl.delta),
+                "nominal": self.emb.placement_name, "feasible": pl.feasible, "delta": None if pl.delta is None else list(pl.delta),
                 "corrected": pl.corrected, "reasons": pl.reasons,
                 "start_joint_margin": None if pl.chain is None else float(pl.chain.min_joint_margin)},
             "rejects": dict(self.rejects), "frozen": self.frozen,
@@ -479,6 +479,7 @@ def summary_extra(results: list[dict]) -> dict:
     med = (lambda xs: float(np.median(xs)) if xs else None)
     return {"arm": {
         "control_frame": valid[0]["arm"]["control_frame"] if valid else None,
+        "nominal_placement": placed[0]["arm"]["placement"].get("nominal") if placed else None,
         "placed_seeds": len(placed),
         "corrected_seeds": [r["seed"] for r in placed if r["arm"]["placement"]["corrected"]],
         "corrected_share": (sum(r["arm"]["placement"]["corrected"] for r in placed) / len(placed)) if placed else None,

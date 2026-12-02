@@ -449,9 +449,14 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
               show_default=True,
               help="openarm only: the frame the pose deltas drive. oak_l = the real stack (its "
                    "CONTROL_FRAME); pose = the dataset pose frame on the arm.")
+@click.option("--placement", type=click.Choice(["t23", "t23_table034", "t19"]), default="t23", show_default=True,
+              help="openarm only: the nominal robot placement (embodiments/openarm.py PLACEMENTS). "
+                   "t23 = Task 23's driver-limit-aware re-search (table 0.42 m below the shoulder); "
+                   "t23_table034 = the same with the table kept at 0.34 m; t19 = the previous one "
+                   "(plan Task 12 setup).")
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
-             ceiling: Path | None, embodiment: str, control_frame: str):
+             ceiling: Path | None, embodiment: str, control_frame: str, placement: str):
     """Closed-loop evaluation of a policy in TASK's generated scenes (simeval.py): success
     rate with a 95 % interval, failure reasons, mean episode time, per-episode JSON and
     sample videos."""
@@ -465,8 +470,10 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
         raise click.UsageError("give exactly one of --checkpoint / --replay")
     spec = load_task(task)
     grounding = load_grounding(task, spec)
-    emb = get_embodiment(embodiment, **_rig_kw(grounding))
+    emb = get_embodiment(embodiment, **_rig_kw(grounding),
+                         **({"placement": placement} if embodiment == "openarm" else {}))
     if embodiment == "openarm":
+        from .embodiments.openarm import PLACEMENTS
         from .simeval_openarm import OpenArmEvalEnv
 
         def make_env(*args, **kw):
@@ -507,7 +514,8 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
                        f"(>= {simeval.EVAL_SEED0}); generation/training seeds start at 0")
         timeout = simeval.TIMEOUT_S if timeout_s is None else timeout_s
         env = make_env(spec, emb, grounding, contract)
-    click.echo(f"embodiment: {embodiment}" + (f" (control frame {control_frame})" if embodiment == "openarm" else ""))
+    click.echo(f"embodiment: {embodiment}" + (f" (control frame {control_frame}, placement {placement} "
+                                              f"{PLACEMENTS[placement]})" if embodiment == "openarm" else ""))
     click.echo(f"contract: image {contract.image_hw}, gripper "
                f"{'(strategy, closure)' if contract.projection is not None else 'raw angles'}, "
                f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses")

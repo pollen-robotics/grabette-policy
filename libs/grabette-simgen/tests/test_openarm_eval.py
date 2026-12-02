@@ -77,7 +77,8 @@ def test_placement_round_trip():
     the table at table_z below it."""
     spec, g, arm, _ = _ctx()
     from grabette_simgen.embodiments.openarm import TABLE_TOP_Z, _arm_tools
-    kin, _, table_z = _arm_tools()
+    kin, _, _ = _arm_tools()
+    table_z = arm.table_z
     for seed in (simeval.EVAL_SEED0, simeval.EVAL_SEED0 + 1, 7):
         scene, _, _ = sample_episode(spec, g, seed, arm.rig)
         pl = arm.place(scene)
@@ -88,6 +89,31 @@ def test_placement_round_trip():
         assert _rot_deg(T_wP[:3, :3], T_wP_start[:3, :3]) < 0.5
         np.testing.assert_allclose(pl.T_world_base[:3, 2], [0, 0, 1], atol=1e-9)
         assert pl.T_world_base[2, 3] == pytest.approx(TABLE_TOP_Z - table_z, abs=1e-9)
+
+
+def test_named_placements():
+    """Task 23: the default nominal placement is "t23"; "t19" keeps the previous one (table 0.34 m
+    below the shoulder pitch axis, anchor (0.1375, -0.2) m, 15 deg); the base sits at the
+    placement's table depth below the table top; unknown names are rejected."""
+    from grabette_simgen.embodiments.openarm import (DEFAULT_PLACEMENT, PLACEMENTS, TABLE_TOP_Z,
+                                                     OpenArmEmbodiment, _arm_tools)
+    spec, g, arm, _ = _ctx()
+    assert DEFAULT_PLACEMENT == "t23" and arm.placement_name == "t23"
+    assert PLACEMENTS["t19"] == (0.34, 0.1375, -0.2, 15.0)
+    assert set(PLACEMENTS) == {"t23", "t23_table034", "t19"} and PLACEMENTS["t23_table034"][0] == 0.34
+    old = OpenArmEmbodiment(g.rig, placement="t19")
+    assert old.nominal().table_z == pytest.approx(_arm_tools()[2] - 0.34)
+    assert (old.nominal().x, old.nominal().y, old.nominal().psi_deg) == (0.1375, -0.2, 15.0)
+    tb, x, y, psi = PLACEMENTS["t23"]
+    n = arm.nominal()
+    assert (n.x, n.y, n.psi_deg) == (x, y, psi) and n.table_z == pytest.approx(_arm_tools()[2] - tb)
+    scene, _, _ = sample_episode(spec, g, simeval.EVAL_SEED0, arm.rig)
+    for e in (arm, old):
+        pl = e.place(scene)
+        assert pl.feasible
+        assert pl.T_world_base[2, 3] == pytest.approx(TABLE_TOP_Z - e.table_z, abs=1e-9)
+    with pytest.raises(ValueError):
+        OpenArmEmbodiment(g.rig, placement="nope")
 
 
 def test_same_scene_as_floating():
@@ -250,12 +276,13 @@ def test_cli_eval_openarm(tmp_path):
 
     from grabette_simgen.cli import main
     h = CliRunner().invoke(main, ["eval", "--help"])
-    assert "openarm" in h.output and "[default: floating]" in h.output
+    assert "openarm" in h.output and "[default: floating]" in h.output and "--placement" in h.output
     out = tmp_path / "ev"
     r = CliRunner().invoke(main, ["eval", str(RED_CUBE), "--replay", str(PILOT_GP), "--episodes", "1",
                                   "--embodiment", "openarm", "--out", str(out)])
     assert r.exit_code == 0, r.output
     s = json.loads((out / "summary.json").read_text())
     assert s["episodes"] == 1 and s["arm"]["control_frame"] == "oak_l" and s["arm"]["placed_seeds"] == 1
+    assert s["arm"]["nominal_placement"] == "t23"
     ep = json.loads(next((out / "episodes").glob("*.json")).read_text())
     assert {"rejects", "cmd_divergence", "ctrl_track_pos_mm", "flags"} <= set(ep["arm"])
