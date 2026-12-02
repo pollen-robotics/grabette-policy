@@ -173,12 +173,14 @@ def table_planes(orig_indices: list[int], raw_repo: str, cache: Path) -> dict[in
 _W: dict = {}
 
 
-def _init_worker(limits_kw: dict, n_iter: int, episodes: dict | None):
+def _init_worker(limits_kw: dict, n_iter: int, episodes: dict | None, kin_kw: dict | None = None):
+    """kin_kw: Kinematics kwargs (e.g. joint_limits=driver_ik_limits(...), orientation_weight);
+    None = Kinematics() as before."""
     from openarm_gripette_simu.kinematics import Kinematics
     from openarm_gripette_simu.retarget import Limits, Retargeter, load_retarget_model
 
     with open(os.devnull, "w") as dn, contextlib.redirect_stdout(dn), contextlib.redirect_stderr(dn):
-        _W["rt"] = Retargeter(Kinematics(), load_retarget_model(), Limits(**limits_kw), n_iter=n_iter)
+        _W["rt"] = Retargeter(Kinematics(**(kin_kw or {})), load_retarget_model(), Limits(**limits_kw), n_iter=n_iter)
     _W["eps"] = episodes
 
 
@@ -217,20 +219,37 @@ def _retarget_episode(args):
 # --------------------------------------------------------------------------- #
 
 
-def search_nominal(pool, table_z: float, n_workers: int):
-    """Coarse grid then a finer grid around the best; returns the best Placement and its score."""
+# Nominal search grids. Coarse: (x, y, psi) axes, each (start, stop, step) inclusive, m / m / deg.
+# Fine: (half-width, step) for xy (m) and psi (deg) around the coarse best.
+COARSE_AXES = ((0.05, 0.40, 0.05), (-0.40, 0.10, 0.05), (-45.0, 60.0, 15.0))
+FINE_STEPS = ((0.05, 0.0125), (15.0, 3.75))
+
+
+def _axis(start: float, stop: float, step: float) -> np.ndarray:
+    return np.arange(start, stop + step / 2, step)
+
+
+def search_nominal(pool, table_z: float, n_workers: int, coarse_axes=COARSE_AXES, fine_steps=FINE_STEPS,
+                   scores: list | None = None):
+    """Coarse grid then a finer grid around the best; returns the best Placement and its score.
+
+    coarse_axes / fine_steps: the grids (defaults: COARSE_AXES / FINE_STEPS). scores: if a
+    list, every evaluated (placement, ok, prefix) is appended to it (e.g. to check that the
+    best is not on the edge of the searched box)."""
     from openarm_gripette_simu.retarget import Placement
 
     def run(grid):
         res = pool.map(_score_nominal, grid, chunksize=max(1, len(grid) // (4 * n_workers)))
+        if scores is not None:
+            scores.extend(res)
         return max(res, key=lambda r: (r[1], r[2]))
 
-    coarse = [Placement(table_z, x, y, p) for x, y, p in itertools.product(
-        np.arange(0.05, 0.401, 0.05), np.arange(-0.40, 0.101, 0.05), np.arange(-45.0, 60.1, 15.0))]
+    coarse = [Placement(table_z, x, y, p) for x, y, p in itertools.product(*(_axis(*a) for a in coarse_axes))]
     best, ok, pf = run(coarse)
     logger.info(f"coarse nominal search ({len(coarse)}): best {best} -> {ok} as-is, prefix {pf:.2f}")
+    (hxy, sxy), (hp, sp) = fine_steps
     fine = [best.shifted(dx, dy, dp) for dx, dy, dp in itertools.product(
-        np.arange(-0.05, 0.051, 0.0125), np.arange(-0.05, 0.051, 0.0125), np.arange(-15.0, 15.1, 3.75))]
+        _axis(-hxy, hxy, sxy), _axis(-hxy, hxy, sxy), _axis(-hp, hp, sp))]
     best, ok, pf = run(fine + [best])
     logger.info(f"fine nominal search ({len(fine)}): best {best} -> {ok} as-is, prefix {pf:.2f}")
     return best, ok
