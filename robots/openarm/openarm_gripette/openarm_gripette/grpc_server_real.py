@@ -46,7 +46,7 @@ import numpy as np
 from gripette_core.arm_service import ArmServicer
 
 # Kinematics + proto stubs from the simulator package (ensures bit-for-bit match)
-from openarm_gripette_simu import Kinematics
+from openarm_gripette_simu import Kinematics, MirroredKinematics
 from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES as KIN_ARM_JOINT_NAMES
 from openarm_gripette_simu.proto import arm_pb2_grpc
 
@@ -271,7 +271,23 @@ def parse_args():
         ],
         help="Map simulator joint names to LeRobot motor names (format: sim_name=lerobot_name)",
     )
-    return p.parse_args()
+    p.add_argument(
+        "--mirror_joint_signs",
+        type=int,
+        nargs=7,
+        choices=[-1, 1],
+        default=None,
+        help="Required with --side left: the kinematics are the right-arm model "
+        "mirrored across the robot's sagittal plane, and this gives each joint's "
+        "sign on the left arm relative to the right (in --arm_joint_map order) "
+        "when both arms hold mirror-image poses. Measure it: pose both arms as "
+        "mirror images with every joint clearly away from 0, read both with "
+        "read_arm_state.py, and take sign(left / right) per joint.",
+    )
+    args = p.parse_args()
+    if (args.side == "left") != (args.mirror_joint_signs is not None):
+        p.error("--mirror_joint_signs is required with --side left, and only valid with it")
+    return args
 
 
 def main():
@@ -320,11 +336,13 @@ def main():
         f"Loading kinematics (placo + URDF from openarm_gripette_model), "
         f"frame-task weights pos={args.ik_position_weight} orient={args.ik_orientation_weight}"
     )
-    kin = Kinematics(
-        position_weight=args.ik_position_weight,
-        orientation_weight=args.ik_orientation_weight,
-    )
-    logger.info("Kinematics loaded")
+    weights = dict(position_weight=args.ik_position_weight,
+                   orientation_weight=args.ik_orientation_weight)
+    if args.mirror_joint_signs:
+        kin = MirroredKinematics(args.mirror_joint_signs, **weights)
+    else:
+        kin = Kinematics(**weights)
+    logger.info(f"Kinematics loaded (mirror_joint_signs={args.mirror_joint_signs})")
 
     # ---- gRPC server ----
     # SINGLE-INSTANCE GUARD. gRPC enables SO_REUSEPORT by default on Linux, so a

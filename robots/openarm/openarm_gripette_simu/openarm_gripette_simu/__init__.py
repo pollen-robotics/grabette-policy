@@ -12,6 +12,7 @@ import importlib
 _EXPORTS = {
     "Simulation": ".simulation",
     "Kinematics": ".kinematics",
+    "MirroredKinematics": ".kinematics",
     "FisheyeCamera": ".camera",
     "SimulationServer": ".server",
     "IKFeasibilityChecker": ".ik_feasibility",

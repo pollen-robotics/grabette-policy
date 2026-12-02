@@ -17,6 +17,7 @@ from openarm_gripette_simu.kinematics import (
     CONTROL_FRAME,
     ROLL_IK_LIMIT,
     Kinematics,
+    MirroredKinematics,
 )
 
 ROLL_IDX = ARM_JOINT_NAMES.index("r_wrist_roll")
@@ -144,6 +145,31 @@ def test_wrist_roll_matches_real_arm(kin, mj, source):
     axis = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
     axis /= np.linalg.norm(axis)
     assert axis[1] < -0.95, f"+roll rotates oak_l about {axis.round(2)} (expected ~[0, -1, 0])"
+
+
+def test_mirrored_left_arm(kin, mj):
+    """The left model is the right one reflected across the xz plane: positions
+    get y -> -y, frames stay right-handed, and IK inverts FK in left joint space."""
+    signs = np.array([-1, -1, 1, 1, -1, 1, -1])
+    left = MirroredKinematics(signs)
+    q_right = np.array([-1.03, 0.2, 0.1, 1.8, 0.15, 0.2, 0.8])
+    T_right = kin.forward(q_right)
+    T_left = left.forward(signs * q_right)
+    assert T_left[:3, 3] == pytest.approx(T_right[:3, 3] * [1, -1, 1], abs=1e-9)
+    assert np.linalg.det(T_left[:3, :3]) == pytest.approx(1.0)
+    # The optical axis (oak_l z) is reflected like any world vector.
+    assert T_left[:3, 2] == pytest.approx(T_right[:3, 2] * [1, -1, 1], abs=1e-2)
+
+    model, _ = mj
+    for q_star in _random_configs(model, 5, seed=3, shrink=0.7):
+        q_star = signs * q_star
+        q = left.inverse(left.forward(q_star), current_joint_positions=q_star + 0.05)
+        T, T_star = left.forward(q), left.forward(q_star)
+        assert np.linalg.norm(T[:3, 3] - T_star[:3, 3]) < 1e-3
+        assert _rot_err_deg(T[:3, :3], T_star[:3, :3]) < 0.5
+
+    with pytest.raises(ValueError):
+        MirroredKinematics([1, -1, 1])
 
 
 def test_ik_keeps_mimic_coupled(kin):
