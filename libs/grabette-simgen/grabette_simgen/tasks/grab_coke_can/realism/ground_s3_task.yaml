@@ -1,0 +1,44 @@
+# Grounding input of asset set s3 (Task 11b), NOT a generation task: `simgen ground --task`
+# for the blue-box demos (glannuzel/red-cube-blue-box-4, white-table kitchen episodes). Same
+# cube as task.yaml; the tray is that dataset's BLUE tray, so its colour and size differ:
+# rgba = a saturated blue (real tray hue ~105-110 OpenCV), size = the hand-set blue tray of
+# the earlier red-cube-blue-box task (before Task 10d; not measured). realism_build reads
+# these objects from the grounding meta ("task_objects"): it masks blue out of the table
+# mosaic and does not use the tray colour for the look (the sim tray stays green).
+# The export is labelled 50 fps but its frames come at ~28.2 fps (one per depth frame), so it is
+# grounded with `simgen ground ... --fps 28.2` (meta "fps" 28.2, "fps_labelled" 50).
+name: red_cube_blue_tray_ground_s3
+language: "Put a red cube in a blue box"
+frame: level_start
+objects:
+  cube:
+    shape: box
+    size: [0.025, 0.025, 0.025]
+    mass: 0.015
+    rgba: [0.85, 0.15, 0.1, 1]
+    friction: [0.8, 0.01, 0.001]
+    detect: {method: color}
+  tray:
+    shape: tray
+    base: [0.165, 0.100]
+    top: [0.180, 0.120]
+    height: 0.030
+    wall: 0.002
+    rgba: [0.05, 0.3, 0.8, 1]
+    fixed: true
+    detect: {method: color}
+placement:
+  cube: {from_grounding: object_pose, inflate: 1.2}
+  tray: {from_grounding: target_pose, inflate: 1.2, min_distance: {cube: 0.15}}
+environment:
+  table: {size: [0.8, 1.2], height_from_grounding: true}
+solver:
+  - pick: {object: cube, style: grounding}
+  - place: {object: cube, target: tray, style: grounding}
+success:
+  all:
+    - inside: {object: cube, container: tray}
+    - released: cube
+    - settled: {object: cube, vel_below: 0.02}
+embodiments: [floating]
+cameras: [wrist]
