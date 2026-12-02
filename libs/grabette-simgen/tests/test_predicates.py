@@ -135,7 +135,7 @@ def test_scene_index_gripper_fields(tmp_path):
         '<geom name="tip_b" type="sphere" size="0.01"/></body></body></worldbody>'))
     model, idx = build_scene(spec, world_xml, scene, None)
     assert idx.gripper_bodies == [model.body("arm").id, model.body("finger").id]
-    assert idx.finger_tip_geoms == (model.geom("tip_a").id, model.geom("tip_b").id)
+    assert idx.finger_tip_geoms == ([model.geom("tip_a").id], [model.geom("tip_b").id])
     # real contact: cube moved onto the finger tips -> grasped, not released
     data = mujoco.MjData(model)
     adr = model.jnt_qposadr[idx.joint["cube"]]

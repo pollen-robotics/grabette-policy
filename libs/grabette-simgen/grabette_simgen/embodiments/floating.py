@@ -93,8 +93,9 @@ class FloatingGripette:
     fps = FPS                    # control / record rate (replay checks the dataset's against it)
     strip_bodies = ("table", "red_cube")
     gripper_root_body = "grabette_root"
-    # Collision geoms of the two soft tips; unnamed in the XML, named by edit_spec.
-    finger_tip_geoms = ("grip_soft_tip_r_collision", "distal_soft_tip_collision")
+    # Collision geoms of the two soft tips (thumb, finger): each pad is a set of CoACD convex
+    # hulls named <mesh>_hull0, _hull1, ... by gen_floating_scene (Task 22; scene.tip_geoms).
+    finger_tip_geoms = ("grip_soft_tip_r_hull", "distal_soft_tip_hull")
 
     def __init__(self, rig: Rig | None = None):
         self.rig = default_rig() if rig is None else rig
@@ -104,19 +105,12 @@ class FloatingGripette:
 
     # --- scene ------------------------------------------------------------
     def edit_spec(self, ms: mujoco.MjSpec) -> None:
-        """Name the finger-tip collision geoms (meshes grip_soft_tip_r / distal_soft_tip),
-        cap the finger actuators' torque at GRIP_TORQUE_CAP and hide the wrist camera's own
+        """Cap the finger actuators' torque at GRIP_TORQUE_CAP and hide the wrist camera's own
         module from the render (CAMERA_MODULE_MESH -> HIDDEN_GEOM_GROUP)."""
         module = [g for g in ms.geoms if g.meshname == CAMERA_MODULE_MESH]
         if len(module) != 1:
             raise ValueError(f"expected one geom on mesh '{CAMERA_MODULE_MESH}', got {len(module)}")
         module[0].group = HIDDEN_GEOM_GROUP
-        for name in self.finger_tip_geoms:
-            mesh = name.removesuffix("_collision")
-            hits = [g for g in ms.geoms if g.meshname == mesh and g.contype != 0]
-            if len(hits) != 1:
-                raise ValueError(f"expected one collision geom on mesh '{mesh}', got {len(hits)}")
-            hits[0].name = name
         for act, cap in GRIP_TORQUE_CAP.items():
             a = ms.actuator(act)
             a.forcelimited = mujoco.mjtLimited.mjLIMITED_TRUE

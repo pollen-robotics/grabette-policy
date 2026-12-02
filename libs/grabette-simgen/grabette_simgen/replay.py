@@ -189,7 +189,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     pen = {"depth": 0.0, "geom": None, "frame": None}
     tip_xyz, obj_xyz, lift, gap, in_rect, T_root = [], [], [], [], [], []
     hx, hy, _ = _container_rect(idx, target)
-    pads = {}                                    # soft-tip collision geom -> distance at kc
+    pads = {}                                    # finger tip index -> its distance to the object at kc
     # gripper-target contacts (Task 10d: a misplaced sim tray shows up as the real path hitting it)
     grip_geoms = set(np.nonzero(np.isin(model.geom_bodyid, idx.gripper_bodies))[0].tolist())
     target_geoms = set(idx.geoms[target])
@@ -203,9 +203,9 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
                 tray_hit.append(k)
                 break
         if k == kc:                              # each pad's signed distance to the cube
-            for t in idx.finger_tip_geoms:
-                pads[t] = min(mujoco.mj_geomDistance(s.model, d, t, c, 0.1, None)
-                              for c in idx.geoms[obj])
+            for i, tip in enumerate(idx.finger_tip_geoms):     # each pad: its nearest collision geom
+                pads[i] = min(mujoco.mj_geomDistance(s.model, d, t, c, 0.1, None)
+                              for t in tip for c in idx.geoms[obj])
         for o in picked:
             max_lift[o] = max(max_lift[o], float(d.xpos[idx.body[o]][2] - idx.spawn_z[o]))
         top = float(d.geom_xpos[table][2] + s.model.geom_size[table][2])
@@ -255,7 +255,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     hold_err = obj_xyz[kc] - (T_root[kc] @ tip_h)[:3, 3]
     onset = int(e["grip_onset_frame"])
     close_win = slice(onset, min(len(gap), kc + round(GRIP_POST_S * fps) + 1))
-    pad_th, pad_fi = (pads[t] for t in idx.finger_tip_geoms)   # thumb, finger (embodiment order)
+    pad_th, pad_fi = pads[0], pads[1]            # thumb, finger (embodiment order)
     if pen["geom"] is None:
         pen_mesh = ""
     else:

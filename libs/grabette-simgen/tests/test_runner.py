@@ -137,7 +137,7 @@ def test_grasp_is_pinch():
     k_last = max(i for i, w in enumerate(plan.waypoints) if w.grip == "track")
     t_lift = plan.waypoints[k_last].t
     tips = idx.finger_tip_geoms
-    site_of = {tips[0]: model.site("thumb_tip").id, tips[1]: model.site("finger_tip").id}
+    site_of = {g: model.site(s).id for tip, s in zip(tips, ("thumb_tip", "finger_tip")) for g in tip}
     root = model.body("grabette_root").id
     cube = set(idx.geoms["cube"])
     gripper = set(idx.gripper_bodies)
@@ -167,7 +167,8 @@ def test_grasp_is_pinch():
     assert per_frame
     for k, touching, far in per_frame:
         names = {model.geom(g).name for g in touching}
-        assert touching == set(tips), f"frame {k}: gripper geoms on the cube: {names}"
+        assert touching <= set(site_of) and all(touching & set(tip) for tip in tips), \
+            f"frame {k}: gripper geoms on the cube: {names}"
         assert not far, f"frame {k}: contacts away from the tips: {far}"
 
 
@@ -188,9 +189,12 @@ def test_head_camera_not_implemented():
         run_episode(spec, get_embodiment("floating"), 0, render=False)
 
 
-def test_openarm_not_implemented():
-    with pytest.raises(NotImplementedError, match="openarm"):
-        get_embodiment("openarm")
+def test_get_embodiment_names():
+    """openarm is implemented since Task 19 (f8b0600; this test asserted NotImplementedError
+    before); an unknown name is an error."""
+    assert get_embodiment("openarm").name == "openarm"
+    with pytest.raises(KeyError, match="unknown embodiment"):
+        get_embodiment("nope")
 
 
 def test_check_cli_passes():

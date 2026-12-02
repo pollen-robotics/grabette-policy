@@ -40,7 +40,27 @@ class SceneIndex:
     object_specs: dict[str, Any] = field(default_factory=dict)   # name -> ObjectSpec
     spawn_z: dict[str, float] = field(default_factory=dict)      # body z in world at build
     gripper_bodies: list[int] = field(default_factory=list)      # gripper root + descendants
-    finger_tip_geoms: tuple[int, int] | None = None
+    # per finger tip (thumb, finger): its collision geoms (one, or a pad's convex hulls)
+    finger_tip_geoms: tuple[list[int], list[int]] | None = None
+
+
+def tip_geoms(model: mujoco.MjModel, name: str) -> list[int]:
+    """The collision geoms of one finger tip of `Embodiment.finger_tip_geoms`: the geom
+    `name`, or else the geoms `name0`, `name1`, ... (a pad decomposed into convex hulls,
+    Task 22). An error if there is none."""
+    try:
+        return [model.geom(name).id]
+    except KeyError:
+        pass
+    ids = []
+    while True:
+        try:
+            ids.append(model.geom(f"{name}{len(ids)}").id)
+        except KeyError:
+            break
+    if not ids:
+        raise ValueError(f"finger tip '{name}': no geom '{name}' nor '{name}0', '{name}1', ...")
+    return ids
 
 
 def _mat_to_quat(R: np.ndarray) -> np.ndarray:
@@ -134,7 +154,7 @@ def build_scene(spec: TaskSpec, emb: "Embodiment", scene: "SceneSample",
                 index.gripper_bodies.append(b)
     tips = getattr(emb, "finger_tip_geoms", None)
     if tips is not None:
-        index.finger_tip_geoms = (model.geom(tips[0]).id, model.geom(tips[1]).id)
+        index.finger_tip_geoms = (tip_geoms(model, tips[0]), tip_geoms(model, tips[1]))
 
     # Spawn heights (body origin z in world) for `lifted`.
     data = mujoco.MjData(model)

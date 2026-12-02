@@ -17,7 +17,8 @@ class Embodiment(Protocol):
     base_scene: Path                  # scene XML whose task bodies get stripped
     strip_bodies: tuple[str, ...]
     # Optional (read with getattr default None): gripper root body name and the
-    # two finger-tip collision geom names, used by the grasped/released predicates.
+    # two finger-tip collision geom names, used by the grasped/released predicates (a name
+    # may also stand for a pad's convex hulls `name0`, `name1`, ...: scene.tip_geoms).
     gripper_root_body: str | None
     finger_tip_geoms: tuple[str, str] | None
     # Optional: the recording rig (rig.Rig) whose pose frame / scene / intrinsics it uses.

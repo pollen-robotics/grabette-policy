@@ -95,7 +95,7 @@ def grasped(model, data, idx, object: str) -> bool:
     """Object touches both finger tips (false without a gripper)."""
     if idx.finger_tip_geoms is None:
         return False
-    return all(_touching(data, idx.geoms[object], [t]) for t in idx.finger_tip_geoms)
+    return all(_touching(data, idx.geoms[object], t) for t in idx.finger_tip_geoms)
 
 
 def evaluate_success(spec, model, data, idx) -> tuple[bool, dict[str, bool]]:

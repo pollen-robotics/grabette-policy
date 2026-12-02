@@ -37,25 +37,29 @@
  ],
  "collision_hulls": {
   "source": "grabette_simgen/assets/collision_hulls/hulls.json",
+  "pad_hulls_vs_world": [
+   "grip_soft_tip_r",
+   "distal_soft_tip"
+  ],
   "link_hulls_vs_world": [
    "proximal_bend_r",
    "proximal_shell_r",
    "distal_r"
   ],
   "self_hulls": [
-   "grip_r",
-   "grip_soft_tip_r",
-   "distal_soft_tip"
+   "grip_r"
   ],
+  "pad_pad_pairs": false,
+  "pad_solref": "0.005 1",
   "hulls": {
    "proximal_bend_r": 32,
    "proximal_shell_r": 22,
    "distal_r": 49,
    "grip_r": 71,
-   "grip_soft_tip_r": 27,
-   "distal_soft_tip": 37
+   "grip_soft_tip_r": 156,
+   "distal_soft_tip": 156
   },
-  "self_collision_pairs": 196,
+  "self_collision_pairs": 598,
   "pair_prune_m": 0.004
  },
  "urdf": {
