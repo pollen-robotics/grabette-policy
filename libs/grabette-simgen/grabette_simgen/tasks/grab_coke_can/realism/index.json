@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "sets": [
+  "s1",
+  "s2",
+  "s3"
+ ],
+ "files": {
+  "s1/table.png": "17101dfc006b8f45b013944b32fb3b1f268a9ba0c6f078e4e45ed359e94d1cb1",
+  "s1/panorama.jpg": "1b093924ea712eb1f6f09c89bf5dd9c644158914427b0ad481c87ef715274e58",
+  "s1/look.json": "298fc251bfeba3a7a9c16ff0f19cc5d05c29d6901b45ce532422e98bbc4fb0e8",
+  "s2/table.png": "15c7f7ab0d258ae702fc072e8c41963719c26bcc2654e8cd976134fa8e0e1e7f",
+  "s2/panorama.jpg": "8a86a3be330b754542a1ed830a29723055d88f1576c48f60b6ee861339ee81c3",
+  "s2/look.json": "1ef68f7c21525019178193846b0a1c0da5135aa0db4c614ec44a401770cf515a",
+  "s3/table.png": "b876c1852e11722c515238b4212894c38fbe109f3e5c1fa290c46d7b48502fe1",
+  "s3/panorama.jpg": "715c909356249be625ac789ed5fd0950a744fac9588b99fdc5ef8a0d360b166f",
+  "s3/look.json": "ce90a8c95a6ca7ec2fe33ade5b2edd2d1006820f3bbec3dd66b3fefbbc6ac5d4"
+ }
+}
