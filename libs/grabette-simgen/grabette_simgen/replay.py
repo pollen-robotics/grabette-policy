@@ -149,8 +149,12 @@ def failure_type(ok: bool, detail: dict, max_lift: float, tip_dist, lift, in_rec
     return "other"
 
 
-def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> tuple[bool, dict]:
+def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb,
+                   grip_real: np.ndarray | None = None) -> tuple[bool, dict]:
     """Replay clean episode `episode_id` (a kept grounding episode) in its own scene.
+    grip_real (N, 2), optional: the real (proximal, distal) finger commands to replay instead
+    of the recorded angles, e.g. a grasp-projected conversion's decoded actions (Task 22: on
+    the accurate pad hulls the recorded angles are the touching angles, no squeeze).
 
     Returns (success, info); info = {"predicates", "reason" (None | "not_lifted:<obj>"
     | "failed:<pred>+..."), "max_table_penetration" (m, reported only), "max_lift",
@@ -175,7 +179,7 @@ def replay_episode(spec, grounding, clean_root: Path, episode_id: int, emb) -> t
     model, idx = build_scene(spec, emb, scene, None)
     sim = emb.make_sim(model)
     emb.reset(sim, scene)
-    plan = replay_plan(T_L, a[:, 6:8], fps)
+    plan = replay_plan(T_L, a[:, 6:8] if grip_real is None else np.asarray(grip_real, dtype=float), fps)
 
     picked = [p["object"] for call in spec.solver for n, p in call.items() if n == "pick"]
     obj = picked[0]

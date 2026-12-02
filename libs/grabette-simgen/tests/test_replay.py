@@ -146,22 +146,27 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # finger COMMAND instead of the recorded angles still failed (command - achieved at the
 # hold ~ -0.04 rad: no lost squeeze), so the recorded actions are not the cause. With the
 # fixture grounded with the spec (vision object pose, 13 mm off): passes. Marker removed.
-# Task 22: fails (not_lifted, max lift 3 mm) only with BOTH the roll cap and the accurate pad
-# hulls (scratch roundtrip_diag.py, seed 0: cap + new pads fails; cap + old pads, no cap +
-# new pads, no cap + old pads all pass). Both pads touch at the contact frame (thumb 0.0,
-# finger -0.03 mm) and the regrounded cube is 3.5 mm off the hold point; the generated
-# episode itself succeeds and the 20 pilot_v14_eye20 raw replays (no regrounding) all lift.
-# Likely: the capped grasp tilts the pinch line further down (Task 20: elevation p50 -5.5 deg
-# at the demo roll, -8 deg at -30) and the accurate pads no longer overfill, so the
-# regrounding error is no longer absorbed (not isolated further). Strict
-# xfail: a known grasp-margin loss, reported (task-22 report), not fixed here.
-@pytest.mark.xfail(strict=True, reason="roll cap + accurate pads: seed-0 regrounded replay slips "
-                                       "(not_lifted); task-22 report")
-def test_replay_roundtrip_synthetic(roundtrip):
-    """Replaying a successful scripted episode from its own grounding succeeds."""
-    from grabette_simgen.replay import replay_episode
+# Task 22: failed with the RECORDED angles (not_lifted, max lift 3 mm) on the accurate pad hulls.
+# Cause (review round 2, scratch grip_cmd_check.py): a recorded angle is where the pads just
+# touch the cube, so replaying it gives no squeeze (thumb 0.0 N, finger 1.0 N at contact + 0.5 s;
+# commanded = actual 53 deg); the old single-hull pads overfilled by ~4 mm and turned the same
+# angle into a squeeze. The policies command the grasp projection (closure 1 -> full travel,
+# the torque cap squeezes): replayed that way the episode lifts (16-18 N per pad at 1.6 N.m,
+# 8-9 N at 0.8 N.m), so the roundtrip replays the projected gripper (user decision).
+def test_replay_roundtrip_synthetic(roundtrip, tmp_path):
+    """Replaying a successful scripted episode from its own grounding succeeds, with the gripper
+    as the policies command it: the clean data grasp-projected (grasp_projection_convert) and
+    decoded (GraspProjection.decode)."""
+    from grabette_dataset_tools.grasp_projection import GraspProjection
+    from grabette_dataset_tools.grasp_projection_convert import convert_dataset
+    from grabette_simgen.replay import _read_clean, replay_episode
     spec, emb, rec, info, gr, ds = roundtrip
-    ok, rinfo = replay_episode(spec, gr, ds, 0, emb)
+    gp = tmp_path / "graspproj"
+    convert_dataset(Path(ds), gp)
+    actions, _, _ = _read_clean(gp)
+    proj = GraspProjection()
+    q = np.array([proj.decode(float(s), float(c)) for s, c in actions[0][:, 6:8]])
+    ok, rinfo = replay_episode(spec, gr, ds, 0, emb, grip_real=q)
     assert ok, rinfo["reason"]
     assert rinfo["max_table_penetration"] < 1e-3          # the scripted path cleared the table
 
