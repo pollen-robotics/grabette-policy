@@ -141,6 +141,7 @@ def _scene():
                        start_T_L=np.eye(4), table_h0=0.2)
 
 
+@pytest.mark.needs_library
 def test_randomization_camera_rotation():
     from grabette_simgen.randomize import sample_randomization
     from grabette_simgen.spec import load_task
@@ -166,6 +167,7 @@ def test_randomization_camera_rotation():
     assert any(np.array_equal(draw(3, cfg=off), b) for b in mounts)  # no jitter: a unit mount
 
 
+@pytest.mark.needs_library
 def test_camera_rotation_leaves_parent_stream_unchanged():
     """The mount draw uses a spawned child stream: the episode rng's later draws and every
     other sampled quantity are identical to a draw without camera noise (= pre-10a-mount)."""
@@ -187,6 +189,7 @@ def test_camera_rotation_leaves_parent_stream_unchanged():
         np.testing.assert_array_equal(a_rng.random(8), b_rng.random(8))   # parent stream
 
 
+@pytest.mark.needs_library
 def test_build_scene_rejects_both_mounts(tmp_path):
     from grabette_simgen.embodiments import get_embodiment
     from grabette_simgen.randomize import sample_randomization
@@ -201,6 +204,7 @@ def test_build_scene_rejects_both_mounts(tmp_path):
         build_scene(spec, get_embodiment("floating"), scene, rand)
 
 
+@pytest.mark.needs_library
 def test_apply_to_model_rotates_camera():
     from grabette_simgen.randomize import apply_to_model, sample_randomization
     from grabette_simgen.spec import load_task
@@ -215,6 +219,7 @@ def test_apply_to_model_rotates_camera():
     np.testing.assert_allclose(a.cam_quat[cam], b.cam_quat[cam], atol=1e-12)
 
 
+@pytest.mark.needs_library
 def test_replay_scene_uses_episode_device_mount_without_jitter():
     """replay.scene_from_episode carries the episode device's mount; build_scene applies it
     exactly (no randomization in replay)."""
@@ -239,6 +244,7 @@ def test_replay_scene_uses_episode_device_mount_without_jitter():
     assert scene_from_episode(spec, e).cam0_mount_deg is None       # no rig: nominal
 
 
+@pytest.mark.needs_library
 def test_run_episode_records_camera_rotation():
     """Generation draws the mount from the embodiment rig's measured units + jitter and
     records it in the randomization info."""

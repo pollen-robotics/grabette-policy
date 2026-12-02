@@ -89,6 +89,7 @@ def test_eval_seeds_held_out():
         assert max(seeds) < simeval.EVAL_SEED0
 
 
+@pytest.mark.needs_library
 def test_seed_is_the_generate_scene():
     """A seed samples the same scene, randomization (look, light rig, distractors, camera
     mount) as generate, and the eval env builds that scene."""
@@ -158,6 +159,7 @@ def test_replay_pilot_episodes(tmp_path):
     assert json.loads((tmp_path / "summary.json").read_text())["replay_dataset"] == str(PILOT_RAW)
 
 
+@pytest.mark.needs_library
 def test_eval_servo_model_is_eval_only():
     """The provisional servo model (finger cap, command speed) applies to the eval env's
     model only: a scene built for generation keeps GRIP_TORQUE_CAP and its ramps."""
@@ -323,6 +325,7 @@ def test_resize_like_dataset():
     assert simeval.resize_like_dataset(img, None) is img
 
 
+@pytest.mark.needs_library
 def test_table_contact_recorded_not_terminating(monkeypatch):
     """A table penetration > 1 mm during a policy episode is recorded (frames, depth, first
     time) and does not end the episode (generation's 1 mm gate is a data-quality gate)."""
