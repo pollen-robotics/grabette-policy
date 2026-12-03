@@ -1,0 +1,233 @@
+# geometry (snapshot_geom.py)
+arm/P_source                     before [0.0] after [1.0]
+arm/camera                          0.0005 mm   0.0006 deg
+arm/finger_tip                      0.0016 mm   0.0006 deg
+arm/gripper_center                  0.0009 mm   0.0006 deg
+arm/kin_control_in_P               17.6609 mm   1.5703 deg
+arm/thumb_tip                       0.0009 mm   0.0006 deg
+floating/Y                          0.0000 mm   0.0000 deg
+floating/pose_correction         before [0.018362, -0.002973, -0.013497, 1.164264, 0.59306, 0.871489] after [0.018362, -0.002973, -0.013497, 1.164264, 0.59306, 0.871489]
+floating/q0/finger_tip              0.0000 mm   0.0000 deg
+floating/q0/grip                    0.0000 mm   0.0000 deg
+floating/q0/gripper_center          0.0000 mm   0.0000 deg
+floating/q0/thumb_tip               0.0000 mm   0.0000 deg
+floating/q1/finger_tip              0.0000 mm   0.0000 deg
+floating/q1/grip                    0.0000 mm   0.0000 deg
+floating/q1/gripper_center          0.0000 mm   0.0000 deg
+floating/q1/thumb_tip               0.0000 mm   0.0000 deg
+floating/q2/finger_tip              0.0000 mm   0.0000 deg
+floating/q2/grip                    0.0000 mm   0.0000 deg
+floating/q2/gripper_center          0.0000 mm   0.0000 deg
+floating/q2/thumb_tip               0.0000 mm   0.0000 deg
+scene/arm_sha256                 same
+scene/floating_sha256            changed
+gate default fingers0: |d gap| max 4.405 mm, p50 0.000 mm; same closest pair 299/300; refused (< 10 mm) before 128 after 128
+      1 x closest pair ('hfsb6_6060_750_1_step', 'j7_e_2_step') -> ('base_link', 'r_link7')
+gate default fingers1: |d gap| max 4.405 mm, p50 0.000 mm; same closest pair 299/300; refused (< 10 mm) before 128 after 128
+      1 x closest pair ('hfsb6_6060_750_1_step', 'j7_e_2_step') -> ('base_link', 'r_link7')
+gate none    fingers0: |d gap| max 4.405 mm, p50 0.000 mm; same closest pair 299/300; refused (< 10 mm) before 300 after 300
+      1 x closest pair ('hfsb6_6060_750_1_step', 'j7_e_2_step') -> ('base_link', 'r_link7')
+gate none    fingers1: |d gap| max 4.405 mm, p50 0.000 mm; same closest pair 299/300; refused (< 10 mm) before 300 after 300
+      1 x closest pair ('hfsb6_6060_750_1_step', 'j7_e_2_step') -> ('base_link', 'r_link7')
+
+# replay floating (eval_diff.py)
+100000 identical
+100005 identical
+100011 identical
+100018 max_table_penetration 0.00034056223394218765 -> 0.00034056223395223517
+100023 identical
+100028 identical
+100033 identical
+100039 identical
+100048 identical
+100053 identical
+100058 identical
+100063 max_lift {"cube": 0.1582151401808961} -> {"cube": 0.15821533024399237}; track_pos_mm {"p50": 0.592142276391234, "p95": 10.235874150733183, "max": 10.842038562925781} -> {"p50": 0.5923501581087748, "p95": 10.235874157454939, "max": 10.842041365478133}; max_table_penetration 3.1833801805714046e-06 -> 3.183380178461981e-06
+100070 identical
+100075 identical
+100080 max_lift {"cube": 0.11659016193002009} -> {"cube": 0.11659016193008787}; track_pos_mm {"p50": 0.6602135580889449, "p95": 11.748284974250856, "max": 16.050347918056726} -> {"p50": 0.6602135580889541, "p95": 11.748284974250847, "max": 16.050347918056534}
+100085 identical
+100090 identical
+100097 max_table_penetration 6.936127525425384e-05 -> 6.936127522683133e-05
+100102 identical
+100107 identical
+success 17/20 -> 17/20; identical episodes 16/20
+
+# replay arm_stored (eval_diff.py)
+100000 max_lift {"cube": 0.12747699955595404} -> {"cube": 0.1239885745317747}; track_pos_mm {"p50": 5.947518121977696, "p95": 24.913409345202787, "max": 29.207323801054297} -> {"p50": 1.8389097417247604, "p95": 20.455260224542375, "max": 22.75601484025503}; max_table_penetration 0.0 -> 1.614546267925121e-05; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.92 -> 1.84 mm
+100005 max_lift {"cube": 0.10527606574014292} -> {"cube": 0.10434970240480657}; track_pos_mm {"p50": 5.6147096528282985, "p95": 40.40674606136143, "max": 46.74241070266509} -> {"p50": 1.7271966462495933, "p95": 35.4675342362616, "max": 42.18658437666248}; max_table_penetration 0.0004150664145971539 -> 0.0; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.02 -> 1.73 mm
+100011 max_lift {"cube": 0.1438596249655733} -> {"cube": 0.1428608532827712}; track_pos_mm {"p50": 8.037970665281897, "p95": 30.65831447302722, "max": 38.441966093368336} -> {"p50": 1.9464967494696634, "p95": 24.358813561003238, "max": 33.38453350646549}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.93 -> 1.95 mm
+100018 max_lift {"cube": 0.11542318909345128} -> {"cube": 0.11102912592642339}; track_pos_mm {"p50": 13.447619701877409, "p95": 33.251268390141675, "max": 40.46960257936966} -> {"p50": 2.1875858384082676, "p95": 32.92993847049307, "max": 41.910494339396394}; max_table_penetration 0.0004467688256012403 -> 3.9918797512861204e-05; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.44 -> 2.19 mm
+100023 max_lift {"cube": 0.11819406937220772} -> {"cube": 0.11225445650055754}; track_pos_mm {"p50": 13.842428550871357, "p95": 44.035288968005275, "max": 52.45918945466044} -> {"p50": 2.1553523863800503, "p95": 33.5069599645384, "max": 45.86045146567903}; max_table_penetration 1.5373088549763825e-05 -> 6.574134574655055e-05; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.05 -> 2.16 mm
+100028 max_lift {"cube": 0.1173014029911244} -> {"cube": 0.11359015856940258}; track_pos_mm {"p50": 12.530845973677923, "p95": 31.243915472521305, "max": 33.80552292300625} -> {"p50": 1.7058666639453923, "p95": 30.07869628999701, "max": 35.324720953938815}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.68 -> 1.71 mm
+100033 max_lift {"cube": 0.10842718443174854} -> {"cube": 0.10823515082915841}; track_pos_mm {"p50": 13.162140374924558, "p95": 39.966671237748415, "max": 44.494754964827564} -> {"p50": 1.940821281410498, "p95": 29.16830852755243, "max": 32.38158992511587}; max_table_penetration 2.201668574713933e-05 -> 0.0003032853630292043; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.21 -> 1.94 mm
+100039 max_lift {"cube": 0.13494555223913107} -> {"cube": 0.13128326792669842}; track_pos_mm {"p50": 10.238361621753072, "p95": 38.09175727981063, "max": 42.59623151462788} -> {"p50": 1.835117026696595, "p95": 31.002386128969956, "max": 35.733537603454835}; max_table_penetration 0.0003789498039139527 -> 0.0002806922770590692; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.89 -> 1.83 mm
+100048 True/None -> False/timeout:failed:inside; max_lift {"cube": 0.05259509268186191} -> {"cube": 0.10415527963916132}; track_pos_mm {"p50": 25.865885327519038, "p95": 66.9713566051437, "max": 67.31460035890943} -> {"p50": 4.276011126784318, "p95": 59.68743275456003, "max": 63.87859359130799}; max_table_penetration 0.0 -> 0.001309939381746339; gate gap 3.33 -> 7.68 mm; ctrl track p50 22.65 -> 4.28 mm
+100053 max_lift {"cube": 0.10573703555529645} -> {"cube": 0.1006457848204792}; track_pos_mm {"p50": 10.806303905779714, "p95": 41.45466671386329, "max": 44.01335712109046} -> {"p50": 1.9699115468482056, "p95": 32.34541027402175, "max": 35.4149938140804}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.93 -> 1.97 mm
+100058 False/timeout:not_lifted:cube -> True/None; max_lift {"cube": 0.015830059450910927} -> {"cube": 0.0982801903260726}; track_pos_mm {"p50": 5.746896530150723, "p95": 30.718855485771112, "max": 39.462593725423375} -> {"p50": 2.5712487098126826, "p95": 28.53241598972619, "max": 37.23837914014431}; max_table_penetration 0.0002394304178645057 -> 0.0002748332453497704; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.33 -> 2.57 mm
+100063 max_lift {"cube": 0.15271319814287865} -> {"cube": 0.15049733939412102}; track_pos_mm {"p50": 12.750638136163289, "p95": 40.2525538298594, "max": 46.94938973464708} -> {"p50": 2.2235848092702732, "p95": 31.013606816240504, "max": 34.66289478039873}; max_table_penetration 1.409966024323861e-06 -> 6.1886456178550375e-06; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.15 -> 2.22 mm
+100070 max_lift {"cube": 0.11883732122930357} -> {"cube": 0.11503532299301955}; track_pos_mm {"p50": 13.621054134949754, "p95": 30.599603795016126, "max": 32.5602240513716} -> {"p50": 1.8397972647642287, "p95": 30.170377436491357, "max": 34.47283191330064}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.12 -> 1.84 mm
+100075 max_lift {"cube": 0.1103078124146954} -> {"cube": 0.1081794423384887}; track_pos_mm {"p50": 9.860633365020576, "p95": 36.99896559334752, "max": 40.04398813417197} -> {"p50": 2.680475803207501, "p95": 30.107853913716948, "max": 38.146772821870435}; max_table_penetration 0.00046564137742471923 -> 0.0004842793809406998; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.73 -> 2.68 mm
+100080 max_lift {"cube": 0.10892415797831989} -> {"cube": 0.10429242604485678}; track_pos_mm {"p50": 9.140064045412796, "p95": 42.39405231024856, "max": 53.02452700942664} -> {"p50": 1.782599590241269, "p95": 33.808897681703286, "max": 47.22281832252268}; max_table_penetration 0.0009940278657221135 -> 0.0001741430233521135; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.95 -> 1.78 mm
+100085 max_lift {"cube": 0.1750367180697413} -> {"cube": 0.1796182539750919}; track_pos_mm {"p50": 10.661425758524423, "p95": 32.410585864881824, "max": 39.29516355825386} -> {"p50": 2.518787022755034, "p95": 22.94834409292102, "max": 29.29333553491415}; max_table_penetration 0.0 -> 3.353008867723606e-06; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.54 -> 2.52 mm
+100090 max_lift {"cube": 0.09291082760891217} -> {"cube": 0.08804430368730742}; track_pos_mm {"p50": 11.5590415500434, "p95": 36.636156841291466, "max": 44.99810498265481} -> {"p50": 1.8278283770115396, "p95": 28.206962810887187, "max": 35.56467150771492}; max_table_penetration 0.0 -> 7.338221784003451e-06; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.83 -> 1.83 mm
+100097 False/timeout:not_lifted:cube -> True/None; max_lift {"cube": 0.015688655414967334} -> {"cube": 0.11590794872754023}; track_pos_mm {"p50": 5.019024247953611, "p95": 32.7533987551938, "max": 46.30009728834682} -> {"p50": 2.3753520612769234, "p95": 36.441098914494845, "max": 40.28476943735841}; max_table_penetration 0.0023775327575812355 -> 0.00079605412945144; gate gap 17.00 -> 17.00 mm; ctrl track p50 3.21 -> 2.37 mm
+100102 max_lift {"cube": 0.11962616782819258} -> {"cube": 0.11548913872784639}; track_pos_mm {"p50": 13.446774635200129, "p95": 38.79579412673364, "max": 44.79969014333903} -> {"p50": 2.188783749385776, "p95": 30.63341992344074, "max": 38.971436550310095}; max_table_penetration 7.715969260824185e-05 -> 0.0002885471258685657; ctrl track p50 1.93 -> 2.19 mm
+100107 max_lift {"cube": 0.15065339550189571} -> {"cube": 0.14691880514160183}; track_pos_mm {"p50": 8.397992395153771, "p95": 31.80357840246117, "max": 36.91187464244582} -> {"p50": 2.879777827313195, "p95": 24.978358575300412, "max": 29.826297788109596}; max_table_penetration 0.0 -> 0.0006902647546210283; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.75 -> 2.88 mm
+success 18/20 -> 19/20; identical episodes 0/20
+
+# replay arm_search (eval_diff.py)
+100000 max_lift {"cube": 0.12747699955595404} -> {"cube": 0.12338630002456802}; track_pos_mm {"p50": 5.947518121977696, "p95": 24.913409345202787, "max": 29.207323801054297} -> {"p50": 1.8672543878262151, "p95": 20.892982143434285, "max": 23.106703817058957}; max_table_penetration 0.0 -> 7.924772600087504e-06; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.3375, 'psi_deg': -11.25} -> {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.92 -> 1.87 mm
+100005 max_lift {"cube": 0.10527606574014292} -> {"cube": 0.10371819949644662}; track_pos_mm {"p50": 5.6147096528282985, "p95": 40.40674606136143, "max": 46.74241070266509} -> {"p50": 1.7120948980441477, "p95": 35.568792637131516, "max": 41.97598599849733}; max_table_penetration 0.0004150664145971539 -> 1.8293439343342044e-06; placement {'table_below_shoulder': 0.46, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25} -> {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.02 -> 1.71 mm
+100011 max_lift {"cube": 0.1438596249655733} -> {"cube": 0.14337477950306216}; track_pos_mm {"p50": 8.037970665281897, "p95": 30.65831447302722, "max": 38.441966093368336} -> {"p50": 1.9640478861425321, "p95": 24.08115214749511, "max": 33.06226694981905}; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2875, 'psi_deg': -18.75} -> {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2375, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.93 -> 1.96 mm
+100018 max_lift {"cube": 0.11542318909345128} -> {"cube": 0.1094559287039818}; track_pos_mm {"p50": 13.447619701877409, "p95": 33.251268390141675, "max": 40.46960257936966} -> {"p50": 1.9831395619404928, "p95": 33.27978381185236, "max": 41.93672385486076}; max_table_penetration 0.0004467688256012403 -> 9.680980370629921e-05; placement {'table_below_shoulder': 0.44, 'x': 0.0625, 'y': -0.3375, 'psi_deg': -11.25} -> {'table_below_shoulder': 0.37, 'x': 0.1125, 'y': -0.2875, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.44 -> 1.99 mm
+100023 max_lift {"cube": 0.11819406937220772} -> {"cube": 0.11156154966108012}; track_pos_mm {"p50": 13.842428550871357, "p95": 44.035288968005275, "max": 52.45918945466044} -> {"p50": 2.157083559255371, "p95": 34.21267839386429, "max": 46.155130217653564}; max_table_penetration 1.5373088549763825e-05 -> 0.0002479433331475933; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.25, 'psi_deg': -15.0} -> {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.25, 'psi_deg': -30.0}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.05 -> 2.16 mm
+100028 max_lift {"cube": 0.1173014029911244} -> {"cube": 0.11373439566778648}; track_pos_mm {"p50": 12.530845973677923, "p95": 31.243915472521305, "max": 33.80552292300625} -> {"p50": 1.93675895470726, "p95": 30.138318856616536, "max": 35.383481315342564}; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25} -> {'table_below_shoulder': 0.46, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.68 -> 1.93 mm
+100033 max_lift {"cube": 0.10842718443174854} -> {"cube": 0.10802237637544004}; track_pos_mm {"p50": 13.162140374924558, "p95": 39.966671237748415, "max": 44.494754964827564} -> {"p50": 2.063271607781582, "p95": 29.24585199272714, "max": 32.60473372783657}; max_table_penetration 2.201668574713933e-05 -> 0.0003033199401087372; placement {'table_below_shoulder': 0.38, 'x': 0.05, 'y': -0.25, 'psi_deg': -15.0} -> {'table_below_shoulder': 0.4, 'x': 0.05, 'y': -0.2, 'psi_deg': -15.0}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.21 -> 2.07 mm
+100039 max_lift {"cube": 0.13494555223913107} -> {"cube": 0.13055435592342535}; track_pos_mm {"p50": 10.238361621753072, "p95": 38.09175727981063, "max": 42.59623151462788} -> {"p50": 1.9200935762302627, "p95": 31.045417969896423, "max": 35.82635470414415}; max_table_penetration 0.0003789498039139527 -> 0.0002945069960036961; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.89 -> 1.92 mm
+100048 True/None -> False/arm_collision; max_lift {"cube": 0.05259509268186191} -> {"cube": 0.0378785436605501}; track_pos_mm {"p50": 25.865885327519038, "p95": 66.9713566051437, "max": 67.31460035890943} -> {"p50": 21.245951470769846, "p95": 67.92680152053411, "max": 68.61714971970535}; max_table_penetration 0.0 -> 0.0013640789525517505; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.3, 'psi_deg': -15.0} -> {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25}; gate gap 3.33 -> -0.35 mm; ctrl track p50 22.65 -> 21.25 mm
+100053 max_lift {"cube": 0.10573703555529645} -> {"cube": 0.09864981096055564}; track_pos_mm {"p50": 10.806303905779714, "p95": 41.45466671386329, "max": 44.01335712109046} -> {"p50": 1.996549207754386, "p95": 33.319072309421905, "max": 36.33562790659864}; placement {'table_below_shoulder': 0.38, 'x': 0.05, 'y': -0.2, 'psi_deg': -15.0} -> {'table_below_shoulder': 0.42, 'x': 0.0, 'y': -0.15, 'psi_deg': -30.0}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.93 -> 2.00 mm
+100058 False/timeout:not_lifted:cube -> True/None; max_lift {"cube": 0.015830059450910927} -> {"cube": 0.0974935769219924}; track_pos_mm {"p50": 5.746896530150723, "p95": 30.718855485771112, "max": 39.462593725423375} -> {"p50": 2.710067264876955, "p95": 28.84470996964084, "max": 37.707298847630675}; max_table_penetration 0.0002394304178645057 -> 0.0002600331296065961; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.33 -> 2.71 mm
+100063 max_lift {"cube": 0.15271319814287865} -> {"cube": 0.15028586798710852}; track_pos_mm {"p50": 12.750638136163289, "p95": 40.2525538298594, "max": 46.94938973464708} -> {"p50": 2.218281262443462, "p95": 31.21735364831327, "max": 34.781181186858255}; max_table_penetration 1.409966024323861e-06 -> 2.97666315424161e-06; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.25, 'psi_deg': -15.0} -> {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2, 'psi_deg': -15.0}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.15 -> 2.22 mm
+100070 max_lift {"cube": 0.11883732122930357} -> {"cube": 0.11447566669326137}; track_pos_mm {"p50": 13.621054134949754, "p95": 30.599603795016126, "max": 32.5602240513716} -> {"p50": 1.937690027608868, "p95": 30.463378253332852, "max": 34.613190114114566}; placement {'table_below_shoulder': 0.42, 'x': 0.075, 'y': -0.3, 'psi_deg': 0.0} -> {'table_below_shoulder': 0.46, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.12 -> 1.94 mm
+100075 max_lift {"cube": 0.1103078124146954} -> {"cube": 0.10853496404484159}; track_pos_mm {"p50": 9.860633365020576, "p95": 36.99896559334752, "max": 40.04398813417197} -> {"p50": 2.7381252535247405, "p95": 30.26685609870758, "max": 38.17151903037686}; max_table_penetration 0.00046564137742471923 -> 0.0005194789596802973; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2875, 'psi_deg': -26.25} -> {'table_below_shoulder': 0.44, 'x': 0.05, 'y': -0.2875, 'psi_deg': -26.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.73 -> 2.74 mm
+100080 max_lift {"cube": 0.10892415797831989} -> {"cube": 0.10570147370210486}; track_pos_mm {"p50": 9.140064045412796, "p95": 42.39405231024856, "max": 53.02452700942664} -> {"p50": 1.930931274412873, "p95": 33.916173637005755, "max": 47.3890541790365}; max_table_penetration 0.0009940278657221135 -> 5.816938815683681e-05; placement {'table_below_shoulder': 0.38, 'x': 0.05, 'y': -0.25, 'psi_deg': -15.0} -> {'table_below_shoulder': 0.38, 'x': 0.1, 'y': -0.25, 'psi_deg': -15.0}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.95 -> 1.93 mm
+100085 max_lift {"cube": 0.1750367180697413} -> {"cube": 0.17859211817930376}; track_pos_mm {"p50": 10.661425758524423, "p95": 32.410585864881824, "max": 39.29516355825386} -> {"p50": 2.4971235075975056, "p95": 23.140322844655923, "max": 29.38033321639816}; max_table_penetration 0.0 -> 2.079897466311653e-06; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.54 -> 2.50 mm
+100090 max_lift {"cube": 0.09291082760891217} -> {"cube": 0.08609611191007133}; track_pos_mm {"p50": 11.5590415500434, "p95": 36.636156841291466, "max": 44.99810498265481} -> {"p50": 1.709282383074218, "p95": 28.754079192784943, "max": 35.831329369206955}; max_table_penetration 0.0 -> 7.428853594948492e-06; placement {'table_below_shoulder': 0.44, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25} -> {'table_below_shoulder': 0.34, 'x': 0.0625, 'y': -0.3375, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.83 -> 1.71 mm
+100097 False/timeout:not_lifted:cube -> True/None; max_lift {"cube": 0.015688655414967334} -> {"cube": 0.11680207528353975}; track_pos_mm {"p50": 5.019024247953611, "p95": 32.7533987551938, "max": 46.30009728834682} -> {"p50": 2.1927303874949624, "p95": 36.52765680495102, "max": 39.802442789981185}; max_table_penetration 0.0023775327575812355 -> 0.0006255217746280461; placement {'table_below_shoulder': 0.42, 'x': 0.1, 'y': -0.2875, 'psi_deg': -11.25} -> {'table_below_shoulder': 0.42, 'x': 0.1, 'y': -0.2875, 'psi_deg': 18.75}; gate gap 17.00 -> 17.00 mm; ctrl track p50 3.21 -> 2.19 mm
+100102 max_lift {"cube": 0.11962616782819258} -> {"cube": 0.11574936620761428}; track_pos_mm {"p50": 13.446774635200129, "p95": 38.79579412673364, "max": 44.79969014333903} -> {"p50": 1.8874673360737964, "p95": 31.596785954809864, "max": 38.746649114892925}; max_table_penetration 7.715969260824185e-05 -> 6.357552948732526e-05; placement {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2375, 'psi_deg': -26.25} -> {'table_below_shoulder': 0.42, 'x': 0.05, 'y': -0.2875, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.93 -> 1.89 mm
+100107 True/None -> False/timeout:not_lifted:cube; max_lift {"cube": 0.15065339550189571} -> {"cube": 0.012712236542024302}; track_pos_mm {"p50": 8.397992395153771, "p95": 31.80357840246117, "max": 36.91187464244582} -> {"p50": 3.4244111531634136, "p95": 27.664810286519142, "max": 32.12664850199046}; max_table_penetration 0.0 -> 0.0018747880971981545; placement {'table_below_shoulder': 0.46, 'x': -0.05, 'y': -0.3125, 'psi_deg': -26.25} -> {'table_below_shoulder': 0.46, 'x': 0.05, 'y': -0.3375, 'psi_deg': -11.25}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.75 -> 3.42 mm
+success 18/20 -> 18/20; identical episodes 0/20
+
+# replay arm_t23 (eval_diff.py)
+100000 max_lift {"cube": 0.12925871052125} -> {"cube": 0.1243043219739654}; track_pos_mm {"p50": 5.823122546503654, "p95": 24.777492583486815, "max": 28.99988868300989} -> {"p50": 1.8886771227717705, "p95": 20.388813788618286, "max": 22.607018606542564}; max_table_penetration 0.0 -> 1.0086120151575617e-05; ctrl track p50 5.46 -> 1.89 mm
+100005 max_lift {"cube": 0.10645321520982515} -> {"cube": 0.10237502787037611}; track_pos_mm {"p50": 5.538044212251802, "p95": 39.84103964225769, "max": 45.54668544770869} -> {"p50": 1.6936100521132118, "p95": 35.89125684489895, "max": 42.686652600916226}; max_table_penetration 0.00017313519060080385 -> 0.0; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.93 -> 1.69 mm
+100011 max_lift {"cube": 0.14450846271075335} -> {"cube": 0.14424961002428854}; track_pos_mm {"p50": 8.181145844407675, "p95": 30.309929017137467, "max": 37.93085516205447} -> {"p50": 5.71259455108847, "p95": 24.245930859826274, "max": 30.726695774318728}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.85 -> 1.75 mm
+100018 max_lift {"cube": 0.11485929890493046} -> {"cube": 0.11239494806251443}; track_pos_mm {"p50": 13.057949697530113, "p95": 32.90883396603787, "max": 39.59657362507655} -> {"p50": 2.2359986920318935, "p95": 36.69198759395186, "max": 41.44286357103968}; max_table_penetration 0.0004530710281880901 -> 0.00018459730436565236; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.29 -> 2.24 mm
+100023 max_lift {"cube": 0.11868490500936063} -> {"cube": 0.11451784610503846}; track_pos_mm {"p50": 13.816645084635962, "p95": 43.765132497418605, "max": 52.21254403276843} -> {"p50": 5.626522452528516, "p95": 33.04497771961492, "max": 48.53056902565957}; max_table_penetration 1.852328445672846e-05 -> 3.1712710575337866e-06; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.78 -> 1.64 mm
+100028 max_lift {"cube": 0.11635248032133971} -> {"cube": 0.11267260929180983}; track_pos_mm {"p50": 12.523155728668023, "p95": 31.390391048460124, "max": 33.9358760304218} -> {"p50": 1.7040339440875234, "p95": 30.35210258463471, "max": 35.682619829067576}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.96 -> 1.70 mm
+100033 track_pos_mm {"p50": 10.190153213007472, "p95": 26.72560965342987, "max": 28.42268691573268} -> {"p50": 9.770555923326874, "p95": 26.007905547372314, "max": 27.153823635266416}; gate gap 17.00 -> 17.00 mm; ctrl track p50 10.37 -> 9.77 mm
+100039 max_lift {"cube": 0.13604882318907247} -> {"cube": 0.12980663698912792}; track_pos_mm {"p50": 10.24392869627728, "p95": 37.66812331980977, "max": 42.31419014782991} -> {"p50": 1.817235719100061, "p95": 31.601448523967946, "max": 35.918556670651796}; max_table_penetration 0.00035452470278390935 -> 0.0003036912137072134; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.88 -> 1.82 mm
+100048 max_lift {"cube": 0.04777123829220836} -> {"cube": 0.03985863562853986}; track_pos_mm {"p50": 79.17635469667418, "p95": 101.02669095073674, "max": 101.84409485457347} -> {"p50": 4.274865906357984, "p95": 60.41994899683078, "max": 63.940853094345826}; max_table_penetration 0.000834726185663881 -> 0.0013411372467676541; gate gap 2.40 -> 2.51 mm; ctrl track p50 3.15 -> 4.28 mm
+100053 track_pos_mm {"p50": 10.314956729139936, "p95": 39.09786610991374, "max": 49.307805671911396} -> {"p50": 7.988954389624594, "p95": 36.08899419825346, "max": 42.96659741165609}; gate gap 17.00 -> 17.00 mm; ctrl track p50 10.75 -> 7.99 mm
+100058 False/timeout:not_lifted:cube -> True/None; max_lift {"cube": 0.01595724382988445} -> {"cube": 0.09853801234130499}; track_pos_mm {"p50": 5.914785035211175, "p95": 30.852211747556137, "max": 39.404916155262576} -> {"p50": 5.086218817977854, "p95": 28.611486842059115, "max": 37.14797153623246}; max_table_penetration 0.00023638407431736397 -> 0.00024239033639994467; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.12 -> 5.09 mm
+100063 True/None -> False/arm_frozen; max_lift {"cube": 0.1494289048971137} -> {"cube": 0.0}; track_pos_mm {"p50": 15.019326517571503, "p95": 36.057222877196594, "max": 41.420894278645285} -> {"p50": 11.63597521454862, "p95": 19.843431647348456, "max": 24.282022118491604}; gate gap 17.00 -> 17.00 mm; ctrl track p50 3.90 -> 10.57 mm
+100070 max_lift {"cube": 0.11738388856966481} -> {"cube": 0.11213039096884514}; track_pos_mm {"p50": 13.541271333562442, "p95": 30.97900926873834, "max": 32.64171705660735} -> {"p50": 1.791366180837417, "p95": 31.98575096920493, "max": 35.3854472609115}; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.94 -> 1.79 mm
+100075 max_lift {"cube": 0.1101945422643642} -> {"cube": 0.10903757530512792}; track_pos_mm {"p50": 9.850136847725121, "p95": 37.07078226141751, "max": 39.99974383609055} -> {"p50": 2.525031474166783, "p95": 29.856905225494874, "max": 37.98996051170913}; max_table_penetration 0.000495564497529577 -> 0.00042059954282203105; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.66 -> 2.53 mm
+100080 True/None -> False/timeout:not_lifted:cube; max_lift {"cube": 0.09766520673203538} -> {"cube": 0.014963061163329905}; track_pos_mm {"p50": 21.4381921480312, "p95": 55.963700763492845, "max": 81.9412474556651} -> {"p50": 12.560024647723207, "p95": 29.270080094243, "max": 67.62123104540838}; max_table_penetration 8.499165474895598e-05 -> 0.0; gate gap 17.00 -> 17.00 mm; ctrl track p50 6.64 -> 1.63 mm
+100085 max_lift {"cube": 0.1750348803664158} -> {"cube": 0.17860684275662897}; track_pos_mm {"p50": 10.660798279620607, "p95": 32.47866898726604, "max": 39.29134674725527} -> {"p50": 2.497341804347805, "p95": 23.132804149546043, "max": 29.37397367270811}; max_table_penetration 0.0 -> 3.4375051450319383e-06; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.57 -> 2.50 mm
+100090 max_lift {"cube": 0.09254136235694399} -> {"cube": 0.08769261218538954}; track_pos_mm {"p50": 11.508413078185935, "p95": 36.45181622239424, "max": 44.97819955168617} -> {"p50": 1.8356385770842811, "p95": 28.371507786561676, "max": 35.64071504330026}; max_table_penetration 0.0 -> 5.314823698809867e-06; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.80 -> 1.84 mm
+100097 max_lift {"cube": 0.11945092080575886} -> {"cube": 0.11588314116809278}; track_pos_mm {"p50": 5.786824877076396, "p95": 40.39690482170808, "max": 45.942396535570495} -> {"p50": 2.3701468946719997, "p95": 36.270844177847124, "max": 39.866698740872195}; max_table_penetration 0.0014580072869608274 -> 0.0004883942716981116; gate gap 17.00 -> 17.00 mm; ctrl track p50 2.85 -> 2.37 mm
+100102 max_lift {"cube": 0.12082613060387148} -> {"cube": 0.11609066101090515}; track_pos_mm {"p50": 13.372505016535724, "p95": 38.71294282689473, "max": 44.315053388460356} -> {"p50": 1.998219979994936, "p95": 31.578392279694175, "max": 38.735565519797206}; max_table_penetration 0.0001019424853756501 -> 0.00016827214554182568; gate gap 17.00 -> 17.00 mm; ctrl track p50 1.89 -> 2.00 mm
+100107 False/timeout:failed:inside -> False/timeout:not_lifted:cube; max_lift {"cube": 0.15005543927591525} -> {"cube": 0.01475723020376779}; track_pos_mm {"p50": 67.9624099380274, "p95": 89.44239592929604, "max": 90.37514335124874} -> {"p50": 3.156152000370854, "p95": 28.008741213937665, "max": 32.47155210041684}; max_table_penetration 1.5376976128689268e-05 -> 0.0011665031934174896; gate gap 17.00 -> 17.00 mm; ctrl track p50 13.01 -> 3.15 mm
+success 15/20 -> 14/20; identical episodes 0/20
+
+# tests (tests_diff.py)
+libs/grabette-dataset-tools/tests: 151 -> 151 (failed after 0)
+libs/grabette-simgen/tests: 322 -> 333 (failed after 0)
+   + tests.test_action_frame::test_pose_frame_tags
+   + tests.test_model_update::test_hulls_accept_the_new_export
+   + tests.test_model_update::test_proximal_sign_kept
+   + tests.test_model_update::test_rig_correction_in_r_dcam_left
+   + tests.test_model_update::test_scene_names_are_the_registry
+   + tests.test_model_update::test_scene_root_is_the_pre_s1_point_r_dcam_right
+   + tests.test_model_update::test_simgen_P_is_the_arm_P
+   + tests.test_model_update::test_vendored_oak_scene_is_the_original_up_to_names
+   + tests.test_openarm_eval::test_control_frame_option
+   + tests.test_openarm_eval::test_dataset_pose_lands_where_it_did
+   + tests.test_openarm_eval::test_ik_path_on_recorded_poses[control]
+libs/gripette-core/tests: 45 -> 45 (failed after 0)
+libs/gripette-sim/tests: 12 -> 12 (failed after 0)
+robots/openarm/openarm_gripette/tests: 1 -> 1 (failed after 0)
+robots/openarm/openarm_gripette_model/tests: 0 -> 10 (failed after 0)
+   + tests.test_postprocess::test_committed_models_are_postprocessed[openarm_bimanual]
+   + tests.test_postprocess::test_committed_models_are_postprocessed[openarm_left]
+   + tests.test_postprocess::test_committed_models_are_postprocessed[openarm_right]
+   + tests.test_postprocess::test_compact_layout_raises_instead_of_eating_a_parent_tag
+   + tests.test_postprocess::test_no_free_body_is_a_no_op
+   + tests.test_postprocess::test_raw_export_gains_and_collision_classes
+   + tests.test_postprocess::test_real_l_grabette_raw_export_matches_the_hand_fix
+   + tests.test_postprocess::test_root_is_found_by_structure_not_file_order
+   + tests.test_postprocess::test_stray_free_body_is_removed_root_kept
+   + tests.test_postprocess::test_two_model_roots_raise
+robots/openarm/openarm_gripette_simu/tests: 104 -> 174 (failed after 0)
+   - tests.test_backcompat_imports::test_frame_constants_are_shared_not_copied
+   - tests.test_kinematics_wrist_roll::test_ik_keeps_mimic_coupled
+   + tests.test_backcompat_imports::test_frame_constants_are_the_registry_spelling
+   + tests.test_chunk_relative_eval::test_commit_close_runs_a_closing_chunk_to_its_end
+   + tests.test_control_frame_P::test_control_and_raw_frames_are_distinct_names
+   + tests.test_control_frame_P::test_control_pose_equals_975de17_oak_l_in_link7[q1-975de17_urdf]
+   + tests.test_control_frame_P::test_control_pose_equals_975de17_oak_l_in_link7[q1-975de17_xml]
+   + tests.test_control_frame_P::test_control_pose_equals_975de17_oak_l_in_link7[q2-975de17_urdf]
+   + tests.test_control_frame_P::test_control_pose_equals_975de17_oak_l_in_link7[q2-975de17_xml]
+   + tests.test_control_frame_P::test_control_pose_equals_975de17_oak_l_in_link7[zero-975de17_urdf]
+   + tests.test_control_frame_P::test_control_pose_equals_975de17_oak_l_in_link7[zero-975de17_xml]
+   + tests.test_control_frame_P::test_control_pose_in_the_wrist_camera_is_the_rig_P
+   + tests.test_control_frame_P::test_ik_on_the_control_frame_reaches_P
+   + tests.test_control_frame_P::test_left_offset_is_identity_until_calibrated
+   + tests.test_control_frame_P::test_mujoco_control_pose_equals_975de17_oak_l[975de17_urdf]
+   + tests.test_control_frame_P::test_mujoco_control_pose_equals_975de17_oak_l[975de17_xml]
+   + tests.test_control_frame_P::test_raw_dcam_left_is_the_urdf_frame[q1]
+   + tests.test_control_frame_P::test_raw_dcam_left_is_the_urdf_frame[q2]
+   + tests.test_control_frame_P::test_raw_dcam_left_is_the_urdf_frame[zero]
+   + tests.test_control_frame_P::test_the_offset_is_applied_once_on_the_control_frame_only
+   + tests.test_grabette_scene::test_finger_geometry_is_unchanged[q0-152.81]
+   + tests.test_grabette_scene::test_finger_geometry_is_unchanged[q1-57.71]
+   + tests.test_grabette_scene::test_finger_geometry_is_unchanged[q2-20.99]
+   + tests.test_grabette_scene::test_proximal_closes_with_negative_angles
+   + tests.test_grabette_scene::test_regenerating_reproduces_the_committed_scene
+   + tests.test_grabette_scene::test_scene_root_is_the_arm_control_pose
+   + tests.test_kinematics_frames::test_inverse_accepts_the_three_spec_frames[None]
+   + tests.test_kinematics_frames::test_inverse_accepts_the_three_spec_frames[r_camera]
+   + tests.test_kinematics_frames::test_inverse_accepts_the_three_spec_frames[r_control]
+   + tests.test_kinematics_frames::test_inverse_accepts_the_three_spec_frames[r_gripper_center]
+   + tests.test_kinematics_frames::test_inverse_raises_on_a_frame_it_cannot_convert[no_such_frame]
+   + tests.test_kinematics_frames::test_inverse_raises_on_a_frame_it_cannot_convert[oak_l]
+   + tests.test_kinematics_frames::test_inverse_raises_on_a_frame_it_cannot_convert[r_finger_tip]
+   + tests.test_kinematics_wrist_roll::test_left_model_mirrors_the_right_model
+   + tests.test_kinematics_wrist_roll::test_left_wrist_roll_mirrors_the_right_model
+   + tests.test_no_silent_name_fallbacks::test_compiled_actuator_gains
+   + tests.test_no_silent_name_fallbacks::test_gripper_servicer_requires_the_sims_finger_names
+   + tests.test_no_silent_name_fallbacks::test_gripper_servicer_uses_the_sims_finger_names
+   + tests.test_no_silent_name_fallbacks::test_pedestal_guards_every_listed_body
+   + tests.test_no_silent_name_fallbacks::test_pedestal_refuses_a_missing_name[ARM_JOINT_NAMES-value1]
+   + tests.test_no_silent_name_fallbacks::test_pedestal_refuses_a_missing_name[PEDESTAL_ACTIVE_BODIES-value0]
+   + tests.test_no_silent_name_fallbacks::test_start_collision_default_tips_exist_in_the_grabette_scene
+   + tests.test_no_silent_name_fallbacks::test_start_collision_refuses_a_missing_tip_site
+   + tests.test_no_silent_name_fallbacks::test_start_collision_tip_check_can_be_disabled_explicitly
+   + tests.test_openarm_names::test_a_missing_camera_raises_instead_of_rendering_the_free_camera
+   + tests.test_openarm_names::test_aliases_map_onto_the_registry
+   + tests.test_openarm_names::test_arm_joint_registry_is_pinned
+   + tests.test_openarm_names::test_bimanual_is_right_union_left_fk
+   + tests.test_openarm_names::test_bimanual_is_right_union_left_limits
+   + tests.test_openarm_names::test_committed_models_are_the_export[openarm_bimanual]
+   + tests.test_openarm_names::test_committed_models_are_the_export[openarm_left]
+   + tests.test_openarm_names::test_committed_models_are_the_export[openarm_right]
+   + tests.test_openarm_names::test_each_scene_renders_from_its_named_camera[grabette_grasp.xml-gripette_cam]
+   + tests.test_openarm_names::test_each_scene_renders_from_its_named_camera[table_grasp.xml-r_gripette_cam]
+   + tests.test_openarm_names::test_each_scene_renders_from_its_named_camera[table_red_cube.xml-r_gripette_cam]
+   + tests.test_openarm_names::test_mjcf_names_are_exactly_the_registry[openarm_bimanual-sides2]
+   + tests.test_openarm_names::test_mjcf_names_are_exactly_the_registry[openarm_left-sides1]
+   + tests.test_openarm_names::test_mjcf_names_are_exactly_the_registry[openarm_right-sides0]
+   + tests.test_openarm_names::test_no_openarm_name_literal_outside_the_registry
+   + tests.test_openarm_names::test_no_retired_name_in_any_model
+   + tests.test_openarm_names::test_real_driver_joint_map_is_unchanged
+   + tests.test_openarm_names::test_registry_sides_are_consistent
+   + tests.test_openarm_names::test_rename_map_is_complete
+   + tests.test_openarm_names::test_rename_map_json_is_the_registry_alias_map
+   + tests.test_openarm_names::test_snapshot_matches_the_n2_reference
+   + tests.test_openarm_names::test_urdf_names_are_exactly_the_registry[openarm_bimanual-sides2]
+   + tests.test_openarm_names::test_urdf_names_are_exactly_the_registry[openarm_left-sides1]
+   + tests.test_openarm_names::test_urdf_names_are_exactly_the_registry[openarm_right-sides0]
+   + tests.test_pose_frames::test_cube_sits_in_the_same_finger_pocket_in_the_new_scene
+   + tests.test_pose_frames::test_dataset_frame_is_never_guessed
+   + tests.test_pose_frames::test_finger_axis_points_down_at_the_down_orientation
+   + tests.test_pose_frames::test_old_datasets_keep_the_validated_offset
+   + tests.test_pose_frames::test_old_pose_converts_to_the_same_physical_gripper
+   + tests.test_pose_frames::test_p_grip_pose_is_the_committed_scene
+robots/rebot/rebot_gripette/tests: 152 -> 153 (failed after 0)
+   + tests.test_spec_and_home::test_ik_targets_the_unprefixed_frames_and_refuses_others
+robots/rebot/rebot_gripette_model/tests: 11 -> 11 (failed after 0)
+robots/rebot/rebot_gripette_simu/tests: 22 -> 23 (failed after 0)
+   + tests.test_sim_package::test_the_rebot_keeps_the_unprefixed_gripette_names
+total 820 -> 913

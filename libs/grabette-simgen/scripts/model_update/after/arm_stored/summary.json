@@ -1,0 +1,71 @@
+{
+ "episodes": 20,
+ "successes": 19,
+ "success_rate": 0.95,
+ "ci95": [
+  0.7638641064874331,
+  0.9911187805671268
+ ],
+ "failure_reasons": {
+  "timeout:failed:inside": 1
+ },
+ "clean_successes": 19,
+ "clean_success_rate": 0.95,
+ "clean_ci95": [
+  0.7638641064874331,
+  0.9911187805671268
+ ],
+ "table_contact_episodes": 1,
+ "table_contact_share": 0.05,
+ "table_contact_depth_mm_p50": 1.309939381746339,
+ "table_contact_depth_mm_max": 1.309939381746339,
+ "table_contact_successes": 0,
+ "invalid_start_seeds": [],
+ "infeasible_start_seeds": [],
+ "unreachable_arm_seeds": [],
+ "mean_time_s": 7.961666666666668,
+ "mean_time_success_s": 7.782456140350877,
+ "mean_wall_s": 5.394508311946993,
+ "track_pos_mm_median_of_p50": 2.062631966614128,
+ "track_pos_mm_median_of_p95": 30.40189867996605,
+ "track_pos_mm_max": 63.87859359130799,
+ "track_rot_deg_median_of_p50": 0.640679037727534,
+ "track_rot_deg_median_of_p95": 4.636015720861851,
+ "arm": {
+  "control_frame": "control",
+  "nominal_placement": "per_episode",
+  "placed_seeds": 20,
+  "corrected_seeds": [],
+  "corrected_share": 0.0,
+  "infeasible_start_seeds": [],
+  "flags_all_episodes": {
+   "ik_limit": 2,
+   "gate": 1,
+   "driver_clip": 1
+  },
+  "flags_failed_episodes": {
+   "gate": 1,
+   "driver_clip": 1
+  },
+  "failure_class": {
+   "kinematic": 1,
+   "physics": 0
+  },
+  "ctrl_track_pos_mm_median_of_p50": 2.065846728563791,
+  "ctrl_track_pos_mm_median_of_p95": 30.402667634999492,
+  "ctrl_track_rot_deg_median_of_p50": 0.6410355866437567,
+  "ctrl_track_rot_deg_median_of_p95": 4.636479822996476,
+  "cmd_divergence_mm_median_of_max": 2.353010403845348e-06,
+  "pedestal_min_clearance_mm": 0.0,
+  "gate_violation_seeds": [
+   100048
+  ],
+  "gate_violation_kinds": {
+   "body": 1
+  },
+  "arm_collision_seeds": [],
+  "gate_min_gap_mm_median": 17.000087439613992
+ },
+ "replay_dataset": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/ceiling_v16_evalseeds_graspproj",
+ "action_frame": "P"
+}

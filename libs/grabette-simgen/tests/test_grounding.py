@@ -107,13 +107,13 @@ def test_closing_onset_and_grip_traj():
 
 def test_fingertip_point_in_root():
     from grabette_simgen.rig import SCENES
-    T_open = fingertip_point_in_root(0.0, 0.0)     # default rig: root = dcam_left
+    T_open = fingertip_point_in_root(0.0, 0.0)     # default rig: root = the r_dcam_right eye
     np.testing.assert_allclose(T_open[:3, :3], np.eye(3), atol=1e-12)
     # values from FK of the floating scenes (midpoint of thumb_tip and finger_tip)
     np.testing.assert_allclose(T_open[:3, 3], [0.0505, 0.0555, 0.0989], atol=1e-3)
     T_oak = fingertip_point_in_root(0.0, 0.0, SCENES["oak_l"])
     np.testing.assert_allclose(T_oak[:3, 3], [0.0200, 0.0530, 0.1007], atol=1e-3)
-    # same physical point; oak_l -> dcam_left = (-30.5, -2.45, +1.79) mm, no rotation
+    # same physical point; oak_l -> the dcam_left rig's root = (-30.5, -2.45, +1.79) mm, no rotation
     np.testing.assert_allclose((T_oak - T_open)[:3, 3], [-0.0305, -0.00245, 0.00179], atol=1e-4)
     T_closed = fingertip_point_in_root(-0.9, 0.6)   # SIM angles (proximal closes negative)
     assert T_closed[0, 3] < T_open[0, 3] - 0.03    # the finger closes toward the thumb (-x)

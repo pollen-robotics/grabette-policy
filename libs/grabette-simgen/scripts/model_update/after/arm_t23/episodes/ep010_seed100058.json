@@ -1,0 +1,121 @@
+{
+ "success": true,
+ "reason": null,
+ "predicates": {
+  "inside": true,
+  "released": true,
+  "settled": true
+ },
+ "seed": 100058,
+ "steps": 201,
+ "time_s": 6.7,
+ "n_inferences": 0,
+ "wall_s": 3.548633772006724,
+ "max_table_penetration": 0.00024239033639994467,
+ "max_track_rot_deg": 5.747626348326914,
+ "table_contact": {
+  "frames": 0,
+  "max_depth_mm": 0.0,
+  "first_s": null
+ },
+ "max_lift": {
+  "cube": 0.09853801234130499
+ },
+ "track_pos_mm": {
+  "p50": 5.086218817977854,
+  "p95": 28.611486842059115,
+  "max": 37.14797153623246
+ },
+ "track_rot_deg": {
+  "p50": 0.8435206479121207,
+  "p95": 4.103537216252692,
+  "max": 5.747080801775133
+ },
+ "arm": {
+  "control_frame": "control",
+  "placement": {
+   "nominal": "t23",
+   "feasible": true,
+   "delta": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "corrected": false,
+   "reasons": {},
+   "start_joint_margin": 0.11196174048894858,
+   "per_episode": null,
+   "per_episode_source": null
+  },
+  "rejects": {
+   "ik_jump": 0,
+   "target_lead": 0,
+   "contact_relax": 0,
+   "ik_error": 0,
+   "other": 0
+  },
+  "frozen": false,
+  "cmd_divergence": {
+   "max_mm": 1.7775859328737532e-06,
+   "max_deg": 0.0001620821303623369,
+   "unreachable_frames": 0
+  },
+  "ik_limit_frames": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "driver_limit_clips": [
+   0,
+   86,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "driver_relative_clips": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "arm_link_contact_frames": {},
+  "arm_link_contact_first_s": null,
+  "pedestal_min_clearance_mm": 20.0,
+  "pedestal_penetration_frames": 0,
+  "gate": {
+   "margin_mm": 10.0,
+   "violation_frames": {},
+   "first_s": null,
+   "min_gap_mm": 17.00011442444804,
+   "min_gap_kind": "self",
+   "min_gap_pair": [
+    "r_link1",
+    "r_link3"
+   ],
+   "collision": null
+  },
+  "ctrl_track_pos_mm": {
+   "p50": 5.090157980482319,
+   "p95": 28.6146875958799,
+   "max": 37.150964792153054
+  },
+  "ctrl_track_rot_deg": {
+   "p50": 0.8438078748201514,
+   "p95": 4.104110653008277,
+   "max": 5.747626348326914
+  },
+  "flags": [
+   "driver_clip"
+  ]
+ },
+ "episode": 10
+}
