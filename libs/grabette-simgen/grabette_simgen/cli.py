@@ -9,6 +9,7 @@ import mujoco
 import numpy as np
 
 from .embodiments.openarm_placements import DEFAULT_PLACEMENT, PER_EPISODE, PLACEMENT_CHOICES, PLACEMENTS
+from .frames import ACTION_FRAMES
 from .pool import WORKERS_DEFAULT, limit_process
 
 # Default `solve --min-rate` per embodiment (design doc 5.6).
@@ -122,8 +123,12 @@ def check(task: Path, seeds: int, embodiment: str):
 @click.option("--workers", default=1, show_default=True,
               help=f"Parallel episode processes, 1..{WORKERS_DEFAULT} (pool.WORKERS_DEFAULT); "
                    "the dataset is the same as with 1.")
+@click.option("--action-frame", "action_frame", type=click.Choice(ACTION_FRAMES), default="P",
+              show_default=True,
+              help="Frame of the written pose channels: P = the rig's pose frame; camera = the wrist "
+                   "camera's optical frame (Task 28, frames.camera_rows_from_pose_rows).")
 def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None,
-             seed0: int, workers: int):
+             seed0: int, workers: int, action_frame: str):
     """Write N successful scripted episodes as a clean-schema LeRobot dataset.
 
     Seeds seed0, seed0+1, ... are tried until N succeed or 3N attempts were made;
@@ -175,7 +180,7 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
     records = successes()
     try:
         write_dataset(records, out, repo_id or f"local/{spec.name}", spec.language, spec,
-                      embodiment, failures=failures)
+                      embodiment, failures=failures, action_frame=action_frame)
     except ValueError:
         if state["ok"]:
             raise
@@ -191,6 +196,22 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
     if state["ok"] < n:
         click.echo(f"warning: only {state['ok']} successes within max_attempts={max_attempts}")
         sys.exit(1)
+
+
+@main.command()
+@click.argument("src", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.argument("dst", type=click.Path(path_type=Path))
+@click.option("--action-frame", "action_frame", type=click.Choice(["camera"]), required=True,
+              help="Target frame of the pose channels (the source must be P).")
+@click.option("--repo-id", default="local/reframed", show_default=True,
+              help="LeRobot repo id DST is opened under for the stats pass (a local one needs no Hub).")
+def reframe(src: Path, dst: Path, action_frame: str, repo_id: str):
+    """Copy the simgen dataset SRC (P poses) to DST with its pose channels in another action
+    frame (Task 28, writer.reframe_dataset): no regeneration, same episodes and videos."""
+    from .writer import reframe_dataset
+    rep = reframe_dataset(src, dst, action_frame, repo_id)
+    click.echo(f"reframed {rep['episodes']} episodes / {rep['frames']} frames to {action_frame} "
+               f"(max |change| {rep['max_abs_change']:.4f}) -> {dst}")
 
 
 @main.command()
@@ -488,9 +509,14 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
                    f"excluded); nominal ones, one for every seed: t23 = Task 23's driver-limit-aware "
                    f"re-search (table 0.42 m below the shoulder); t23_table034 = the same with the table "
                    f"kept at 0.34 m; t19 = the previous one (plan Task 12 setup).")
+@click.option("--action-frame", "action_frame", type=click.Choice(ACTION_FRAMES), default=None,
+              help="Frame of the agent's pose actions (Task 28) [default: the training / replayed "
+                   "dataset's meta/simgen.json action_frame, P if unknown]. Refused when it differs "
+                   "from the dataset's.")
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
-             ceiling: Path | None, embodiment: str, control_frame: str, placement: str):
+             ceiling: Path | None, embodiment: str, control_frame: str, placement: str,
+             action_frame: str | None):
     """Closed-loop evaluation of a policy in TASK's generated scenes (simeval.py): success
     rate with a 95 % interval, failure reasons, mean episode time, per-episode JSON and
     sample videos."""
@@ -533,7 +559,7 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
             click.echo("note: --seed0 / --timeout are ignored with --replay (the dataset's seeds "
                        "and record lengths are used)")
         extra["replay_dataset"] = str(replay_root.resolve())
-        contract = simeval.dataset_contract(replay_root)
+        contract = simeval.dataset_contract(replay_root, action_frame)
         seeds_all, acts = simeval.dataset_episodes(replay_root)
         sel = evenly_spaced(len(seeds_all), episodes)
         seeds = [seeds_all[i] for i in sel]
@@ -546,7 +572,7 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
         import torch
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         torch.set_num_threads(WORKERS_DEFAULT)          # leave the user cores (pool.py)
-        agent = simeval.PolicyAgent.from_checkpoint(checkpoint, device, spec.language)
+        agent = simeval.PolicyAgent.from_checkpoint(checkpoint, device, spec.language, action_frame)
         contract = agent.contract
         s0 = simeval.EVAL_SEED0 if seed0 is None else seed0
         seeds = list(range(s0, s0 + episodes))
@@ -560,7 +586,9 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
                                               if embodiment == "openarm" else ""))
     click.echo(f"contract: image {contract.image_hw}, gripper "
                f"{'(strategy, closure)' if contract.projection is not None else 'raw angles'}, "
-               f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses")
+               f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses, "
+               f"action frame {contract.action_frame}")
+    extra["action_frame"] = contract.action_frame
     s = simeval.evaluate(env, agent, seeds, out, n_video=video, timeout_s=timeout, log=click.echo,
                          extra=extra)
     lo, hi = s["ci95"]

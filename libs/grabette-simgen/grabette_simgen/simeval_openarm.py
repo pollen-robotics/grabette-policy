@@ -281,8 +281,10 @@ class OpenArmEvalEnv(SimEvalEnv):
         """Apply one 8-D absolute re-anchored action for 1/30 s through the real control path."""
         a = np.asarray(action, dtype=float).reshape(8)
         m, d = self.sim.model, self.sim.data
-        # client: body-local delta of the pose frame (ChunkRelativeDeltas' algebra)
-        dP = body_delta(self.cmd_pose, a[:6])
+        # client: body-local delta of the pose frame (ChunkRelativeDeltas' algebra); a
+        # camera-frame agent's poses are mapped to P first (Task 28; P: unchanged)
+        p6 = self.pose_action(a[:6])
+        dP = body_delta(self.pose_action(self.cmd_pose), p6)
         self.cmd_pose = a[:6].copy()
         dC = dP if self.control_frame == "oak_l" else self.X @ dP @ self._Xinv
         self.T_ideal = self.T_ideal @ dC
@@ -311,7 +313,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         # integrator target (dynamics), integrator vs the ideal command (kinematics)
         T_wC = self._T_world_control()
         T_wP = T_wC @ self.X
-        T_wP_cmd = world_from_action(self.T_wP0, a[:6])
+        T_wP_cmd = world_from_action(self.T_wP0, p6)
         self.pos_err.append(float(np.linalg.norm(T_wP[:3, 3] - T_wP_cmd[:3, 3])))
         self.rot_err.append(_rot_deg(T_wP_cmd[:3, :3], T_wP[:3, :3]))
         T_tgt = self._T_target()                            # robot base frame (the server's)

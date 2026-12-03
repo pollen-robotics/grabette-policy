@@ -83,6 +83,63 @@ def pose_from_root(T_root, t_off, rotvec_deg) -> np.ndarray:
     return np.asarray(T_root, dtype=float) @ np.linalg.inv(_T_pose_root(t_off, rotvec_deg))
 
 
+# Action frame (Task 28 ablation). A dataset's 6-D poses are those of the rig's pose frame P
+# ("P", the default and every dataset before Task 28), or of the wrist camera's NOMINAL optical
+# frame ("camera": x right, y down, z forward; rigid on the gripper like P), T_w_cam = T_w_P . Y
+# with Y = T_P_cam (`camera_in_pose_frame`). Rows are re-anchored (`reanchor`): D_t = A T_0^-1 T_t,
+# A = [R_ANCHOR | 0], so a camera row is A Y^-1 A^-1 . D_t . Y. That is an exact per-row map, so a
+# written P dataset converts without regeneration, and a chunk-relative offset T_ref^-1 T_i becomes
+# Y^-1 (T_ref^-1 T_i) Y: a rotation about the camera's origin has no camera-frame translation.
+# These two functions are the only place the map is applied: the writer / `simgen reframe`
+# (P -> camera) and the eval (the policy's camera-frame actions -> P).
+ACTION_FRAMES = ("P", "camera")
+
+
+@functools.lru_cache(maxsize=4)
+def camera_in_pose_frame(scene_xml, t_off, rotvec_deg) -> np.ndarray:
+    """Y = T_P_cam (4,4): the wrist camera's nominal optical frame (`WRIST_CAMERA`, no cam0 mount
+    rotation, no jitter) in the pose frame P of the floating scene `scene_xml` with the
+    pose-origin correction (t_off, rotvec_deg): T_P_D . T_D_cam, D = grabette_root. The camera
+    the OpenArm's `camera` site matches (embodiments.openarm.control_from_pose_frame).
+    Arguments hashable (str / tuples): cached. Callers must not modify the result."""
+    m = mujoco.MjModel.from_xml_path(str(scene_xml))
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    c, b = m.camera(WRIST_CAMERA).id, m.body("grabette_root").id
+    T_wc, T_wd = np.eye(4), np.eye(4)
+    T_wc[:3, :3], T_wc[:3, 3] = d.cam_xmat[c].reshape(3, 3) @ _F_OPT, d.cam_xpos[c]   # MuJoCo -> optical
+    T_wd[:3, :3], T_wd[:3, 3] = d.xmat[b].reshape(3, 3), d.xpos[b]
+    return _T_pose_root(t_off, rotvec_deg) @ np.linalg.inv(T_wd) @ T_wc
+
+
+def _rows_to_T(rows) -> np.ndarray:
+    rows = np.asarray(rows, dtype=float).reshape(-1, 6)
+    T = np.tile(np.eye(4), (len(rows), 1, 1))
+    T[:, :3, :3] = Rotation.from_rotvec(rows[:, 3:6]).as_matrix()
+    T[:, :3, 3] = rows[:, :3]
+    return T
+
+
+def _conjugate_rows(rows, L, R) -> np.ndarray:
+    """(N,6) [pos, rotvec] rows of poses T -> rows of L . T . R."""
+    T = L @ _rows_to_T(rows) @ R
+    return np.concatenate([T[:, :3, 3], Rotation.from_matrix(T[:, :3, :3]).as_rotvec()], axis=1)
+
+
+def camera_rows_from_pose_rows(rows, Y) -> np.ndarray:
+    """(N,6) re-anchored poses of P -> re-anchored poses of the camera (Y = T_P_cam), float64."""
+    A = np.eye(4)
+    A[:3, :3] = R_ANCHOR
+    return _conjugate_rows(rows, A @ np.linalg.inv(Y) @ A.T, Y)
+
+
+def pose_rows_from_camera_rows(rows, Y) -> np.ndarray:
+    """Inverse of camera_rows_from_pose_rows: (N,6) re-anchored camera poses -> P's, float64."""
+    A = np.eye(4)
+    A[:3, :3] = R_ANCHOR
+    return _conjugate_rows(rows, A @ Y @ A.T, np.linalg.inv(Y))
+
+
 def interp_poses(Ts, s) -> np.ndarray:
     """(M,4,4) poses of the sequence Ts (N,4,4) at fractional frame indices s (M,):
     linear position, slerp rotation between frames floor(s) and floor(s) + 1, clamped

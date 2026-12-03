@@ -27,6 +27,9 @@ Contract (= the training data's, read from the checkpoint or the dataset; DECISI
   with swscale lanczos (the dataset conversion's `ffmpeg scale=W:H:flags=lanczos`);
   `observation.state` = the finger angles, sim -> real, with the generation's sensor noise
   (runner.GRIP_NOISE_RAD), encoded like grasp_projection_convert when projected.
+* action frame (Task 28, meta/simgen.json "action_frame"): the pose actions above are of P, or
+  of the wrist camera ("camera", frames.camera_rows_from_pose_rows); a camera-frame action is
+  mapped to P on entry (SimEvalEnv.pose_action) and everything downstream is unchanged.
 * control at 30 Hz (the dataset fps): one action per frame; frame k = the state after the
   action of step k was applied for 1/30 s (generation's timing, FloatingGripette.execute).
 """
@@ -40,7 +43,8 @@ import mujoco
 import numpy as np
 
 from .embodiments.floating import FPS, IMG_SIZE, _pos_quat
-from .frames import R_ANCHOR, T_to_pose, pose_from_root, pose_to_T, root_from_pose
+from .frames import (ACTION_FRAMES, R_ANCHOR, T_to_pose, camera_in_pose_frame, pose_from_root,
+                     pose_rows_from_camera_rows, pose_to_T, root_from_pose)
 from .predicates import evaluate_success
 from .runner import (GRIP_NOISE_RAD, LEAD_TRIM_S, LIFT_CHECK_H, MAX_TABLE_PENETRATION, MAX_TRACK_ROT_DEG,
                      REST_V, plan_episode,
@@ -82,10 +86,42 @@ INVALID_STARTS = ("start_penetration", "start_infeasible", "unreachable_arm")
 class Contract:
     """What the agent's numbers mean. image_hw: (h, w) of observation.images.cam0 (None =
     the 960x720 render); projection: a GraspProjection or None (raw angles);
-    chunk_relative: pose actions are offsets from the chunk start."""
+    chunk_relative: pose actions are offsets from the chunk start; action_frame (Task 28):
+    the frame of the pose actions, "P" (the dataset pose frame) or "camera" (the wrist
+    camera; mapped to P by SimEvalEnv.pose_action before anything else)."""
     image_hw: tuple[int, int] | None
     projection: object | None
     chunk_relative: bool = False
+    action_frame: str = "P"
+
+
+def resolve_action_frame(trained: str | None, requested: str | None, source: str) -> str:
+    """The action frame to evaluate with: `trained` (the training / replayed dataset's
+    meta/simgen.json, None = unknown) and `requested` (--action-frame, None = not given) must
+    agree when both are known (a mismatch is refused); neither known = "P"."""
+    if trained is not None and requested is not None and trained != requested:
+        raise ValueError(f"action frame mismatch: {source} is {trained!r}, --action-frame {requested!r}")
+    return requested or trained or "P"
+
+
+def checkpoint_action_frame(ckpt: Path) -> str | None:
+    """The action frame of a checkpoint's training dataset: train_config.json's dataset (local
+    root, else its Hub repo) meta/simgen.json (writer.action_frame_of); None when it cannot be
+    read (no train_config, not a simgen dataset, offline)."""
+    from .writer import action_frame_of
+    try:
+        ds = json.loads((ckpt / "train_config.json").read_text())["dataset"]
+        local = Path(ds["root"]) / "meta" / "simgen.json" if ds.get("root") else None
+        if local is not None and local.exists():
+            path = local
+        else:
+            from huggingface_hub import hf_hub_download
+            path = Path(hf_hub_download(ds["repo_id"], "meta/simgen.json", repo_type="dataset",
+                                        revision=ds.get("revision")))
+        return action_frame_of(json.loads(path.read_text()))
+    except Exception as e:  # noqa: BLE001  (unknown: resolve_action_frame decides)
+        print(f"action frame of the training data unknown ({type(e).__name__}: {e})", flush=True)
+        return None
 
 
 def resize_like_dataset(img: np.ndarray, hw: tuple[int, int] | None) -> np.ndarray:
@@ -149,6 +185,11 @@ class SimEvalEnv:
         self.render, self.start = render, start
         self.rig = emb.rig
         self.off, self.rv = self.rig.pose_origin_offset_m, self.rig.pose_origin_rotvec_deg
+        if contract.action_frame not in ACTION_FRAMES:
+            raise ValueError(f"unknown action frame {contract.action_frame!r} (known: {ACTION_FRAMES})")
+        # Task 28: Y = T_P_cam of this rig for a camera-frame agent (None: P, no mapping)
+        self._Y = (camera_in_pose_frame(self.rig.scene_xml, *self.rig.pose_correction)
+                   if contract.action_frame == "camera" else None)
         self.sim = None
 
     # --- episode ---------------------------------------------------------------
@@ -224,12 +265,20 @@ class SimEvalEnv:
             self._init_third_person()
         return self._obs()
 
+    def pose_action(self, pose6) -> np.ndarray:
+        """A re-anchored pose (6,) in the contract's action frame -> the same pose of the dataset
+        pose frame P (frames.pose_rows_from_camera_rows); P: returned as is."""
+        if self._Y is None:
+            return pose6
+        return pose_rows_from_camera_rows(np.asarray(pose6, dtype=float)[None], self._Y)[0]
+
     def step(self, action) -> tuple[dict, bool, dict]:
-        """Apply one 8-D absolute re-anchored action for 1/30 s -> (obs, done, info)."""
+        """Apply one 8-D absolute re-anchored action for 1/30 s -> (obs, done, info).
+        cmd_pose (what a chunk-relative agent composes onto) stays in the agent's frame."""
         a = np.asarray(action, dtype=float).reshape(8)
         m, d = self.sim.model, self.sim.data
         self.cmd_pose = a[:6].copy()
-        T_wP_cmd = world_from_action(self.T_wP0, a[:6])
+        T_wP_cmd = world_from_action(self.T_wP0, self.pose_action(a[:6]))
         d.mocap_pos[self._mid], d.mocap_quat[self._mid] = _pos_quat(
             root_from_pose(T_wP_cmd @ self.sag_inv, self.off, self.rv))
         target = np.clip(real_grip_to_sim(grip_command_real(a[6:8], self.contract.projection)[None])[0],
@@ -426,9 +475,11 @@ class PolicyAgent:
         return a
 
     @classmethod
-    def from_checkpoint(cls, checkpoint: str, device: str, task: str) -> "PolicyAgent":
-        """Load any LeRobot policy (local dir or Hub id) and read its contract."""
-        policy, pre, post, contract = load_policy(checkpoint, device)
+    def from_checkpoint(cls, checkpoint: str, device: str, task: str,
+                        action_frame: str | None = None) -> "PolicyAgent":
+        """Load any LeRobot policy (local dir or Hub id) and read its contract (action_frame:
+        load_policy's)."""
+        policy, pre, post, contract = load_policy(checkpoint, device, action_frame)
         return cls(policy, pre, post, contract, device, task)
 
 
@@ -462,16 +513,19 @@ def detect_grasp_projection(ckpt: Path) -> bool:
     return projected
 
 
-def load_policy(checkpoint: str, device: str):
+def load_policy(checkpoint: str, device: str, action_frame: str | None = None):
     """(policy, preprocessor, postprocessor, Contract) of a checkpoint. Loading as
     evaluate.py: compile off, pi0/pi05 in float32, the preprocessor's device overridden,
     the chunk-relative inverse step removed from the postprocessor (offsets are decoded
-    here, onto the commanded pose)."""
+    here, onto the commanded pose). action_frame (Task 28): the requested one (None = not
+    given), checked against the training dataset's (resolve_action_frame)."""
     import torch
     from lerobot.configs import PreTrainedConfig
     from lerobot.policies import get_policy_class, make_pre_post_processors
 
     ckpt = _checkpoint_dir(checkpoint)
+    frame = resolve_action_frame(checkpoint_action_frame(ckpt), action_frame,
+                                 f"the training data of {checkpoint}")
     chunk_rel = detect_chunk_relative(ckpt)
     if chunk_rel:
         import grabette_chunkrel.chunk_relative_processor  # noqa: F401  registers the steps
@@ -498,12 +552,17 @@ def load_policy(checkpoint: str, device: str):
     if detect_grasp_projection(ckpt):
         from grabette_dataset_tools.grasp_projection import GraspProjection
         projection = GraspProjection()
-    return policy, pre, post, Contract((int(h), int(w)), projection, chunk_rel)
+    return policy, pre, post, Contract((int(h), int(w)), projection, chunk_rel, frame)
 
 
-def dataset_contract(root: Path) -> Contract:
+def dataset_contract(root: Path, action_frame: str | None = None) -> Contract:
     """A dataset's contract: image size from meta/info.json, the grasp projection from its
-    sidecar (checked against the converter's limits). Its actions are absolute."""
+    sidecar (checked against the converter's limits), the action frame from meta/simgen.json
+    (checked against a requested one, resolve_action_frame). Its actions are absolute."""
+    from .writer import action_frame_of
+    sj = root / "meta/simgen.json"
+    frame = resolve_action_frame(action_frame_of(json.loads(sj.read_text())) if sj.exists() else None,
+                                 action_frame, str(root))
     info = json.loads((root / "meta/info.json").read_text())
     _c, h, w = info["features"]["observation.images.cam0"]["shape"]
     projection = None
@@ -514,7 +573,7 @@ def dataset_contract(root: Path) -> Contract:
         why = projection.matches_metadata(json.loads(side.read_text()))
         if why:
             raise ValueError(f"{side}: {why}")
-    return Contract((int(h), int(w)), projection, False)
+    return Contract((int(h), int(w)), projection, False, frame)
 
 
 def dataset_episodes(root: Path) -> tuple[list[int], list[np.ndarray]]:
