@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen.embodiments import get_embodiment
 from grabette_simgen.frames import grasp_point_in_root
 from grabette_simgen.predicates import grasped, lifted
@@ -59,7 +60,7 @@ def test_grasp_point_matches_site():
     emb, sim, _ = _build(_T(R_DOWN, [0.1, 0.05, 0.25]))
     m, d = sim.model, sim.data
     mujoco.mj_forward(m, d)
-    b, s = m.body("grabette_root").id, m.site("gripper_center").id
+    b, s = m.body("grabette_root").id, m.site(names.GRIPPER_CENTER).id
     T_w_root = _T(d.xmat[b].reshape(3, 3), d.xpos[b])
     T_w_site = _T(d.site_xmat[s].reshape(3, 3), d.site_xpos[s])
     np.testing.assert_allclose(np.linalg.inv(T_w_root) @ T_w_site, grasp_point_in_root(),
@@ -125,7 +126,7 @@ def test_grip_torque_capped():
     from grabette_simgen.embodiments.floating import GRIP_TORQUE_CAP
     _, sim, _ = _build(_T(R_DOWN, [0.1, 0.0, 0.2]))
     m = sim.model
-    for name in ("proximal", "distal"):
+    for name in (names.PROXIMAL, names.DISTAL):
         a = m.actuator(name).id
         assert m.actuator_forcelimited[a]
         cap = GRIP_TORQUE_CAP[name]

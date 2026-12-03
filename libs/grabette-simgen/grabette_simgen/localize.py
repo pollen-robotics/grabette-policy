@@ -42,6 +42,7 @@ import cv2
 import mujoco
 import numpy as np
 
+from . import names
 from .rig import Rig, default_rig
 
 IMG_W, IMG_H = 960, 720                     # dataset frames (and sim renders)
@@ -112,9 +113,9 @@ def _nominal_camera_in_root(scene_xml: Path | None) -> np.ndarray:
     m, _ = _grasp_model(scene_xml)
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)                  # the camera is rigid on grip_r: joints irrelevant
-    root = m.body("grabette_root").id
+    root = m.body(names.ROOT_BODY).id
     R_root = d.xmat[root].reshape(3, 3)
-    cam = m.camera("gripette_cam").id
+    cam = m.camera(names.WRIST_CAMERA).id
     T = np.eye(4)
     T[:3, :3] = R_root.T @ d.cam_xmat[cam].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
     T[:3, 3] = R_root.T @ (d.cam_xpos[cam] - d.xpos[root])
@@ -154,7 +155,7 @@ def _occlusion_mask(rig: Rig, mount_deg: tuple, proximal: tuple = OCCLUSION_PROX
     m = mujoco.MjModel.from_xml_path(str(rig.scene_xml))      # own copy: the mount edits it
     apply_cam0_mount(m, mount_deg)
     d = mujoco.MjData(m)
-    root = m.body("grabette_root").id
+    root = m.body(names.ROOT_BODY).id
     in_gripper = np.zeros(m.ngeom, bool)
     for g in range(m.ngeom):
         b = int(m.geom_bodyid[g])
@@ -162,7 +163,7 @@ def _occlusion_mask(rig: Rig, mount_deg: tuple, proximal: tuple = OCCLUSION_PROX
             b = int(m.body_parentid[b])
         in_gripper[g] = b == root
     W, H = rig.intrinsics["width"], rig.intrinsics["height"]
-    cam = m.camera("gripette_cam").id
+    cam = m.camera(names.WRIST_CAMERA).id
     f = (H / 2) / math.tan(math.radians(m.cam_fovy[cam]) / 2)     # MuJoCo pinhole render
     v, u = np.mgrid[0:IMG_H, 0:IMG_W]
     ray = pixel_rays(np.c_[u.ravel(), v.ravel()], rig)
@@ -178,8 +179,8 @@ def _occlusion_mask(rig: Rig, mount_deg: tuple, proximal: tuple = OCCLUSION_PROX
         for qp in proximal:
             for qd in distal:
                 d.qpos[:] = m.qpos0
-                d.qpos[m.joint("proximal").qposadr[0]] = qp
-                d.qpos[m.joint("distal").qposadr[0]] = qd
+                d.qpos[m.joint(names.PROXIMAL).qposadr[0]] = qp
+                d.qpos[m.joint(names.DISTAL).qposadr[0]] = qd
                 mujoco.mj_forward(m, d)
                 r.update_scene(d, camera=cam, scene_option=opt)
                 seg = r.render()

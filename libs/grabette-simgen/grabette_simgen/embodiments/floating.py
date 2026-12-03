@@ -21,6 +21,7 @@ import numpy as np
 from gripette_sim.camera import FisheyeCamera
 from gripette_sim.simulation import Simulation
 
+from .. import names
 from ..episode import EpisodeRecord
 from ..rig import Rig, default_rig
 from ..sampling import SceneSample
@@ -53,7 +54,7 @@ IMG_SIZE = (960, 720)            # (width, height), the real Grabette stream
 # Mid-plateau: 1.6 N.m, 0.4 s. Per joint because MuJoCo applies the distal
 # actuator's reaction to the proximal link: a dict keeps the two tunable
 # separately (equal values work).
-GRIP_TORQUE_CAP = {"proximal": 1.6, "distal": 1.6}
+GRIP_TORQUE_CAP = {names.PROXIMAL: 1.6, names.DISTAL: 1.6}
 CLOSE_RAMP_S = 0.4
 # "open" is ramped too: a step to 0 slams the proximal into its open limit and
 # overshoots it by ~20 mrad (real proximal < 0, outside the real data range).
@@ -135,7 +136,8 @@ class FloatingGripette:
         vignette x tone gain), built at its first call (none for render=False runs).
         The near clipping plane is set to WRIST_NEAR_M (MuJoCo's is znear x the scene extent)."""
         model.vis.map.znear = WRIST_NEAR_M / model.stat.extent
-        sim = Simulation.from_model(model, arm_joint_names=[])
+        sim = Simulation.from_model(model, arm_joint_names=[], gripper_joint_names=list(names.GRIPPER_JOINTS),
+                                    camera_name=names.WRIST_CAMERA)
         fish = FisheyeCamera(calib=self.rig.intrinsics)
         if (fish.pinhole_width, fish.pinhole_height) != (sim._fisheye.pinhole_width,
                                                          sim._fisheye.pinhole_height):
@@ -185,7 +187,7 @@ class FloatingGripette:
         T_wL = self._T_wL
         mid = int(m.body("grabette_mocap").mocapid[0])
         root = m.body("grabette_root").id
-        limits = np.array([m.joint("proximal").range[0], m.joint("distal").range[1]])
+        limits = np.array([m.joint(names.PROXIMAL).range[0], m.joint(names.DISTAL).range[1]])
         substeps = round((1.0 / FPS) / m.opt.timestep)
         n = int(round(plan.duration * FPS)) + 1
 

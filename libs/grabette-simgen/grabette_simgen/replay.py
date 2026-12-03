@@ -50,6 +50,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from . import names
 from .frames import fingertip_point_in_root, mesh_points_in_root
 from .grounding import GRIP_POST_S, _read_clean, root_poses_L
 from .predicates import _container_rect, evaluate_success
@@ -60,7 +61,7 @@ from .skills import Plan, Waypoint
 from .writer import real_grip_to_sim
 
 GRASP_WINDOW_S = 0.5     # min fingertip-cube distance searched within +- this of the grasp
-TIP_SITES = ("thumb_tip", "finger_tip")
+TIP_SITES = (names.THUMB_TIP, names.FINGER_TIP)
 # Distance from the fingertip-site midpoint (thumb_tip, finger_tip) to the cube's
 # centre of mass beyond which a lifted cube counts as out of the fingers ("slipped",
 # see failure_type). Held, the cube sits between the tips, its centre within about

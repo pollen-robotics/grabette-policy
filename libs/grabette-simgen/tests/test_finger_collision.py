@@ -7,6 +7,7 @@ import json
 import mujoco
 import numpy as np
 
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen.gen_floating_scene import HULL_MESHES, HULLS_DIR, PAD_HULLS
 from grabette_simgen.rig import default_rig
 
@@ -65,16 +66,16 @@ def _close(m, d, distal_target):
     root in the air, no gravity; returns (real proximal, distal) deg."""
     d.qpos[m.joint("grabette_freejoint").qposadr[0] + 2] += 1.0
     m.opt.gravity[:] = 0.0                                        # the free root stays put
-    for a in ("proximal", "distal"):
+    for a in (names.PROXIMAL, names.DISTAL):
         i = m.actuator(a).id
         m.actuator_forcelimited[i] = 1
         m.actuator_forcerange[i] = [-0.8, 0.8]
     for k in range(3000):
         s = min(1.0, k / 1500)
-        d.ctrl[m.actuator("proximal").id] = -s * np.pi / 2
-        d.ctrl[m.actuator("distal").id] = s * distal_target
+        d.ctrl[m.actuator(names.PROXIMAL).id] = -s * np.pi / 2
+        d.ctrl[m.actuator(names.DISTAL).id] = s * distal_target
         mujoco.mj_step(m, d)
-    return -np.degrees(d.qpos[m.joint("proximal").qposadr[0]]), np.degrees(d.qpos[m.joint("distal").qposadr[0]])
+    return -np.degrees(d.qpos[m.joint(names.PROXIMAL).qposadr[0]]), np.degrees(d.qpos[m.joint(names.DISTAL).qposadr[0]])
 
 
 def test_close_on_nothing_reaches_the_joint_limit():

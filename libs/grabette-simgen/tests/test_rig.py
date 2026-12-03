@@ -13,6 +13,7 @@ import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from scipy.spatial.transform import Rotation  # noqa: E402
 
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen import rig as rigmod  # noqa: E402
 from grabette_simgen.rig import Rig, default_rig, rig_for_dataset, rig_from_meta  # noqa: E402
 
@@ -21,7 +22,8 @@ GEMINI_META = {"device_id": "grabette-14aafbf5", "hand": "right", "urdf": "grabe
                "depth_camera": {"model": "gemini305", "name": "Orbbec Gemini 305",
                                 "image_orientation": "rotate_180_in_capture"}}
 OAK_META = {"device_id": "grabette-0", "depth_camera": {"model": "oakd"}}
-# Expected RPi camera optical frame in dcam_left (frame investigation, from the URDF).
+# Expected RPi camera optical frame in the scene root (the r_dcam_right eye = the pre-#42 URDF's
+# dcam_left label; frame investigation, from the URDF).
 CAM_IN_DCAM_T_MM = (27.0, -37.9, -1.7)
 CAM_IN_DCAM_TILT_DEG = 20.0
 OLD_SCENE = rigmod.SCENES["oak_l"]
@@ -167,7 +169,8 @@ def test_root_to_camera_matches_urdf():
     from grabette_simgen.localize import wrist_camera_in_root
     T = wrist_camera_in_root(rigmod.SCENES["dcam_left"])
     J = _urdf_joints(URDF)
-    T_urdf = np.linalg.inv(_urdf_link_in_grip(J, "dcam_left")) @ _urdf_link_in_grip(J, "camera")
+    T_urdf = np.linalg.inv(_urdf_link_in_grip(J, names.SCENE_ROOT_FRAME["dcam_left"])) @ \
+        _urdf_link_in_grip(J, names.CAMERA_SITE)
     np.testing.assert_allclose(T[:3, 3], T_urdf[:3, 3], atol=1e-4)
     np.testing.assert_allclose(T[:3, :3], T_urdf[:3, :3], atol=1e-5)
     np.testing.assert_allclose(T[:3, 3] * 1e3, CAM_IN_DCAM_T_MM, atol=0.1)
@@ -179,11 +182,11 @@ def test_root_to_camera_matches_urdf():
 def _sites_in_grip(scene, q_sim):
     m = mujoco.MjModel.from_xml_path(str(scene))
     d = mujoco.MjData(m)
-    d.qpos[m.joint("proximal").qposadr[0]], d.qpos[m.joint("distal").qposadr[0]] = q_sim
+    d.qpos[m.joint(names.PROXIMAL).qposadr[0]], d.qpos[m.joint(names.DISTAL).qposadr[0]] = q_sim
     mujoco.mj_kinematics(m, d)
-    g = m.body("grip_r").id
+    g = m.body(names.GRIP).id
     Rg = d.xmat[g].reshape(3, 3)
-    return {s: Rg.T @ (d.site(s).xpos - d.xpos[g]) for s in ("thumb_tip", "finger_tip")}
+    return {s: Rg.T @ (d.site(s).xpos - d.xpos[g]) for s in (names.THUMB_TIP, names.FINGER_TIP)}
 
 
 Q_SIM = [(0.0, 0.0), (-0.4, 0.3), (-0.93, 0.73), (-1.2, 1.0), (-1.5, 0.05)]
@@ -192,7 +195,7 @@ Q_SIM = [(0.0, 0.0), (-0.4, 0.3), (-0.93, 0.73), (-1.2, 1.0), (-1.5, 0.05)]
 @pytest.mark.parametrize("q_sim", Q_SIM)
 def test_fingertips_unchanged_vs_old_model(q_sim):
     """Same physical finger pose (same SIM angles: proximal closes negative in both
-    scenes): thumb_tip / finger_tip relative to grip_r identical to the old oak_l scene."""
+    scenes): thumb_tip / finger_tip relative to the grip body identical to the old oak_l scene."""
     new, old = _sites_in_grip(rigmod.SCENES["dcam_left"], q_sim), _sites_in_grip(OLD_SCENE, q_sim)
     for s in new:
         np.testing.assert_allclose(new[s], old[s], atol=1e-4, err_msg=s)
@@ -210,8 +213,8 @@ def test_sim_proximal_sign_vs_urdf(q_sim):
         T = np.eye(4)
         T[:3, :3] = Rotation.from_euler("z", q).as_matrix()
         return T
-    tip = (J["proximal"] @ rz(qp) @ J["distal"] @ rz(qd) @ J["finger_tip_frame"])[:3, 3]
-    np.testing.assert_allclose(_sites_in_grip(rigmod.SCENES["dcam_left"], q_sim)["finger_tip"], tip,
+    tip = (J[names.PROXIMAL] @ rz(qp) @ J[names.DISTAL] @ rz(qd) @ J[f"{names.FINGER_TIP}_frame"])[:3, 3]
+    np.testing.assert_allclose(_sites_in_grip(rigmod.SCENES["dcam_left"], q_sim)[names.FINGER_TIP], tip,
                                atol=1e-4)
 
 

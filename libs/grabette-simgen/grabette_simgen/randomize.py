@@ -22,6 +22,7 @@ import mujoco
 import numpy as np
 from openarm_gripette_simu.domain_randomization import _sample_unit_vector_in_cone
 
+from . import names
 from .frames import apply_cam0_mount
 from .spec import (
     BoxSpec,
@@ -51,7 +52,7 @@ CLEARANCE_MARGIN = 0.12
 # a 7.3 cm box 13.5 cm off the start -> cube chord: the reach hit it (gripper_blocked).
 PATH_CLEARANCE = 0.12
 MAX_TRIES = 50                   # placement attempts per distractor
-CAMERA_NAME = "gripette_cam"
+CAMERA_NAME = names.WRIST_CAMERA
 TEXTURE_KINDS = ("flat", "checker", "noise")
 _DOWN = np.array([0.0, 0.0, -1.0])
 

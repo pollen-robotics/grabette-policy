@@ -14,6 +14,8 @@ import numpy as np
 from openarm_gripette_simu.retarget import level_frame, rotvec_to_matrix
 from scipy.spatial.transform import Rotation
 
+from . import names
+
 
 def pose_to_T(pos, rotvec) -> np.ndarray:
     """(pos (3,), rotvec (3,)) -> (4,4)."""
@@ -105,7 +107,7 @@ def camera_in_pose_frame(scene_xml, t_off, rotvec_deg) -> np.ndarray:
     m = mujoco.MjModel.from_xml_path(str(scene_xml))
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)
-    c, b = m.camera(WRIST_CAMERA).id, m.body("grabette_root").id
+    c, b = m.camera(WRIST_CAMERA).id, m.body(names.ROOT_BODY).id
     T_wc, T_wd = np.eye(4), np.eye(4)
     T_wc[:3, :3], T_wc[:3, 3] = d.cam_xmat[c].reshape(3, 3) @ _F_OPT, d.cam_xpos[c]   # MuJoCo -> optical
     T_wd[:3, :3], T_wd[:3, 3] = d.xmat[b].reshape(3, 3), d.xpos[b]
@@ -164,7 +166,7 @@ def interp_poses(Ts, s) -> np.ndarray:
 # is the camera orientation in its PARENT BODY: R_body_mjcam' = R_body_mjcam @ F @ Rot(R) @ F.
 # The camera is rigid on the gripper, so right-multiplying in the camera's own frame gives
 # the same relative rotation in the root (pose) frame.
-WRIST_CAMERA = "gripette_cam"
+WRIST_CAMERA = names.WRIST_CAMERA
 _F_OPT = np.diag([1.0, -1.0, -1.0])
 
 
@@ -209,10 +211,10 @@ def _grasp_model(scene_xml: Path | None = None):
 def _fk(scene_xml, proximal_sim: float, distal_sim: float):
     m, d = _grasp_model(None if scene_xml is None else Path(scene_xml))
     d.qpos[:] = m.qpos0
-    d.qpos[m.joint("proximal").qposadr[0]] = proximal_sim
-    d.qpos[m.joint("distal").qposadr[0]] = distal_sim
+    d.qpos[m.joint(names.PROXIMAL).qposadr[0]] = proximal_sim
+    d.qpos[m.joint(names.DISTAL).qposadr[0]] = distal_sim
     mujoco.mj_kinematics(m, d)
-    return m, d, m.body("grabette_root").id
+    return m, d, m.body(names.ROOT_BODY).id
 
 
 def grasp_point_in_root(scene_xml: Path | None = None) -> np.ndarray:
@@ -220,7 +222,7 @@ def grasp_point_in_root(scene_xml: Path | None = None) -> np.ndarray:
     in the root (pose) frame."""
     m, d, root = _fk(scene_xml, 0.0, 0.0)
     R = d.xmat[root].reshape(3, 3)
-    s = m.site("gripper_center").id
+    s = m.site(names.GRIPPER_CENTER).id
     T = np.eye(4)
     T[:3, :3] = R.T @ d.site_xmat[s].reshape(3, 3)
     T[:3, 3] = R.T @ (d.site_xpos[s] - d.xpos[root])
@@ -236,7 +238,7 @@ def fingertip_point_in_root(proximal_sim: float, distal_sim: float,
     NEGATIVE; see writer.sim_grip_to_real). Orientation: that of grabette_root.
     """
     m, d, root = _fk(scene_xml, proximal_sim, distal_sim)
-    mid = 0.5 * (d.site("thumb_tip").xpos + d.site("finger_tip").xpos)
+    mid = 0.5 * (d.site(names.THUMB_TIP).xpos + d.site(names.FINGER_TIP).xpos)
     T = np.eye(4)
     T[:3, 3] = d.xmat[root].reshape(3, 3).T @ (mid - d.xpos[root])
     return T

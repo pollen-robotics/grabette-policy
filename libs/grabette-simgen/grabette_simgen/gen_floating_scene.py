@@ -1,15 +1,18 @@
 """Generate simgen's floating-Gripette scene rooted at a rig's SLAM pose frame.
 
 Adapted from openarm_gripette_simu/scenes/gen_grabette_grasp.py (which roots the
-gripper at the old OAK `oak_l` site). Structure:
+gripper at the old OAK `oak_l` site). Structure (names: grabette_simgen.names, #42 S1; the
+model's and the scene's are the same registry names, r_ = the right hand):
 
-  grabette_root            frame == the pose frame (site ROOT_SITE of the model),
-  │                        freejoint, welded to the mocap (identity relpose)
-  └─ grip_r                fixed (body/thumb side, carries the camera + grip_soft_tip_r)
-     ├─ gripette_cam        the model's `camera` site, turned 180 deg about x
+  grabette_root            frame == the rig's scene root (names.SCENE_ROOT_FRAME: the r_dcam_right
+  │                        eye for the rig id "dcam_left", = the pre-#42 URDF's dcam_left label),
+  │                        freejoint, welded to the mocap
+  └─ r_grip                fixed (body/thumb side, carries the camera + grip_soft_tip_r pad, and
+     │                      the reference sites r_dcam_left / r_dcam_right)
+     ├─ r_gripette_cam      the model's `r_camera` site, turned 180 deg about x
      │                      (MuJoCo cameras look along -z)
-     └─ proximal_bend_r     proximal hinge  [-pi/2, 0]   (see SIM CONVENTION)
-        └─ distal_r         distal hinge    [0, pi/2]    (carries distal_soft_tip)
+     └─ r_proximal_bend     joint r_proximal [-pi/2, 0]   (see SIM CONVENTION)
+        └─ r_distal         joint r_distal   [0, pi/2]    (carries the distal_soft_tip pad)
 
 Every geom / inertial is copied verbatim (each stays in its own body frame); only
 the body -> body transforms come from MuJoCo FK at q = 0. Collision: the two soft
@@ -18,21 +21,22 @@ through CoACD convex hulls (see PAD_HULLS / LINK_HULLS / SELF_HULLS). Table, cub
 weld are spliced from the template scene (the old grabette_grasp.xml), so the
 physics tuning is the one every simgen task was built on.
 
-SIM CONVENTION. The new model (grabette aruco-cube-frame URDF, commit 14d0296)
-closes its `proximal` joint toward POSITIVE (range [0, pi/2], = the real data
-convention); the old model closed it toward NEGATIVE. simgen's sim convention
+SIM CONVENTION. The model (r_grabette export 2026-12-03, as the aruco-cube-frame URDF
+before it) closes its proximal joint toward POSITIVE (range [0, pi/2], = the real data
+convention, = the device); the OAK-era model closed it toward NEGATIVE. simgen's sim convention
 (writer.sim_grip_to_real, the frames / localize helpers, the floating
 embodiment's limits) is the old one, so the generator flips the proximal hinge
 (axis and range negated): same geometry, sim proximal = -URDF proximal =
--real proximal. tests/test_rig.py pins this against the URDF.
+-real proximal. tests/test_rig.py pins this against the URDF. Kept as is by #42 S1 (N2's
+ruling for openarm_gripette_simu's Grabette scene, the same "sim proximal = -model proximal");
+recorded data is unchanged. One convention for every model is an open user decision.
 
-Input: an export of the grabette `grabette_right` model (robot.xml + assets/
-with the LFS meshes resolved), e.g. of grabette commit 14d0296:
-    git -C grabette worktree add /tmp/gr 14d0296 && git -C /tmp/gr lfs pull
-    MODEL_DIR=/tmp/gr/packages/grabette/urdf/grabette_right
+Input: the r_grabette export (robot.xml + assets/; the frozen copy
+onshape_exports/2026-12-03/r_grabette/mjcf, = the grabette repo's packages/grabette/urdf/
+grabette_right on branch refactor/grabette-side-names).
 Usage:
-    python -m grabette_simgen.gen_floating_scene MODEL_DIR [--root-site dcam_left] [--decompose]
-writes assets/grabette_right_<root site>/{grabette_grasp.xml, meshes/, grabette_right.urdf,
+    python -m grabette_simgen.gen_floating_scene MODEL_DIR [--rig dcam_left] [--urdf URDF] [--decompose]
+writes assets/grabette_right_<rig id>/{grabette_grasp.xml, meshes/, grabette_right.urdf,
 provenance.json}.
 """
 import argparse
@@ -46,10 +50,12 @@ import mujoco
 import numpy as np
 import openarm_gripette_simu
 
+from . import names
+
 HERE = Path(__file__).resolve().parent
 TEMPLATE = (Path(openarm_gripette_simu.__file__).resolve().parent.parent
             / "scenes" / "grabette_grasp.xml")
-GRIPPER_BODIES = ("grip_r", "proximal_bend_r", "distal_r")
+GRIPPER_BODIES = names.GRABETTE_LINKS
 # Finger collision (Tasks 18, 22). MuJoCo collides a mesh as its convex hull, and the pads,
 # finger links and housing are concave (a single hull fills the finger opening / overfills a
 # pad by up to ~4 mm at the cube contact: the "glued cube" of Task 18), so they collide through
@@ -133,8 +139,10 @@ def _fmt(v) -> str:
     return " ".join(f"{x:.7g}" for x in v)
 
 
-def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None = None) -> Path:
-    """Write the scene (+ meshes, provenance) to out_dir; returns the scene path."""
+def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = None) -> Path:
+    """Write the scene (+ meshes, provenance) to out_dir, rooted at the rig id's scene root
+    (names.SCENE_ROOT_FRAME); returns the scene path."""
+    root_site = names.SCENE_ROOT_FRAME[rig_id]
     model_dir, out_dir = Path(model_dir), Path(out_dir)
     hulls = load_hulls(model_dir)
     m = mujoco.MjModel.from_xml_path(str(model_dir / "robot.xml"))
@@ -149,12 +157,12 @@ def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None =
         i = m.site(n).id
         return d.site_xpos[i].copy(), _q_of(d.site_xmat[i])
 
-    grip_in_root = _rel(bpose("grip_r"), spose(root_site))
-    cam_in_grip = _rel(spose("camera"), bpose("grip_r"))
+    grip_in_root = _rel(bpose(names.GRIP), spose(root_site))
+    cam_in_grip = _rel(spose(names.CAMERA_SITE), bpose(names.GRIP))
     camq = np.zeros(4)
     mujoco.mju_mulQuat(camq, cam_in_grip[1], CAM_CORRECTION)
-    prox_in_grip = _rel(bpose("proximal_bend_r"), bpose("grip_r"))
-    dist_in_prox = _rel(bpose("distal_r"), bpose("proximal_bend_r"))
+    prox_in_grip = _rel(bpose(names.PROXIMAL_BEND), bpose(names.GRIP))
+    dist_in_prox = _rel(bpose(names.DISTAL_LINK), bpose(names.PROXIMAL_BEND))
 
     src = ET.parse(model_dir / "robot.xml").getroot()
 
@@ -199,21 +207,23 @@ def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None =
     gripper = f'''<body name="grabette_root" pos="0.44 -0.142 0.7" quat="0 1 0 0" childclass="grabette">
       <freejoint name="grabette_freejoint"/>
       <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
-      <body name="grip_r" pos="{_fmt(grip_in_root[0])}" quat="{_fmt(grip_in_root[1])}">
-        {inertial_xml("grip_r")}
-        {geoms_xml("grip_r", "        ")}
-        {site_xml("thumb_tip")}
-        {site_xml("gripper_center")}
-        <camera name="gripette_cam" pos="{_fmt(cam_in_grip[0])}" quat="{_fmt(camq)}" fovy="{CAM_FOVY}"/>
-        <body name="proximal_bend_r" pos="{_fmt(prox_in_grip[0])}" quat="{_fmt(prox_in_grip[1])}">
-          {joint_xml("proximal_bend_r", "proximal", flip=True)}
-          {inertial_xml("proximal_bend_r")}
-          {geoms_xml("proximal_bend_r", "          ")}
-          <body name="distal_r" pos="{_fmt(dist_in_prox[0])}" quat="{_fmt(dist_in_prox[1])}">
-            {joint_xml("distal_r", "distal", flip=False)}
-            {inertial_xml("distal_r")}
-            {geoms_xml("distal_r", "            ")}
-            {site_xml("finger_tip")}
+      <body name="{names.GRIP}" pos="{_fmt(grip_in_root[0])}" quat="{_fmt(grip_in_root[1])}">
+        {inertial_xml(names.GRIP)}
+        {geoms_xml(names.GRIP, "        ")}
+        {site_xml(names.THUMB_TIP)}
+        {site_xml(names.GRIPPER_CENTER)}
+        {site_xml(names.DCAM_LEFT)}
+        {site_xml(names.DCAM_RIGHT)}
+        <camera name="{names.WRIST_CAMERA}" pos="{_fmt(cam_in_grip[0])}" quat="{_fmt(camq)}" fovy="{CAM_FOVY}"/>
+        <body name="{names.PROXIMAL_BEND}" pos="{_fmt(prox_in_grip[0])}" quat="{_fmt(prox_in_grip[1])}">
+          {joint_xml(names.PROXIMAL_BEND, names.PROXIMAL, flip=True)}
+          {inertial_xml(names.PROXIMAL_BEND)}
+          {geoms_xml(names.PROXIMAL_BEND, "          ")}
+          <body name="{names.DISTAL_LINK}" pos="{_fmt(dist_in_prox[0])}" quat="{_fmt(dist_in_prox[1])}">
+            {joint_xml(names.DISTAL_LINK, names.DISTAL, flip=False)}
+            {inertial_xml(names.DISTAL_LINK)}
+            {geoms_xml(names.DISTAL_LINK, "            ")}
+            {site_xml(names.FINGER_TIP)}
           </body>
         </body>
       </body>
@@ -222,7 +232,7 @@ def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None =
     # --- splice into a copy of the template (table / cube / lights / mocap / defaults) ---
     tree = ET.parse(TEMPLATE)
     root = tree.getroot()
-    root.set("model", f"grabette_grasp_{root_site}")
+    root.set("model", f"grabette_grasp_{rig_id}")
     root.find("compiler").set("meshdir", "meshes")
     old_asset, src_asset = root.find("asset"), src.find("asset")
     keep = [el for el in old_asset if el.tag == "texture"
@@ -251,6 +261,14 @@ def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None =
             break
     else:
         raise ValueError(f"{TEMPLATE}: no grabette_root body")
+    # the template's finger actuators drive the template's own (unprefixed) joints: renamed to
+    # the registry's (Simulation's actuator names = the gripper joint names)
+    template_joint = {"proximal": names.PROXIMAL, "distal": names.DISTAL}
+    for act in root.find("actuator"):
+        if act.get("joint") in template_joint:
+            new = template_joint[act.get("joint")]
+            act.set("joint", new)
+            act.set("name", new)
     ET.indent(tree, space="  ")
 
     if out_dir.exists():
@@ -261,7 +279,7 @@ def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None =
     for f in hull_files:
         shutil.copy2(HULLS_DIR / f, out_dir / "meshes" / f)
     scene = out_dir / "grabette_grasp.xml"
-    header = (f"<!-- GENERATED by grabette_simgen/gen_floating_scene.py (root site '{root_site}'); "
+    header = (f"<!-- GENERATED by grabette_simgen/gen_floating_scene.py (rig '{rig_id}', root {root_site}); "
               f"do not edit. See provenance.json. -->\n")
     scene.write_text(header + ET.tostring(root, encoding="unicode") + "\n")
     # finger self-collision pairs, pruned on the compiled scene, then the final write
@@ -273,7 +291,8 @@ def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None =
     scene.write_text(header + ET.tostring(root, encoding="unicode") + "\n")
     prov = {
         "generator": "grabette_simgen/gen_floating_scene.py",
-        "root_site": root_site,
+        "rig": rig_id,
+        "root_frame": root_site,
         "model_robot_xml_sha256": hashlib.sha256((model_dir / "robot.xml").read_bytes()).hexdigest(),
         "template": "openarm_gripette_simu/scenes/grabette_grasp.xml",
         "proximal": "hinge flipped: sim proximal = -model proximal (sim closes toward negative)",
@@ -294,11 +313,14 @@ def generate(model_dir: Path, root_site: str, out_dir: Path, urdf: Path | None =
 
 def load_hulls(model_dir: Path) -> dict:
     """hulls.json's per-mesh entries; an error if a hull set is missing or was decomposed from a
-    different mesh file than model_dir's (stale hulls: rerun with --decompose)."""
+    mesh file other than model_dir's (stale hulls: rerun with --decompose). A mesh file listed in
+    the entry's `equivalent_sources` (sha256 -> measured distance to the decomposed source, the
+    same surface re-tessellated by a later export; #42 S1 ruling 2) is accepted too."""
     meta = json.loads((HULLS_DIR / "hulls.json").read_text())["meshes"]
     for mesh in HULL_MESHES:
         sha = hashlib.sha256((Path(model_dir) / "assets" / f"{mesh}.stl").read_bytes()).hexdigest()
-        if mesh not in meta or meta[mesh]["source_sha256"] != sha:
+        e = meta.get(mesh)
+        if e is None or (e["source_sha256"] != sha and sha not in e.get("equivalent_sources", {})):
             raise ValueError(f"{HULLS_DIR}: no hulls for {mesh}.stl as in {model_dir} (rerun --decompose)")
     return meta
 
@@ -314,7 +336,7 @@ def self_collision_pairs(m: mujoco.MjModel, hulls: dict, step_deg: float = 1.0) 
     is_pad = [np.array([m.geom(g).name.rsplit("_hull", 1)[0] in PAD_HULLS for g in side]) for side in (A, B)]
     pad_pad = is_pad[0][:, None] & is_pad[1][None]
     d = mujoco.MjData(m)
-    jp, jd = m.joint("proximal"), m.joint("distal")
+    jp, jd = m.joint(names.PROXIMAL), m.joint(names.DISTAL)
     pad = np.radians(3.0)
     keep = np.zeros((len(A), len(B)), bool)
     for qp in np.arange(jp.range[0] - pad, jp.range[1] + pad + 1e-9, np.radians(step_deg)):
@@ -377,9 +399,10 @@ def _read_stl(path: Path) -> tuple[np.ndarray, np.ndarray]:
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("model_dir", type=Path, help="grabette_right export (robot.xml + assets/)")
-    ap.add_argument("--root-site", default="dcam_left")
+    ap.add_argument("--rig", default="dcam_left", choices=sorted(names.RIG_MODEL_FRAME),
+                    help="rig id; the scene is rooted at its scene root (names.SCENE_ROOT_FRAME)")
     ap.add_argument("--out-dir", type=Path, default=None,
-                    help="[default: grabette_simgen/assets/grabette_right_<root site>]")
+                    help="[default: grabette_simgen/assets/grabette_right_<rig id>]")
     ap.add_argument("--urdf", type=Path, default=None, help="URDF of the same model, vendored for tests")
     ap.add_argument("--source", default="", help="provenance note (repo, commit) stored in provenance.json")
     ap.add_argument("--decompose", action="store_true",
@@ -387,8 +410,8 @@ def main():
     a = ap.parse_args()
     if a.decompose:
         decompose(a.model_dir)
-    out = a.out_dir or HERE / "assets" / f"grabette_right_{a.root_site}"
-    scene = generate(a.model_dir, a.root_site, out, a.urdf)
+    out = a.out_dir or HERE / "assets" / f"grabette_right_{a.rig}"
+    scene = generate(a.model_dir, a.rig, out, a.urdf)
     if a.source:
         p = out / "provenance.json"
         d = json.loads(p.read_text())

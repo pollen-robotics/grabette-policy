@@ -12,6 +12,7 @@ import pytest  # noqa: E402
 from scipy.spatial.transform import Rotation  # noqa: E402
 
 import grabette_simgen  # noqa: E402
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen import rig as rigmod  # noqa: E402
 from grabette_simgen.frames import apply_cam0_mount  # noqa: E402
 from grabette_simgen.localize import wrist_camera_in_root  # noqa: E402
@@ -84,7 +85,7 @@ def test_mount_math(rv):
     apply_cam0_mount(m, rv)
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)
-    root, cam = m.body("grabette_root").id, m.camera("gripette_cam").id
+    root, cam = m.body("grabette_root").id, m.camera(names.WRIST_CAMERA).id
     R_root = d.xmat[root].reshape(3, 3)
     np.testing.assert_allclose(R_root.T @ d.cam_xmat[cam].reshape(3, 3) @ F, T[:3, :3], atol=1e-9)
     np.testing.assert_allclose(R_root.T @ (d.cam_xpos[cam] - d.xpos[root]), T[:3, 3], atol=1e-9)
@@ -211,7 +212,7 @@ def test_apply_to_model_rotates_camera():
     a, b = mujoco.MjModel.from_xml_path(str(scene)), mujoco.MjModel.from_xml_path(str(scene))
     apply_to_model(a, rand)
     apply_cam0_mount(b, rand.camera_rot_deg)
-    cam = a.camera("gripette_cam").id
+    cam = a.camera(names.WRIST_CAMERA).id
     np.testing.assert_allclose(a.cam_quat[cam], b.cam_quat[cam], atol=1e-12)
 
 
@@ -233,8 +234,8 @@ def test_replay_scene_uses_episode_device_mount_without_jitter():
         model, _ = build_scene(spec, emb, scene, None)
         ref = mujoco.MjModel.from_xml_path(str(g.rig.scene_xml))
         apply_cam0_mount(ref, rv)
-        cam = model.camera("gripette_cam").id
-        np.testing.assert_allclose(model.cam_quat[cam], ref.cam_quat[ref.camera("gripette_cam").id],
+        cam = model.camera(names.WRIST_CAMERA).id
+        np.testing.assert_allclose(model.cam_quat[cam], ref.cam_quat[ref.camera(names.WRIST_CAMERA).id],
                                    atol=1e-12)
     assert scene_from_episode(spec, e).cam0_mount_deg is None       # no rig: nominal
 

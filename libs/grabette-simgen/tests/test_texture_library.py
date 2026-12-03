@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen import realism
 from grabette_simgen import texture_library as tl
 from grabette_simgen.embodiments import get_embodiment
@@ -252,7 +253,7 @@ def test_library_look_on_table_and_sky(mixed):
     sim = emb.make_sim(model, look=look)
     emb.reset(sim, scene)
     img = sim.render_camera(out_size=IMG_SIZE).astype(float)
-    cid = model.camera("gripette_cam").id
+    cid = model.camera(names.WRIST_CAMERA).id
     R = sim.data.cam_xmat[cid].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
     o = sim.data.cam_xpos[cid]
     v, u = np.mgrid[0:IMG_SIZE[1]:4, 0:IMG_SIZE[0]:4]

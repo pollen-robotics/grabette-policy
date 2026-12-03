@@ -6,6 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen.cli import main
 from grabette_simgen.embodiments import get_embodiment
 from grabette_simgen.grounding import load_grounding
@@ -137,7 +138,7 @@ def test_grasp_is_pinch():
     k_last = max(i for i, w in enumerate(plan.waypoints) if w.grip == "track")
     t_lift = plan.waypoints[k_last].t
     tips = idx.finger_tip_geoms
-    site_of = {g: model.site(s).id for tip, s in zip(tips, ("thumb_tip", "finger_tip")) for g in tip}
+    site_of = {g: model.site(s).id for tip, s in zip(tips, (names.THUMB_TIP, names.FINGER_TIP)) for g in tip}
     root = model.body("grabette_root").id
     cube = set(idx.geoms["cube"])
     gripper = set(idx.gripper_bodies)
@@ -166,9 +167,9 @@ def test_grasp_is_pinch():
     emb.execute(sim, plan, cb, render=False)
     assert per_frame
     for k, touching, far in per_frame:
-        names = {model.geom(g).name for g in touching}
+        geom_names = {model.geom(g).name for g in touching}
         assert touching <= set(site_of) and all(touching & set(tip) for tip in tips), \
-            f"frame {k}: gripper geoms on the cube: {names}"
+            f"frame {k}: gripper geoms on the cube: {geom_names}"
         assert not far, f"frame {k}: contacts away from the tips: {far}"
 
 

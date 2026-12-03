@@ -27,6 +27,7 @@ import numpy as np
 import pytest
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen.embodiments import get_embodiment
 from grabette_simgen.embodiments.floating import CAMERA_MODULE_MESH, WRIST_NEAR_M
 from grabette_simgen.frames import WRIST_CAMERA, apply_cam0_mount
@@ -75,7 +76,7 @@ def _view_problems(s, offset, rot, near, q=(0.0, 0.0)) -> list[str]:
     m, d = s["model"], s["data"]
     cam = m.camera(WRIST_CAMERA).id
     pos0, quat0 = m.cam_pos[cam].copy(), m.cam_quat[cam].copy()
-    qadr = [m.joint(j).qposadr[0] for j in ("proximal", "distal")]
+    qadr = [m.joint(j).qposadr[0] for j in (names.PROXIMAL, names.DISTAL)]
     q0 = d.qpos[qadr].copy()
     try:
         d.qpos[qadr] = q

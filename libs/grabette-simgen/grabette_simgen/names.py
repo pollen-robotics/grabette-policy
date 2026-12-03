@@ -13,8 +13,9 @@ Scene-own names that are not model names stay unprefixed: `grabette_root` / `gra
 `grabette_freejoint` (the floating scene's root, mocap and free joint).
 
 Rig ids (`rig.Rig.pose_frame`: "dcam_left", "oak_l") are STREAM / recording ids, stored in every
-grounding.json meta and as the rig_corrections.json key: they are not renamed. `RIG_MODEL_FRAME`
-maps a rig id to the model frame its scene is rooted at.
+grounding.json meta and as the rig_corrections.json key: they are not renamed. RIG_MODEL_FRAME maps
+a rig id to the model frame of its depth-camera eye (the stream's own eye, near the data pose frame
+P); SCENE_ROOT_FRAME to the model frame its floating scene is ROOTED at (below).
 """
 from openarm_gripette_model import names as _arm
 
@@ -28,6 +29,7 @@ CAMERA_SITE = _arm.camera_frame(SIDE)                   # its calibrated frame (
 GRIPPER_CENTER = _arm.gripper_frame(SIDE)
 FINGER_TIP, THUMB_TIP = _arm.tip_frames(SIDE)
 DCAM_LEFT = _arm.depth_camera_frame(SIDE)               # the Orbbec left eye (raw model frame)
+DCAM_RIGHT = next(f for f in _arm.frames(SIDE) if f.endswith("_dcam_right"))   # its right eye
 
 # Grabette links (grabette repo grabette/names.py)
 GRIP = f"{SIDE}_grip"                        # body / thumb side: camera, thumb pad, Orbbec
@@ -40,5 +42,16 @@ GRABETTE_LINKS = (GRIP, PROXIMAL_BEND, DISTAL_LINK)
 ROOT_BODY = "grabette_root"
 MOCAP_BODY = "grabette_mocap"
 
-# rig id -> model frame of the Grabette its floating scene is rooted at
+# rig id -> model frame of its depth-camera eye (the stream's own eye)
 RIG_MODEL_FRAME = {"dcam_left": DCAM_LEFT}
+
+# THE floating scene root per rig id (#42 S1 ruling): the welded body `grabette_root`, the mocap
+# drive point and the planning pivot (skills interpolate and rotate root poses), whose poses the
+# grounding / style pool store and to which the rig correction (rig_corrections.json) is
+# relative. For "dcam_left" it is the PHYSICAL r_dcam_right eye: the point the pre-#42 URDF
+# labelled "dcam_left" (on a right Grabette the Orbbec is upside down, so that label sat on the
+# camera's right eye; G1). It was kept there on purpose: the soft weld acts at this point, so
+# moving it changes the physics (and the planned paths), and every stored root pose, correction
+# and dataset stays valid as is (generation and replay bit-identical across the model update).
+# Planning / driving about P instead is a separate, deliberate change (not done).
+SCENE_ROOT_FRAME = {"dcam_left": DCAM_RIGHT}

@@ -62,6 +62,7 @@ import openarm_gripette_simu
 from openarm_gripette_simu.retarget import relative_poses
 from scipy.spatial.transform import Rotation
 
+from . import names
 from .frames import fingertip_point_in_root, interp_poses, level_frame_from, pose_from_root, root_from_pose
 from .rig import Rig, default_rig, episode_devices, rig_for_dataset, rig_from_meta
 
@@ -476,13 +477,14 @@ def _set_target_pose(e: dict, dets: list, tspec) -> None:
 
 
 def _mid_in_thumb(m, d, q_real_or_sim) -> np.ndarray:
-    """Fingertip midpoint in the `thumb_tip` site frame (rigid on grip_r in every model)."""
+    """Fingertip midpoint in the thumb-tip site frame (rigid on the grip body in every model; the
+    floating scene and the OpenArm model share the registry names, grabette_simgen.names)."""
     import mujoco
     d.qpos[:] = m.qpos0
-    d.qpos[m.joint("proximal").qposadr[0]], d.qpos[m.joint("distal").qposadr[0]] = q_real_or_sim
+    d.qpos[m.joint(names.PROXIMAL).qposadr[0]], d.qpos[m.joint(names.DISTAL).qposadr[0]] = q_real_or_sim
     mujoco.mj_kinematics(m, d)
-    th = d.site("thumb_tip")
-    mid = 0.5 * (th.xpos + d.site("finger_tip").xpos)
+    th = d.site(names.THUMB_TIP)
+    mid = 0.5 * (th.xpos + d.site(names.FINGER_TIP).xpos)
     return th.xmat.reshape(3, 3).T @ (mid - th.xpos)
 
 

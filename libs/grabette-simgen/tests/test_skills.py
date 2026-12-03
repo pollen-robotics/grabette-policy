@@ -6,6 +6,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen.rig import default_rig
 from grabette_simgen.grounding import Grounding
 from grabette_simgen.registry import SKILLS
@@ -67,7 +68,7 @@ def _lowest_pad_z(T, q_sim, scene_xml=None):
     """Lowest z in L of ALL the gripper's mesh geoms (visual included), root at T."""
     m = mujoco.MjModel.from_xml_path(str(scene_xml or default_rig().scene_xml))
     d = mujoco.MjData(m)
-    d.qpos[m.joint("proximal").qposadr[0]], d.qpos[m.joint("distal").qposadr[0]] = q_sim
+    d.qpos[m.joint(names.PROXIMAL).qposadr[0]], d.qpos[m.joint(names.DISTAL).qposadr[0]] = q_sim
     mujoco.mj_kinematics(m, d)
     root = m.body("grabette_root").id
     T_w_root = np.eye(4)

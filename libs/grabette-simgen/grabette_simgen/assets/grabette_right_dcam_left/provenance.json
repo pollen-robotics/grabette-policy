@@ -1,7 +1,8 @@
 {
  "generator": "grabette_simgen/gen_floating_scene.py",
- "root_site": "dcam_left",
- "model_robot_xml_sha256": "4627b3ba0c5a23cd7fea7a9b38fa3f8f3f17e36aaa46f6be01787340c5f743d7",
+ "rig": "dcam_left",
+ "root_frame": "r_dcam_right",
+ "model_robot_xml_sha256": "a374a5753901fa3911289b553e740e6c9d5add6efb358817b0b6e6b7e8d0a8a0",
  "template": "openarm_gripette_simu/scenes/grabette_grasp.xml",
  "proximal": "hinge flipped: sim proximal = -model proximal (sim closes toward negative)",
  "meshes": [
@@ -66,8 +67,8 @@
  },
  "urdf": {
   "file": "grabette_right.urdf",
-  "source": "/home/steve/Project/Repo/GRABETTE/grabette-slam-github/grabette-postprocess/grabette_postprocess/aruco_cube/data/urdf/grabette_right.urdf",
-  "sha256": "57448e52785046dbebe868cec25879147f6f7c1c1f9b8f134e49213babd5471d"
+  "source": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/onshape_exports/2026-12-03/r_grabette/urdf/robot.urdf",
+  "sha256": "7cc08b5e38a7bd2e3c140f295826ad7ee5661505fcf0d030b1ae53b970289ef9"
  },
- "model_source": "grabette repo commit 14d0296dd680efcea68a0a476a1cb4de571dacde (branch aruco-cube-frame), packages/grabette/urdf/grabette_right; URDF identical (except robot name) to grabette-slam-github aruco_cube/data/urdf/grabette_right.urdf"
+ "model_source": "onshape_exports/2026-12-03/r_grabette (export of 2026-12-03, = grabette repo branch refactor/grabette-side-names fc01886 packages/grabette/urdf/grabette_right: robot.urdf sha256 7cc08b5e..., robot.xml a374a575...)"
 }

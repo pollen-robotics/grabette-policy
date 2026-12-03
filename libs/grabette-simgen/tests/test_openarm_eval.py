@@ -194,7 +194,10 @@ def test_same_scene_as_floating():
         return np.linalg.inv(T_wP) @ _T(d.cam_xmat[cid].reshape(3, 3), d.cam_xpos[cid])
     A = cam_in_P(ea, ea._T_world_control())
     B = cam_in_P(ef, simeval.pose_from_root(ef._T_world_root(), ef.off, ef.rv))
-    assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 1e-6 and _rot_deg(A[:3, :3], B[:3, :3]) < 1e-5
+    # #42 S1: the arm's P is the kinematics' (control_frame.py, rounded to 0.001 mm / deg), the
+    # floating one the rig correction's: 0.0005 mm / 0.0006 deg apart (was 1e-6 / 1e-5 when X was
+    # fitted by matching these cameras)
+    assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 5e-6 and _rot_deg(A[:3, :3], B[:3, :3]) < 0.001
     # the start: the arm's anchor within 1 mm / 1 deg of the floating one (both settle)
     T = np.linalg.inv(ef.T_wP0) @ ea.T_wP0
     assert np.linalg.norm(T[:3, 3]) < 1e-3 and _rot_deg(np.eye(3), T[:3, :3]) < 1.0

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen import realism
 from grabette_simgen.embodiments import get_embodiment
 from grabette_simgen.embodiments.floating import IMG_SIZE
@@ -81,7 +82,7 @@ def test_textures_and_skybox_through_the_wrist_camera(catalog):
     img = sim.render_camera(out_size=IMG_SIZE).astype(float)
     # each pixel's ray (validated KB8 camera) in the world
     d = sim.data
-    cid = model.camera("gripette_cam").id
+    cid = model.camera(names.WRIST_CAMERA).id
     R = d.cam_xmat[cid].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])     # optical axes
     o = d.cam_xpos[cid]
     cam = emb.rig.camera(*IMG_SIZE)

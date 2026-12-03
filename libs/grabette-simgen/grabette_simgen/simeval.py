@@ -42,6 +42,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from . import names
 from .embodiments.floating import FPS, IMG_SIZE, _pos_quat
 from .frames import (ACTION_FRAMES, R_ANCHOR, T_to_pose, camera_in_pose_frame, pose_from_root,
                      pose_rows_from_camera_rows, pose_to_T, root_from_pose)
@@ -206,10 +207,10 @@ class SimEvalEnv:
         self._mid = int(m.body("grabette_mocap").mocapid[0])
         self._root = m.body("grabette_root").id
         self._substeps = round((1.0 / FPS) / m.opt.timestep)
-        self._lo = np.array([m.joint("proximal").range[0], m.joint("distal").range[0]])
-        self._hi = np.array([m.joint("proximal").range[1], m.joint("distal").range[1]])
+        self._lo = np.array([m.joint(names.PROXIMAL).range[0], m.joint(names.DISTAL).range[0]])
+        self._hi = np.array([m.joint(names.PROXIMAL).range[1], m.joint(names.DISTAL).range[1]])
         self._table = m.geom(TABLETOP_GEOM).id
-        for a in ("proximal", "distal"):            # provisional servo torque (see above)
+        for a in names.GRIPPER_JOINTS:              # provisional servo torque (see above)
             m.actuator_forcerange[m.actuator(a).id] = [-EVAL_GRIP_CAP_NM, EVAL_GRIP_CAP_NM]
         self._verts = _gripper_mesh_verts(m, idx.gripper_bodies)
         self._picked = [p["object"] for call in self.spec.solver for n, p in call.items()

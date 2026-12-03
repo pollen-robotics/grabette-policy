@@ -8,6 +8,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen import simeval
 from grabette_simgen.embodiments import get_embodiment
 from grabette_simgen.frames import pose_from_root
@@ -168,7 +169,7 @@ def test_eval_servo_model_is_eval_only():
     env = simeval.SimEvalEnv(spec, emb, g, simeval.Contract(None, GraspProjection()), render=False)
     env.reset(3)
     m = env.sim.model
-    for a in ("proximal", "distal"):
+    for a in (names.PROXIMAL, names.DISTAL):
         np.testing.assert_allclose(m.actuator_forcerange[m.actuator(a).id],
                                    [-simeval.EVAL_GRIP_CAP_NM, simeval.EVAL_GRIP_CAP_NM])
     env.step(np.concatenate([env.cmd_pose, [0.5, 1.0]]))            # full close commanded
@@ -176,10 +177,10 @@ def test_eval_servo_model_is_eval_only():
     env.close()
     scene, rand, _ = sample_episode(spec, g, 3, emb.rig)
     gm, _ = build_scene(spec, emb, scene, rand)
-    for a in ("proximal", "distal"):
+    for a in (names.PROXIMAL, names.DISTAL):
         np.testing.assert_allclose(gm.actuator_forcerange[gm.actuator(a).id],
                                    [-GRIP_TORQUE_CAP[a], GRIP_TORQUE_CAP[a]])
-    assert (GRIP_TORQUE_CAP["proximal"], CLOSE_RAMP_S) == (1.6, 0.4)
+    assert (GRIP_TORQUE_CAP[names.PROXIMAL], CLOSE_RAMP_S) == (1.6, 0.4)
 
 
 @pytest.mark.skipif(not PILOT_GP.is_dir(), reason="pilot conversion absent")

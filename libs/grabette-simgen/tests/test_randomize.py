@@ -6,6 +6,7 @@ import mujoco
 import numpy as np
 
 import grabette_simgen
+from grabette_simgen import names
 from grabette_simgen.randomize import (
     apply_to_model,
     apply_to_spec,
@@ -126,13 +127,13 @@ def test_camera_jitter_noop_without_camera(tmp_path, caplog):
     rand = _sample(0, spec)
     with caplog.at_level(logging.DEBUG):
         apply_to_model(model, rand)             # no gripette_cam: must not raise
-    assert "gripette_cam" in caplog.text
+    assert names.WRIST_CAMERA in caplog.text
 
 
 def test_apply_to_model_camera_light():
-    xml = """<mujoco><visual><headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3"/></visual>
+    xml = f"""<mujoco><visual><headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3"/></visual>
     <worldbody><light pos="0 0 3" dir="0 0 -1" directional="true"/>
-    <body><camera name="gripette_cam" pos="0 0 0.1"/><geom size="0.01"/></body></worldbody></mujoco>"""
+    <body><camera name="{names.WRIST_CAMERA}" pos="0 0 0.1"/><geom size="0.01"/></body></worldbody></mujoco>"""
     model = mujoco.MjModel.from_xml_string(xml)
     spec = _spec()
     r = spec.environment.randomize          # the scene's own lights: no light rig (test_light_rig)

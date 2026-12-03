@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import grabette_simgen
+from grabette_simgen import names  # noqa: E402
 from grabette_simgen.sampling import SceneSample
 from grabette_simgen.scene import build_scene
 from grabette_simgen.shapes import add_object
@@ -146,7 +147,7 @@ def test_real_base_scene_inlines():
     scene = (Path(__file__).resolve().parents[3] / "robots" / "openarm"
              / "openarm_gripette_simu" / "scenes" / "table_grasp.xml")
     xml = inline_scene_xml(scene)
-    assert "<include" not in xml and 'name="gripette_cam"' in xml
+    assert "<include" not in xml and f'name="{names.WRIST_CAMERA}"' in xml
     ms = mujoco.MjSpec.from_string(xml)
     ms.modelfiledir = str(scene.parent)
     assert ms.compile().ngeom > 0
