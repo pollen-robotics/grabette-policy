@@ -25,12 +25,11 @@ GRIPPER_FRAME = names.gripper_frame(SIDE)
 OAKL_FRAME = names.control_frame(SIDE)
 CONTROL_FRAME = OAKL_FRAME
 
-# The 7 arm joints in MuJoCo ordering (excludes gripper and mimic joints).
+# The 7 arm joints in MuJoCo ordering (excludes the gripper joints).
 # A list, not the spec's tuple: callers index and iterate it, and one of them
 # (examples/joint_control.py) imports it directly.
 ARM_JOINT_NAMES = list(names.arm_joints(SIDE))
 WRIST_ROLL = names.wrist_roll(SIDE)
-WRIST_ROLL_MIMIC = names.wrist_roll_mimic(SIDE)
 
 # Hard roll limit used by IK (rad). The real driver clips joint_6 (= wrist roll)
 # to +/-40 deg (RIGHT_DEFAULT_JOINTS_LIMITS in openarm_gripette's
@@ -45,12 +44,9 @@ OPENARM_SPEC = ArmSpec(
     # Gripper fingers: present in the URDF, but the IK must not drive them or
     # it would "reach" by closing the hand.
     masked_dofs=names.gripper_joints(SIDE),
-    # In the URDF, the wrist roll's own child is a side branch; the joint that
-    # carries the wrist pitch and the whole gripper/camera chain is the
-    # wrist-roll mimic (<mimic multiplier="-1"/>). MuJoCo ties them with an
-    # equality, mimic = -roll. Masking the mimic instead (the old setup) made
-    # FK blind to the wrist roll and IK never moved it (SIM-1).
-    mimic_joints=((WRIST_ROLL_MIMIC, WRIST_ROLL, -1.0),),
+    # No mimic joint since the 2026-12-03 export: the wrist roll itself
+    # carries the wrist pitch and the gripper/camera chain (the old export
+    # hung the chain off a mimic = -roll joint, SIM-1).
     joint_limits=((WRIST_ROLL, -ROLL_IK_LIMIT, ROLL_IK_LIMIT),),
     camera_frame=CAMERA_FRAME,
     gripper_frame=GRIPPER_FRAME,

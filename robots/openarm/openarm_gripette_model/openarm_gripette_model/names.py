@@ -5,8 +5,8 @@ Convention: every name that belongs to ONE arm carries the side prefix
 shared. A bimanual model is exactly the union of the two single-arm models. Code never spells an
 OpenArm name literally: it asks this module (a guard test enforces it).
 
-Only the right arm exists today; `l` returns the names the left model must
-use, it does not mean a left model ships.
+Three models ship (2026-12-03 exports): openarm_right (`r`), openarm_left
+(`l`) and openarm_bimanual (`r` and `l` on the shared BASE_LINK).
 
 The real driver's own names (`joint_1`..`joint_7`, motor ids) are NOT here:
 they belong to the driver and are mapped onto `arm_joints(side)` in
@@ -19,10 +19,6 @@ SIDES = ("r", "l")
 # arm servicers (joint vectors are positional).
 _ARM_JOINTS = ("arm_pitch", "arm_roll", "arm_yaw", "elbow",
                "wrist_yaw", "wrist_roll", "wrist_pitch")
-# Present in the current model only: the URDF's wrist roll drives a side
-# branch, and the chain hangs off this joint (mimic = -wrist_roll). Expected to
-# disappear with the Onshape wrist-roll fix.
-_WRIST_ROLL_MIMIC = "wrist_roll_mimic"
 # Gripette finger joints (actuated).
 _GRIPPER_JOINTS = ("proximal", "distal")
 # Gripette frames (URDF frame links / MJCF sites), each attached by a fixed
@@ -35,11 +31,12 @@ _FRAMES = ("camera", "gripper_base", "dcam_left", "dcam_right",
 # link). Not part of links(side).
 BASE_LINK = "base_link"
 
-# Per-arm bodies, root to tip (below BASE_LINK). `link6_roll_branch` is the
-# wrist-roll side branch of the current model (see _WRIST_ROLL_MIMIC). The
-# Gripette is fused into `link7` (no separate `gripette` link in this export).
+# Per-arm bodies, root to tip (below BASE_LINK). The wrist roll is a single
+# joint (r_link5 -> r_link6) since the 2026-12-03 export: the former mimic
+# joint and its side branch (`link6_roll_branch`, J7_E now merged into link5)
+# are gone. The Gripette is fused into `link7` (no separate `gripette` link).
 _LINKS = ("link1", "link2", "link3", "link4", "link5",
-          "link6_roll_branch", "link6", "link7", "cross_bar", "distal_part")
+          "link6", "link7", "cross_bar", "distal_part")
 
 
 def _check(side: str) -> str:
@@ -62,19 +59,14 @@ def wrist_roll(side: str) -> str:
     return _p(side, "wrist_roll")
 
 
-def wrist_roll_mimic(side: str) -> str:
-    """The joint mirroring the wrist roll (mimic = -wrist_roll)."""
-    return _p(side, _WRIST_ROLL_MIMIC)
-
-
 def gripper_joints(side: str) -> tuple[str, ...]:
     """The Gripette's two actuated finger joints: (proximal, distal)."""
     return tuple(_p(side, b) for b in _GRIPPER_JOINTS)
 
 
 def joints(side: str) -> tuple[str, ...]:
-    """Every movable joint: arm, wrist-roll mimic, fingers."""
-    return (*arm_joints(side), wrist_roll_mimic(side), *gripper_joints(side))
+    """Every movable joint: arm, fingers."""
+    return (*arm_joints(side), *gripper_joints(side))
 
 
 def frames(side: str) -> tuple[str, ...]:
@@ -133,9 +125,16 @@ def link(side: str, base: str) -> str:
     return _p(side, base)
 
 
-# Old (pre-#42) right-arm name -> new name. Used by the rename script and the
-# snapshot regression test only; no runtime caller needs an alias (no
-# dataset, checkpoint or external client stores these names).
+# Names the #42 rename introduced and the 2026-12-03 export retired (single
+# wrist-roll joint): no model has them any more. Kept so the historical alias
+# map below stays checkable and so a leftover literal is caught by the guard.
+RETIRED_NAMES = tuple(f"{s}_{b}" for s in SIDES
+                      for b in ("wrist_roll_mimic", "link6_roll_branch"))
+
+# Old (pre-#42) right-arm name -> new name: the HISTORICAL map of the rename
+# (= openarm_right/rename_map.json), for the rename script and the rename
+# guards. No runtime caller needs an alias (no dataset, checkpoint or external
+# client stores these names). Two targets are RETIRED_NAMES since N2.
 RIGHT_ALIASES = {
     # finger joints (+ their MuJoCo actuators)
     "proximal": "r_proximal",
@@ -164,7 +163,7 @@ RIGHT_ALIASES = {
     "dm_j4340_2_step": "r_link3",
     "dm_j4310_1_2_step": "r_link4",
     "j6_a_3_step": "r_link5",
-    "j7_e_2_step": "r_link6_roll_branch",
+    "j7_e_2_step": "r_link6_roll_branch",   # retired (N2): J7_E merged into r_link5
     "dm_j4310_1_2_step_2": "r_link6",
     "j8_a_2_step": "r_link7",
     "feetech_sts3215__configuration_default": "r_cross_bar",

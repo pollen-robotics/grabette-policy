@@ -23,7 +23,7 @@ from gripette_sim.simulation import GRIPETTE_CAM as GRABETTE_SCENE_CAM  # noqa: 
 from openarm_gripette_model import OPENARM_RIGHT_SCENE
 from openarm_gripette_model import names
 
-from .kinematics import ARM_JOINT_NAMES, SIDE, WRIST_ROLL, WRIST_ROLL_MIMIC
+from .kinematics import ARM_JOINT_NAMES, SIDE
 
 # The Gripette finger joints (= actuators), OpenArm spelling.
 GRIPPER_JOINT_NAMES = list(names.gripper_joints(SIDE))
@@ -45,8 +45,8 @@ class Simulation(ArmSimulation):
 
     ARM_JOINT_NAMES = ARM_JOINT_NAMES
     DEFAULT_SCENE = OPENARM_RIGHT_SCENE
-    # The OpenArm's wrist roll drives a mimic joint that follows it negated.
-    MIMIC_JOINTS = {WRIST_ROLL: WRIST_ROLL_MIMIC}
+    # No mimic joints (single wrist-roll joint since the 2026-12-03 export).
+    MIMIC_JOINTS = {}
     GRIPPER_JOINT_NAMES = GRIPPER_JOINT_NAMES
     CAMERA_SITE = CAMERA_SITE
     CAMERA_NAME = CAMERA_NAME

@@ -15,7 +15,7 @@ import numpy as np
 
 from openarm_gripette_model import names
 
-from .kinematics import ARM_JOINT_NAMES, SIDE, WRIST_ROLL, WRIST_ROLL_MIMIC
+from .kinematics import ARM_JOINT_NAMES, SIDE
 
 # The column proxy geom (a non-physical box wrapping the base's 6060 extrusion;
 # defined in scenes/table_grasp.xml).
@@ -26,7 +26,7 @@ PEDESTAL_MARGIN = 0.02
 # link1 and link2 never approach (>=65mm), per the link-proximity sweep, so
 # they're excluded.
 PEDESTAL_ACTIVE_BODIES = tuple(names.link(SIDE, b) for b in (
-    "link3", "link4", "link5", "link6_roll_branch", "link6", "link7",
+    "link3", "link4", "link5", "link6", "link7",
     "cross_bar", "distal_part",
 ))
 
@@ -61,9 +61,6 @@ class PedestalClearance:
         self._data = mujoco.MjData(model)
         self._qadr = [model.jnt_qposadr[_id(model, mujoco.mjtObj.mjOBJ_JOINT, n)]
                       for n in ARM_JOINT_NAMES]
-        self._mimic_qadr = model.jnt_qposadr[
-            _id(model, mujoco.mjtObj.mjOBJ_JOINT, WRIST_ROLL_MIMIC)]
-        self._wrist_roll_idx = ARM_JOINT_NAMES.index(WRIST_ROLL)
 
     def clearance(self, arm_joints) -> float:
         """Signed min distance (m) from any guarded arm link to the pedestal box
@@ -74,7 +71,6 @@ class PedestalClearance:
         m, d = self.model, self._data
         for adr, val in zip(self._qadr, arm_joints):
             d.qpos[adr] = val
-        d.qpos[self._mimic_qadr] = -arm_joints[self._wrist_roll_idx]
         mujoco.mj_kinematics(m, d)
         box, dmin = self.box_gid, PEDESTAL_MARGIN
         for g in self.arm_geom_ids:

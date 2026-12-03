@@ -26,7 +26,6 @@ def eval_model():
 
 @pytest.mark.parametrize("attr, value", [
     ("PEDESTAL_ACTIVE_BODIES", (names.link("r", "link3"), "no_such_body")),
-    ("WRIST_ROLL_MIMIC", "no_such_joint"),
     ("ARM_JOINT_NAMES", ["no_such_joint", *names.arm_joints("r")[1:]]),
 ])
 def test_pedestal_refuses_a_missing_name(eval_model, monkeypatch, attr, value):

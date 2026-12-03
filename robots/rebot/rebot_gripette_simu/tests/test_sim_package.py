@@ -61,15 +61,14 @@ def test_the_simulation_binds_the_rebots_six_joints():
 
 
 def test_the_rebot_declares_no_mimic_joints():
-    """The OpenArm's wrist roll drives one; the reBot's six are independent.
-    Declared per arm rather than hardcoded, which is what lets both share the
-    wrapper."""
-    from openarm_gripette_model import names
+    """The reBot's six joints are independent (and, since the 2026-12-03
+    export, so are the OpenArm's: its wrist-roll mimic is gone). Declared per
+    arm rather than hardcoded, which is what lets both share the wrapper."""
     from openarm_gripette_simu.simulation import Simulation as OpenArm
     from rebot_gripette_simu.simulation import Simulation as ReBot
 
     assert ReBot.MIMIC_JOINTS == {}
-    assert OpenArm.MIMIC_JOINTS == {names.wrist_roll("r"): names.wrist_roll_mimic("r")}
+    assert OpenArm.MIMIC_JOINTS == {}
 
 
 def test_the_rebot_keeps_the_unprefixed_gripette_names():

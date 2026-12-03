@@ -37,7 +37,7 @@ def _openarm_spec():
     return ArmSpec(
         model_dir=str(m.OPENARM_RIGHT_DIR),
         joint_names=names.arm_joints("r"),
-        masked_dofs=(*names.gripper_joints("r"), names.wrist_roll_mimic("r")),
+        masked_dofs=names.gripper_joints("r"),
         camera_frame=names.camera_frame("r"),
         gripper_frame=names.gripper_frame("r"),
         control_frame=names.control_frame("r"),

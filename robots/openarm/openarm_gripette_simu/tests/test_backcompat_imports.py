@@ -70,14 +70,13 @@ def test_arm_joint_names_stay_a_seven_element_list():
 def test_masked_dofs_are_declared():
     """Without masking, IK can 'reach' a target by closing the fingers.
 
-    The wrist-roll mimic is NOT masked: it carries the gripper chain, so it is
-    coupled to the wrist roll instead (masking it froze the roll, SIM-1)."""
+    Since the 2026-12-03 export the wrist roll is a single joint: no mimic
+    to couple (the old one carried the gripper chain, SIM-1)."""
     from openarm_gripette_model import names
     from openarm_gripette_simu.kinematics import OPENARM_SPEC
 
     assert set(OPENARM_SPEC.masked_dofs) == set(names.gripper_joints("r"))
-    assert OPENARM_SPEC.mimic_joints == (
-        (names.wrist_roll_mimic("r"), names.wrist_roll("r"), -1.0),)
+    assert OPENARM_SPEC.mimic_joints == ()
 
 
 @pytest.mark.parametrize("stub", ["arm_pb2", "arm_pb2_grpc",
