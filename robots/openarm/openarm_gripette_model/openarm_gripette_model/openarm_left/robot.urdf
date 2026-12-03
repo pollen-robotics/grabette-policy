@@ -1,0 +1,1942 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape https://cad.onshape.com/documents/0c6175c392788391992ff2ec/w/269c334a1d6780431bc99257/e/7e63f65f63c6f80a7f022662 -->
+<robot name="l_openarm">
+  <!-- Link base_link -->
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part hfsb6_6060_750_1_step -->
+    <visual>
+      <origin xyz="-4e-12 -3e-12 0.758" rpy="-3.14159 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/hfsb6_6060_750_1_step.stl"/>
+      </geometry>
+      <material name="hfsb6_6060_750_1_step_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-4e-12 -3e-12 0.758" rpy="-3.14159 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/hfsb6_6060_750_1_step.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part dm_j8009p_2_step_2 -->
+    <visual>
+      <origin xyz="1e-12 3e-12 -0.008" rpy="0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j8009p_2_step_2.stl"/>
+      </geometry>
+      <material name="dm_j8009p_2_step_2_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 3e-12 -0.008" rpy="0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j8009p_2_step_2.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j1_b_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 3e-12 -0.008" rpy="0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_b_2_step_1.stl"/>
+      </geometry>
+      <material name="j1_b_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 3e-12 -0.008" rpy="0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_b_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j1_a_1_step_1 -->
+    <visual>
+      <origin xyz="1e-12 3e-12 -0.008" rpy="0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_a_1_step_1.stl"/>
+      </geometry>
+      <material name="j1_a_1_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 3e-12 -0.008" rpy="0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_a_1_step_1.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_link1 -->
+  <link name="l_link1">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part j1_c_1_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_c_1_step_1.stl"/>
+      </geometry>
+      <material name="j1_c_1_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_c_1_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j1_e_1_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_e_1_step_1.stl"/>
+      </geometry>
+      <material name="j1_e_1_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_e_1_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j1_d_1_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_d_1_step_1.stl"/>
+      </geometry>
+      <material name="j1_d_1_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j1_d_1_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part dm_j8009p_2_step_3 -->
+    <visual>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j8009p_2_step_3.stl"/>
+      </geometry>
+      <material name="dm_j8009p_2_step_3_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.697 -0.0925" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j8009p_2_step_3.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_link2 -->
+  <link name="l_link2">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part j2_a_1_step_1 -->
+    <visual>
+      <origin xyz="-0.1525 0.697 -0.0301" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j2_a_1_step_1.stl"/>
+      </geometry>
+      <material name="j2_a_1_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.1525 0.697 -0.0301" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j2_a_1_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j2_b_2_step_1 -->
+    <visual>
+      <origin xyz="-0.1525 0.697 -0.0301" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j2_b_2_step_1.stl"/>
+      </geometry>
+      <material name="j2_b_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.1525 0.697 -0.0301" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j2_b_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j2_c_2_step_1 -->
+    <visual>
+      <origin xyz="-0.1525 0.697 -0.0301" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j2_c_2_step_1.stl"/>
+      </geometry>
+      <material name="j2_c_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.1525 0.697 -0.0301" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j2_c_2_step_1.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_link3 -->
+  <link name="l_link3">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part j4_b_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_b_2_step_1.stl"/>
+      </geometry>
+      <material name="j4_b_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_b_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part dm_j4340p_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4340p_2_step_1.stl"/>
+      </geometry>
+      <material name="dm_j4340p_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4340p_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part fl6803zz_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/fl6803zz_2_step_1.stl"/>
+      </geometry>
+      <material name="fl6803zz_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/fl6803zz_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j4_a_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_a_2_step_1.stl"/>
+      </geometry>
+      <material name="j4_a_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_a_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part dm_j4340_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4340_2_step_1.stl"/>
+      </geometry>
+      <material name="dm_j4340_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.1525 0.63075" rpy="-3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4340_2_step_1.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_link4 -->
+  <link name="l_link4">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part dm_j4310_1_2_step_4 -->
+    <visual>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4310_1_2_step_4.stl"/>
+      </geometry>
+      <material name="dm_j4310_1_2_step_4_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4310_1_2_step_4.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j4_c_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_c_2_step_1.stl"/>
+      </geometry>
+      <material name="j4_c_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_c_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j4_e_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_e_2_step_1.stl"/>
+      </geometry>
+      <material name="j4_e_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_e_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j4_d_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_d_2_step_1.stl"/>
+      </geometry>
+      <material name="j4_d_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 -0.477 0.12095" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j4_d_2_step_1.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_link5 -->
+  <link name="l_link5">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part j6_c_left_2_step -->
+    <visual>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_c_left_2_step.stl"/>
+      </geometry>
+      <material name="j6_c_left_2_step_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_c_left_2_step.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j7_e_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_e_2_step_1.stl"/>
+      </geometry>
+      <material name="j7_e_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_e_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j5_a_1_2_step -->
+    <visual>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j5_a_1_2_step.stl"/>
+      </geometry>
+      <material name="j5_a_1_2_step_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j5_a_1_2_step.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j6_d_1_2_step -->
+    <visual>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_d_1_2_step.stl"/>
+      </geometry>
+      <material name="j6_d_1_2_step_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_d_1_2_step.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part dm_j4310_3_step -->
+    <visual>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4310_3_step.stl"/>
+      </geometry>
+      <material name="dm_j4310_3_step_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4310_3_step.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j6_a_1_2_step -->
+    <visual>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_a_1_2_step.stl"/>
+      </geometry>
+      <material name="j6_a_1_2_step_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_a_1_2_step.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j6_b_1_2_step -->
+    <visual>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_b_1_2_step.stl"/>
+      </geometry>
+      <material name="j6_b_1_2_step_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.15245 0.3815" rpy="3.14159 0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j6_b_1_2_step.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_link6 -->
+  <link name="l_link6">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part j7_c_2_step_1 -->
+    <visual>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_c_2_step_1.stl"/>
+      </geometry>
+      <material name="j7_c_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_c_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part fl6700zz_2_step_2 -->
+    <visual>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/fl6700zz_2_step_2.stl"/>
+      </geometry>
+      <material name="fl6700zz_2_step_2_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/fl6700zz_2_step_2.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j7_b_2_step_3 -->
+    <visual>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_b_2_step_3.stl"/>
+      </geometry>
+      <material name="j7_b_2_step_3_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_b_2_step_3.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part dm_j4310_1_2_step_5 -->
+    <visual>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4310_1_2_step_5.stl"/>
+      </geometry>
+      <material name="dm_j4310_1_2_step_5_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/dm_j4310_1_2_step_5.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j7_a_2_step_1 -->
+    <visual>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_a_2_step_1.stl"/>
+      </geometry>
+      <material name="j7_a_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_a_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part fl6700zz_2_step_3 -->
+    <visual>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/fl6700zz_2_step_3.stl"/>
+      </geometry>
+      <material name="fl6700zz_2_step_3_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/fl6700zz_2_step_3.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j7_b_2_step_2 -->
+    <visual>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_b_2_step_2.stl"/>
+      </geometry>
+      <material name="j7_b_2_step_2_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.15245 -0.261 -0.0343" rpy="-1.5708 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/j7_b_2_step_2.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_link7 -->
+  <link name="l_link7">
+    <inertial>
+      <origin xyz="0.0167378 0.0839129 -0.0184418" rpy="0 0 0"/>
+      <mass value="0.225107"/>
+      <inertia ixx="0.000380293" ixy="7.34531e-05" ixz="4.54762e-05" iyy="0.000543555" iyz="2.77839e-05" izz="0.00040169"/>
+    </inertial>
+    <!-- Part feetech_pt_screw_2x6__configuration_default -->
+    <visual>
+      <origin xyz="-0.018201 0.0962005 -0.0211356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.018201 0.0962005 -0.0211356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default -->
+    <visual>
+      <origin xyz="0.0830074 0.0650724 -0.0130486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0830074 0.0650724 -0.0130486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07 -->
+    <visual>
+      <origin xyz="0.055449 0.0495005 -0.0355486" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl"/>
+      </geometry>
+      <material name="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material">
+        <color rgba="0.603922 0.647059 0.686275 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.055449 0.0495005 -0.0355486" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_2 -->
+    <visual>
+      <origin xyz="0.0830074 0.0650724 -0.0420486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_2_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0830074 0.0650724 -0.0420486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_2 -->
+    <visual>
+      <origin xyz="-0.018201 0.0755005 -0.0211356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_2_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.018201 0.0755005 -0.0211356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_3 -->
+    <visual>
+      <origin xyz="0.110258 0.074991 -0.0420486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_3_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.110258 0.074991 -0.0420486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j8_b_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.261 -0.17295" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j8_b_2_step_1.stl"/>
+      </geometry>
+      <material name="j8_b_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.261 -0.17295" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j8_b_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_4 -->
+    <visual>
+      <origin xyz="0.040399 0.0449005 -0.0426436" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_4_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.040399 0.0449005 -0.0426436" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_3 -->
+    <visual>
+      <origin xyz="-0.018201 0.0755005 -0.0416356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_3_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.018201 0.0755005 -0.0416356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_5 -->
+    <visual>
+      <origin xyz="0.040399 0.0449005 -0.0126436" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_5_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.040399 0.0449005 -0.0126436" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part rasp_pi_0_2w__configuration_default -->
+    <visual>
+      <origin xyz="0.028214 0.0708005 -0.01295" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/rasp_pi_0_2w__configuration_default.stl"/>
+      </geometry>
+      <material name="rasp_pi_0_2w__configuration_default_material">
+        <color rgba="0.972549 0.529412 0.00392157 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.028214 0.0708005 -0.01295" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/rasp_pi_0_2w__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part bulkhead -->
+    <visual>
+      <origin xyz="-0.020251 0.0825005 -0.0633995" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/bulkhead.stl"/>
+      </geometry>
+      <material name="bulkhead_material">
+        <color rgba="0.980392 0.713725 0.00392157 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.020251 0.0825005 -0.0633995" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/bulkhead.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974 -->
+    <visual>
+      <origin xyz="0.031104 0.0593005 -0.04195" rpy="-3.14159 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974.stl"/>
+      </geometry>
+      <material name="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material">
+        <color rgba="0.603922 0.647059 0.686275 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.031104 0.0593005 -0.04195" rpy="-3.14159 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_4 -->
+    <visual>
+      <origin xyz="0.017699 0.0717505 -0.0211356" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_4_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.017699 0.0717505 -0.0211356" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_2 -->
+    <visual>
+      <origin xyz="0.055449 0.0495005 -0.0555486" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl"/>
+      </geometry>
+      <material name="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_2_material">
+        <color rgba="0.603922 0.647059 0.686275 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.055449 0.0495005 -0.0555486" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part j8_a_2_step_1 -->
+    <visual>
+      <origin xyz="1e-12 0.261 -0.17295" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j8_a_2_step_1.stl"/>
+      </geometry>
+      <material name="j8_a_2_step_1_material">
+        <color rgba="0.792157 0.819608 0.933333 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="1e-12 0.261 -0.17295" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/j8_a_2_step_1.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_6 -->
+    <visual>
+      <origin xyz="-0.019001 0.134531 -0.0686628" rpy="0 1.17152 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_6_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.019001 0.134531 -0.0686628" rpy="0 1.17152 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_2 -->
+    <visual>
+      <origin xyz="0.031104 0.0823005 0.01605" rpy="-3.14159 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974.stl"/>
+      </geometry>
+      <material name="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_2_material">
+        <color rgba="0.603922 0.647059 0.686275 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.031104 0.0823005 0.01605" rpy="-3.14159 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_7 -->
+    <visual>
+      <origin xyz="0.110258 0.074991 -0.0130486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_7_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.110258 0.074991 -0.0130486" rpy="1.22173 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part cameras_holder_l -->
+    <visual>
+      <origin xyz="0.024199 0.120228 -0.197144" rpy="-0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/cameras_holder_l.stl"/>
+      </geometry>
+      <material name="cameras_holder_l_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.024199 0.120228 -0.197144" rpy="-0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/cameras_holder_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part orbbec_gemini_305 -->
+    <visual>
+      <origin xyz="0.0726414 0.0785772 -0.0638974" rpy="-3.14159 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/orbbec_gemini_305.stl"/>
+      </geometry>
+      <material name="orbbec_gemini_305_material">
+        <color rgba="0.231373 0.380392 0.705882 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0726414 0.0785772 -0.0638974" rpy="-3.14159 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/orbbec_gemini_305.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_8 -->
+    <visual>
+      <origin xyz="-1e-06 0.129427 -0.0833323" rpy="0 1.17152 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_8_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-1e-06 0.129427 -0.0833323" rpy="0 1.17152 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hub_dyn -->
+    <visual>
+      <origin xyz="0.023339 0.0558005 -0.04545" rpy="-0 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hub_dyn.stl"/>
+      </geometry>
+      <material name="hub_dyn_material">
+        <color rgba="0.231373 0.380392 0.705882 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.023339 0.0558005 -0.04545" rpy="-0 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/hub_dyn.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_sts3215__configuration_default -->
+    <visual>
+      <origin xyz="-0.009601 0.0790005 0.0133" rpy="3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_sts3215__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_sts3215__configuration_default_material">
+        <color rgba="0.647059 0.647059 0.647059 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.009601 0.0790005 0.0133" rpy="3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_sts3215__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part grip_soft_tip_l -->
+    <visual>
+      <origin xyz="0.024199 0.120228 -0.197144" rpy="0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/grip_soft_tip_l.stl"/>
+      </geometry>
+      <material name="grip_soft_tip_l_material">
+        <color rgba="0.301961 0.301961 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.024199 0.120228 -0.197144" rpy="0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/grip_soft_tip_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_5 -->
+    <visual>
+      <origin xyz="-0.018201 0.0962005 -0.0416356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_5_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.018201 0.0962005 -0.0416356" rpy="1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part gripper_base_l -->
+    <visual>
+      <origin xyz="0.024199 0.120228 -0.289144" rpy="-0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/gripper_base_l.stl"/>
+      </geometry>
+      <material name="gripper_base_l_material">
+        <color rgba="1 1 1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.024199 0.120228 -0.289144" rpy="-0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/gripper_base_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_9 -->
+    <visual>
+      <origin xyz="0.015349 0.0794605 -0.0489995" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_9_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.015349 0.0794605 -0.0489995" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part part_1__configuration_copy_of_2x8 -->
+    <visual>
+      <origin xyz="0.030504 0.0593005 0.01605" rpy="-0 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/part_1__configuration_copy_of_2x8.stl"/>
+      </geometry>
+      <material name="part_1__configuration_copy_of_2x8_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.030504 0.0593005 0.01605" rpy="-0 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/part_1__configuration_copy_of_2x8.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_6 -->
+    <visual>
+      <origin xyz="0.017699 0.0717505 -0.0416356" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_6_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.017699 0.0717505 -0.0416356" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part arducam_fisheye -->
+    <visual>
+      <origin xyz="0.0977274 0.0670247 -0.0275486" rpy="-1.91986 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/arducam_fisheye.stl"/>
+      </geometry>
+      <material name="arducam_fisheye_material">
+        <color rgba="0.235294 0.235294 0.235294 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0977274 0.0670247 -0.0275486" rpy="-1.91986 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/arducam_fisheye.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part part_1__configuration_copy_of_2x8_2 -->
+    <visual>
+      <origin xyz="0.030504 0.0823005 -0.04195" rpy="-0 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/part_1__configuration_copy_of_2x8.stl"/>
+      </geometry>
+      <material name="part_1__configuration_copy_of_2x8_2_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.030504 0.0823005 -0.04195" rpy="-0 -1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/part_1__configuration_copy_of_2x8.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_10 -->
+    <visual>
+      <origin xyz="0.018999 0.134531 -0.0686628" rpy="0 1.17152 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_10_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.018999 0.134531 -0.0686628" rpy="0 1.17152 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part grip_shell_l -->
+    <visual>
+      <origin xyz="0.024199 0.120228 -0.197144" rpy="-0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/grip_shell_l.stl"/>
+      </geometry>
+      <material name="grip_shell_l_material">
+        <color rgba="1 1 1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.024199 0.120228 -0.197144" rpy="-0 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/grip_shell_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_11 -->
+    <visual>
+      <origin xyz="-0.017151 0.0794605 -0.0488995" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_11_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.017151 0.0794605 -0.0488995" rpy="-1.5708 1.5708 0"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Frame l_camera (dummy link + fixed joint) -->
+  <link name="l_camera">
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-9"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <joint name="l_camera_frame" type="fixed">
+    <origin xyz="0.0933837 0.0789588 -0.0275486" rpy="-1.91986 1.5708 0"/>
+    <parent link="l_link7"/>
+    <child link="l_camera"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Frame l_gripper_base (dummy link + fixed joint) -->
+  <link name="l_gripper_base">
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-9"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <joint name="l_gripper_base_frame" type="fixed">
+    <origin xyz="-1e-06 0.0495005 -0.0205" rpy="1.5708 1.5708 0"/>
+    <parent link="l_link7"/>
+    <child link="l_gripper_base"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Frame l_gripper_center (dummy link + fixed joint) -->
+  <link name="l_gripper_center">
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-9"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <joint name="l_gripper_center_frame" type="fixed">
+    <origin xyz="-1e-06 0.138088 -0.0240485" rpy="1.5708 -0 1.5708"/>
+    <parent link="l_link7"/>
+    <child link="l_gripper_center"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Frame l_thumb_tip (dummy link + fixed joint) -->
+  <link name="l_thumb_tip">
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-9"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <joint name="l_thumb_tip_frame" type="fixed">
+    <origin xyz="-1e-06 0.159662 -0.0777992" rpy="0 0.771348 1.5708"/>
+    <parent link="l_link7"/>
+    <child link="l_thumb_tip"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Frame l_dcam_right (dummy link + fixed joint) -->
+  <link name="l_dcam_right">
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-9"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <joint name="l_dcam_right_frame" type="fixed">
+    <origin xyz="0.0554504 0.0806284 -0.0545486" rpy="-1.5708 1.5708 0"/>
+    <parent link="l_link7"/>
+    <child link="l_dcam_right"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Frame l_dcam_left (dummy link + fixed joint) -->
+  <link name="l_dcam_left">
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-9"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <joint name="l_dcam_left_frame" type="fixed">
+    <origin xyz="0.0554761 0.0806284 -0.0365487" rpy="-1.5708 1.5708 0"/>
+    <parent link="l_link7"/>
+    <child link="l_dcam_left"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Link l_cross_bar -->
+  <link name="l_cross_bar">
+    <inertial>
+      <origin xyz="-0.0237157 0.0228866 -0.0209872" rpy="0 0 0"/>
+      <mass value="0.091089"/>
+      <inertia ixx="4.44828e-05" ixy="9.86277e-06" ixz="9.42428e-07" iyy="5.26465e-05" iyz="-8.84195e-07" izz="3.61879e-05"/>
+    </inertial>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_7 -->
+    <visual>
+      <origin xyz="-0.0082774 -0.0192217 -0.00105" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_7_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0082774 -0.0192217 -0.00105" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default -->
+    <visual>
+      <origin xyz="0.00996233 0.00197989 -0.0004" rpy="-1.5708 -0 -0.558505"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.00996233 0.00197989 -0.0004" rpy="-1.5708 -0 -0.558505"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_8 -->
+    <visual>
+      <origin xyz="-0.025832 -0.00825238 -0.00105" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_8_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.025832 -0.00825238 -0.00105" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part proximal_top_l -->
+    <visual>
+      <origin xyz="-0.0157273 -0.302444 -0.04375" rpy="3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/proximal_top_l.stl"/>
+      </geometry>
+      <material name="proximal_top_l_material">
+        <color rgba="1 1 1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0157273 -0.302444 -0.04375" rpy="3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/proximal_top_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part proximal_bot_l -->
+    <visual>
+      <origin xyz="-0.0157273 -0.302444 -0.04375" rpy="3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/proximal_bot_l.stl"/>
+      </geometry>
+      <material name="proximal_bot_l_material">
+        <color rgba="1 1 1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0157273 -0.302444 -0.04375" rpy="3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/proximal_bot_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part cross_bar -->
+    <visual>
+      <origin xyz="-0.0520121 0.0200024 -0.04375" rpy="3.14159 -0 0.174548"/>
+      <geometry>
+        <mesh filename="package://assets/cross_bar.stl"/>
+      </geometry>
+      <material name="cross_bar_material">
+        <color rgba="0.917647 0.917647 0.917647 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0520121 0.0200024 -0.04375" rpy="3.14159 -0 0.174548"/>
+      <geometry>
+        <mesh filename="package://assets/cross_bar.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_2 -->
+    <visual>
+      <origin xyz="0 -0.0569128 -0.0005" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_2_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0569128 -0.0005" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_sts3215__configuration_default_2 -->
+    <visual>
+      <origin xyz="-0.0166772 0.0186261 -0.00985" rpy="1.5708 -0 -0.558505"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_sts3215__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_sts3215__configuration_default_2_material">
+        <color rgba="0.647059 0.647059 0.647059 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0166772 0.0186261 -0.00985" rpy="1.5708 -0 -0.558505"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_sts3215__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_9 -->
+    <visual>
+      <origin xyz="-0.00509722 -0.0212089 -0.03755" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_9_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.00509722 -0.0212089 -0.03755" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_10 -->
+    <visual>
+      <origin xyz="-0.0191407 -0.0366067 -0.00105" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_10_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0191407 -0.0366067 -0.00105" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_11 -->
+    <visual>
+      <origin xyz="-0.025832 -0.00825238 -0.03755" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_11_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.025832 -0.00825238 -0.03755" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_12 -->
+    <visual>
+      <origin xyz="-0.0306496 0.00861696 0.00065" rpy="-1.5708 -0 -0.698124"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_12_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0306496 0.00861696 0.00065" rpy="-1.5708 -0 -0.698124"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_3 -->
+    <visual>
+      <origin xyz="0.007 -0.0569128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_3_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.007 -0.0569128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part proximal_shell_l -->
+    <visual>
+      <origin xyz="-0.0157273 -0.210444 -0.04375" rpy="-3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/proximal_shell_l.stl"/>
+      </geometry>
+      <material name="proximal_shell_l_material">
+        <color rgba="1 1 1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0157273 -0.210444 -0.04375" rpy="-3.14159 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/proximal_shell_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_4 -->
+    <visual>
+      <origin xyz="0 -0.0639128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_4_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0639128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_5 -->
+    <visual>
+      <origin xyz="0.007 -0.0569128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_5_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.007 -0.0569128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_6 -->
+    <visual>
+      <origin xyz="-0.007 -0.0569128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_6_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.007 -0.0569128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_pt_screw_2x6__configuration_default_12 -->
+    <visual>
+      <origin xyz="-0.0159606 -0.0385939 -0.03755" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_pt_screw_2x6__configuration_default_12_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0159606 -0.0385939 -0.03755" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_pt_screw_2x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_7 -->
+    <visual>
+      <origin xyz="0 -0.0499128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_7_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0499128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_8 -->
+    <visual>
+      <origin xyz="-0.007 -0.0569128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_8_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.007 -0.0569128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_9 -->
+    <visual>
+      <origin xyz="0 -0.0639128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_9_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0639128 0.00195" rpy="-1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_13 -->
+    <visual>
+      <origin xyz="-0.0306496 0.00861696 -0.03975" rpy="-1.5708 -0 -0.698124"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_13_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0306496 0.00861696 -0.03975" rpy="-1.5708 -0 -0.698124"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_10 -->
+    <visual>
+      <origin xyz="0 -0.0499128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_10_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0499128 -0.04105" rpy="1.5708 -0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link l_distal_part -->
+  <link name="l_distal_part">
+    <inertial>
+      <origin xyz="-0.0238277 -0.00197224 -0.019056" rpy="0 0 0"/>
+      <mass value="0.0238051"/>
+      <inertia ixx="7.52849e-06" ixy="-4.59369e-07" ixz="1.314e-09" iyy="1.02061e-05" iyz="3.79e-10" izz="6.03033e-06"/>
+    </inertial>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_14 -->
+    <visual>
+      <origin xyz="-0.0341282 -0.00787544 -5e-05" rpy="-1.5708 -0 -1.56765"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_14_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0341282 -0.00787544 -5e-05" rpy="-1.5708 -0 -1.56765"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_11 -->
+    <visual>
+      <origin xyz="0.0231592 -0.0482648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_11_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0231592 -0.0482648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_12 -->
+    <visual>
+      <origin xyz="0.0301592 -0.0552648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_12_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0301592 -0.0552648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_13 -->
+    <visual>
+      <origin xyz="0.0231592 -0.0482648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_13_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0231592 -0.0482648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part distal_part_l -->
+    <visual>
+      <origin xyz="0.196447 -0.271779 -0.04325" rpy="3.14159 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/distal_part_l.stl"/>
+      </geometry>
+      <material name="distal_part_l_material">
+        <color rgba="1 1 1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.196447 -0.271779 -0.04325" rpy="3.14159 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/distal_part_l.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part distal_soft_tip -->
+    <visual>
+      <origin xyz="0.0417102 -0.0241492 0.00515" rpy="0 -0 2.1293"/>
+      <geometry>
+        <mesh filename="package://assets/distal_soft_tip.stl"/>
+      </geometry>
+      <material name="distal_soft_tip_material">
+        <color rgba="0.301961 0.301961 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0417102 -0.0241492 0.00515" rpy="0 -0 2.1293"/>
+      <geometry>
+        <mesh filename="package://assets/distal_soft_tip.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_14 -->
+    <visual>
+      <origin xyz="0.0301592 -0.0552648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_14_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0301592 -0.0552648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_15 -->
+    <visual>
+      <origin xyz="0.0301592 -0.0412648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_15_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0301592 -0.0412648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_16 -->
+    <visual>
+      <origin xyz="0.0371592 -0.0482648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_16_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0371592 -0.0482648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_15 -->
+    <visual>
+      <origin xyz="-0.0341282 -0.00787544 -0.03805" rpy="-1.5708 -0 -1.56765"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_15_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0341282 -0.00787544 -0.03805" rpy="-1.5708 -0 -1.56765"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_16 -->
+    <visual>
+      <origin xyz="-0.035177 0.00762134 -0.01905" rpy="-1.5708 -0 -1.56765"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_16_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.035177 0.00762134 -0.01905" rpy="-1.5708 -0 -1.56765"/>
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_17 -->
+    <visual>
+      <origin xyz="0.0301592 -0.0412648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_17_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0301592 -0.0412648 -0.04025" rpy="1.5708 -0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part feetech_screw_m3x6__configuration_default_18 -->
+    <visual>
+      <origin xyz="0.0371592 -0.0482648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+      <material name="feetech_screw_m3x6__configuration_default_18_material">
+        <color rgba="0.901961 0.901961 0.901961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0371592 -0.0482648 0.00215" rpy="-1.5708 0 -1.01229"/>
+      <geometry>
+        <mesh filename="package://assets/feetech_screw_m3x6__configuration_default.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Frame l_finger_tip (dummy link + fixed joint) -->
+  <link name="l_finger_tip">
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-9"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <joint name="l_finger_tip_frame" type="fixed">
+    <origin xyz="-0.0608298 -0.00931139 -0.01905" rpy="1.5708 0 -0.368924"/>
+    <parent link="l_distal_part"/>
+    <child link="l_finger_tip"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Joint from l_cross_bar to l_distal_part -->
+  <joint name="l_distal" type="revolute">
+    <origin xyz="-0.0383025 0.0321391 -0.0004" rpy="0 -0 -0.558505"/>
+    <parent link="l_cross_bar"/>
+    <child link="l_distal_part"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="0" upper="1.5708"/>
+  </joint>
+  <!-- Joint from l_link7 to l_cross_bar -->
+  <joint name="l_proximal" type="revolute">
+    <origin xyz="-0.019051 0.1045 0.0133" rpy="1.5708 -0 -1.5708"/>
+    <parent link="l_link7"/>
+    <child link="l_cross_bar"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="0" upper="1.5708"/>
+  </joint>
+  <!-- Joint from l_link6 to l_link7 -->
+  <joint name="l_wrist_pitch" type="revolute">
+    <origin xyz="0.0205 0 -0.0343" rpy="-3.14159 -1.5708 0"/>
+    <parent link="l_link6"/>
+    <child link="l_link7"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-1.5708" upper="1.5708"/>
+  </joint>
+  <!-- Joint from l_link5 to l_link6 -->
+  <joint name="l_wrist_roll" type="revolute">
+    <origin xyz="0.0343 0 0.1205" rpy="-1.5708 -0 -1.5708"/>
+    <parent link="l_link5"/>
+    <child link="l_link6"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-0.785398" upper="0.785398"/>
+  </joint>
+  <!-- Joint from l_link4 to l_link5 -->
+  <joint name="l_wrist_yaw" type="revolute">
+    <origin xyz="-0 -0.0955 -0.0315" rpy="1.5708 0 -0"/>
+    <parent link="l_link4"/>
+    <child link="l_link5"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-1.5708" upper="1.5708"/>
+  </joint>
+  <!-- Joint from l_link3 to l_link4 -->
+  <joint name="l_elbow" type="revolute">
+    <origin xyz="0 0.03155 0.15375" rpy="-1.5708 -0 -0"/>
+    <parent link="l_link3"/>
+    <child link="l_link4"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="0" upper="2.44346"/>
+  </joint>
+  <!-- Joint from l_link2 to l_link3 -->
+  <joint name="l_arm_yaw" type="revolute">
+    <origin xyz="-0 0.06625 -0.0301" rpy="-1.5708 1.5708 0"/>
+    <parent link="l_link2"/>
+    <child link="l_link3"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-1.5708" upper="1.5708"/>
+  </joint>
+  <!-- Joint from l_link1 to l_link2 -->
+  <joint name="l_arm_roll" type="revolute">
+    <origin xyz="-0.0301 0 0.06" rpy="-0 -1.5708 0"/>
+    <parent link="l_link1"/>
+    <child link="l_link2"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-1.74533" upper="1.74533"/>
+  </joint>
+  <!-- Joint from base_link to l_link1 -->
+  <joint name="l_arm_pitch" type="revolute">
+    <origin xyz="-0 0.0925 0.689" rpy="-1.5708 -0 -0"/>
+    <parent link="base_link"/>
+    <child link="l_link1"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.49066" upper="1.39626"/>
+  </joint>
+</robot>

@@ -1,0 +1,7 @@
+{
+    "url": "https://cad.onshape.com/documents/0c6175c392788391992ff2ec/w/269c334a1d6780431bc99257/e/09b48cf3278515e76398dfa0",
+    "robot_name": "bimanual_openarm",
+    "output_format": "urdf",
+    "simplify_stls": true,
+    "_comment": "URDF export config. The MuJoCo-only tuning (kp/armature/collision via joint_properties + geom_properties) lives in config.json.mujoco. To export URDF: copy this to config.json, then run onshape-to-robot."
+}

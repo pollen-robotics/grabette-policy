@@ -1,115 +1,176 @@
 #!/usr/bin/env python3
-"""Post-process onshape-to-robot MuJoCo output for the OpenArm Gripette model.
+"""Post-process onshape-to-robot MuJoCo output for the OpenArm Gripette models.
 
-Run this after every `onshape-to-robot-mujoco openarm_right` generation (and,
-while the Onshape document still exports the old names, after
-`rename_openarm.py`).
+Run this after every MJCF generation of any of the three models
+(openarm_right, openarm_left, openarm_bimanual). It is idempotent, and it
+gives the same robot.xml whether the export used the plain config.json or
+config.json.mujoco (which bakes in the gains and collision classes itself).
 
 Patches to robot.xml:
-  1. Remove meshdir="assets" from <compiler> and prefix mesh filenames with "assets/"
-     → makes robot.xml includable from scene files in other directories
+  1. Remove every body that carries its OWN free joint, except the model root
+     -> onshape-to-robot turns an empty mate group into a free-floating body
+        (seen on the Grabette left export: `camera_flex_l`); in a fixed-base
+        arm such a body would fall away and collide.
   2. Set contype="2" conaffinity="1" on the collision geom class
-     → prevents self-collision between adjacent robot links
-  3. Increase armature (0.005 → 0.1) and actuator gains (kp 50 → 500)
-     → stiffer position tracking in simulation
-  4. Add the Gripette camera element next to the camera site
-     → MuJoCo camera for offscreen rendering (with 180° pitch correction, fovy=130)
+     -> prevents self-collision between adjacent robot links
+  3. Increase armature (0.005 -> 0.1) and arm actuator gains (kp 50 -> 500),
+     finger actuators (<side>_proximal / <side>_distal) kp 120 (compliant grip)
+     -> stiffer arm position tracking in simulation
+  4. Add the Gripette camera `<side>_gripette_cam` at each side's camera site
+     -> MuJoCo camera for offscreen rendering, exactly what
+        gripette_sim.simulation._load_model would inject at load (site pose
+        rotated 180 deg about x, fovy=130); with it in the file, the bimanual
+        model renders from BOTH cameras, which the loader alone cannot do.
 
 Patches to scene.xml:
   5. Add offwidth="1296" offheight="972" to <global> so offscreen rendering works
 
-Usage:
-    cd openarm_gripette_model
+The robot.xml keeps the export's `meshdir="assets"`: the scenes include it
+from other directories and gripette_sim's loader rewrites that meshdir to an
+absolute path (an older version of this script stripped it, which the loader
+no longer needs).
+
+Usage (from this package directory):
+    cp openarm_gripette_model/openarm_right/config.json.mujoco config.json   # or the export's
     uv run onshape-to-robot-mujoco openarm_right
-    python postprocess_mujoco.py
+    python postprocess_mujoco.py                 # all three models
+    python postprocess_mujoco.py openarm_left    # one model
 """
 
 import re
 import sys
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).parent))
 from openarm_gripette_model import names  # noqa: E402
 
-MODEL_DIR = Path(__file__).parent / "openarm_gripette_model" / "openarm_right"
-ROBOT_XML = MODEL_DIR / "robot.xml"
-SCENE_XML = MODEL_DIR / "scene.xml"
-
-CAMERA_ELEMENT = (
-    '                    <!-- Gripette camera (180° pitch correction from site frame to MuJoCo camera convention) -->\n'
-    '                    <!-- fovy=130° for wide pinhole render, fisheye distortion applied in post -->\n'
-    f'                    <camera name="{names.gripette_camera("r")}" pos="0.0687999 0.0662004 0.0260816"'
-    ' quat="0.500002 0.499998 0.499998 -0.500002" fovy="130"/>'
-)
+PKG_DIR = Path(__file__).parent / "openarm_gripette_model"
+MODELS = ("openarm_right", "openarm_left", "openarm_bimanual")
+FINGER_KP = 120
 
 
-def patch_robot_xml():
-    text = ROBOT_XML.read_text()
-    original = text
+def _quat_mul(a, b):
+    """Hamilton product, (w, x, y, z), same as mujoco.mju_mulQuat."""
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+                     w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                     w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
 
-    # 1. Remove meshdir from compiler, prefix mesh files
-    text = re.sub(r'(<compiler\b[^>]*)\s+meshdir="assets"([^>]*>)', r'\1\2', text)
-    text = re.sub(r'<mesh file="(?!assets/)([^"]+)"', r'<mesh file="assets/\1"', text)
+
+def remove_free_bodies(text: str) -> str:
+    """Drop every <body> that holds its own free joint, except the root body
+    (the first body of <worldbody>), with its subtree and `<!-- Link -->`
+    comment. A text-level edit, so the rest of the file stays byte-identical."""
+    tags = list(re.finditer(r'<body\b[^>]*?(/?)>|</body>', text))
+    root_seen = False
+    spans = []                       # (start, end) of the bodies to drop
+    stack = []                       # open bodies: [start, has_free]
+    for m in tags:
+        if m.group(0).startswith("</"):
+            start, has_free, is_root = stack.pop()
+            if has_free and not is_root:
+                spans.append((start, m.end()))
+            continue
+        is_root = not root_seen
+        root_seen = True
+        if m.group(1):               # self-closing body: no joint inside
+            continue
+        # A free joint directly in this body (before its first child body).
+        nxt = re.compile(r'<body\b|</body>').search(text, m.end())
+        own = text[m.end():nxt.start() if nxt else len(text)]
+        has_free = bool(re.search(r'<freejoint\b|<joint\b[^>]*\btype="free"', own))
+        stack.append((m.start(), has_free, is_root))
+    for start, end in sorted(spans, reverse=True):
+        # keep nested spans from being removed twice
+        if any(s < start and end <= e for s, e in spans):
+            continue
+        line0 = text.rfind("\n", 0, start) + 1
+        comment = re.search(r'[ \t]*<!-- Link [^>]*-->\n[ \t]*$', text[:start])
+        if comment:
+            line0 = comment.start()
+        line1 = text.find("\n", end)
+        text = text[:line0] + text[(line1 + 1 if line1 >= 0 else end):]
+    return text
+
+
+def camera_element(text: str, side: str):
+    """The <camera> gripette_sim's loader would inject at `side`'s camera site,
+    or None when the model has no such site."""
+    site = re.search(rf'<site\b[^>]*\bname="{re.escape(names.camera_frame(side))}"[^>]*/>', text)
+    if site is None:
+        return None, None
+    pos = re.search(r'pos="([^"]*)"', site.group(0))
+    quat = re.search(r'quat="([^"]*)"', site.group(0))
+    sq = np.array([float(v) for v in quat.group(1).split()]) if quat else np.array([1.0, 0, 0, 0])
+    cq = _quat_mul(sq, np.array([0.0, 1.0, 0.0, 0.0]))   # 180 deg about x
+    cam = (f'<camera name="{names.gripette_camera(side)}" '
+           f'pos="{pos.group(1) if pos else "0 0 0"}" '
+           f'quat="{cq[0]:.7g} {cq[1]:.7g} {cq[2]:.7g} {cq[3]:.7g}" fovy="130"/>')
+    return site, cam
+
+
+def patch_robot_xml(text: str) -> str:
+    # 1. Stray free bodies (onshape-to-robot: empty mate groups)
+    text = remove_free_bodies(text)
 
     # 2. Collision class filtering
-    text = re.sub(
-        r'(<default class="collision">\s*<geom group="3")(\s*/>)',
-        r'\1 contype="2" conaffinity="1"\2',
-        text,
-    )
+    text = re.sub(r'(<default class="collision">\s*<geom group="3")(\s*/>)',
+                  r'\1 contype="2" conaffinity="1"\2', text)
 
-    # 3. Stiffer actuators
-    text = re.sub(
-        r'<joint frictionloss="0\.1" armature="0\.005"/>',
-        '<joint frictionloss="0.1" armature="0.1"/>',
-        text,
-    )
-    text = re.sub(r'<position kp="50"', '<position kp="500"', text)
+    # 3. Stiffer arm actuators, compliant fingers
+    text = text.replace('<joint frictionloss="0.1" armature="0.005"/>',
+                        '<joint frictionloss="0.1" armature="0.1"/>')
+    text = text.replace('<position kp="50" ', '<position kp="500" ')
+    for side in names.SIDES:
+        for j in names.gripper_joints(side):
+            text = re.sub(rf'(<position\b(?![^>]*\bkp=)[^>]*\bname="{j}"[^>]*?)(\s*/>)',
+                          rf'\1 kp="{FINGER_KP}"\2', text)
 
-    # 4. Gripette camera
-    if f'name="{names.gripette_camera("r")}"' not in text:
-        cam = re.escape(names.camera_frame("r"))
-        pat = rf'(<!-- Frame {cam} -->\n\s*<site group="3" name="{cam}"[^/]*/>\n)'
-        m = re.search(pat, text)
-        if m:
-            text = text[:m.end()] + CAMERA_ELEMENT + "\n" + text[m.end():]
-        else:
-            print("WARNING: camera site not found — skipping camera insertion")
-
-    if text != original:
-        ROBOT_XML.write_text(text)
-        print(f"Patched {ROBOT_XML.name}")
-    else:
-        print(f"No changes in {ROBOT_XML.name}")
+    # 4. Gripette camera(s), one per side present in the model
+    for side in names.SIDES:
+        if f'name="{names.gripette_camera(side)}"' in text:
+            continue
+        site, cam = camera_element(text, side)
+        if site is None:
+            continue
+        indent = re.search(r'[ \t]*$', text[:site.start()]).group(0)
+        text = (text[:site.end()]
+                + f"\n{indent}<!-- Gripette camera: the {names.camera_frame(side)} site rotated "
+                  f"180 deg about x (MuJoCo cameras look along -z), fovy=130 (fisheye in post) -->"
+                + f"\n{indent}{cam}" + text[site.end():])
+    return text
 
 
-def patch_scene_xml():
-    if not SCENE_XML.exists():
-        print(f"{SCENE_XML} not found — skipping")
-        return
-    text = SCENE_XML.read_text()
-    original = text
-
+def patch_scene_xml(text: str) -> str:
     # 5. Add offwidth/offheight to <global> tag (for offscreen rendering)
     if "offwidth" not in text:
-        text = re.sub(
-            r'(<global\b[^/]*?)(/?>)',
-            r'\1 offwidth="1296" offheight="972"\2',
-            text,
-            count=1,
-        )
+        text = re.sub(r'(<global\b[^/]*?)(\s*/?>)', r'\1 offwidth="1296" offheight="972"\2',
+                      text, count=1)
+    return text
 
-    if text != original:
-        SCENE_XML.write_text(text)
-        print(f"Patched {SCENE_XML.name}")
+
+def _patch_file(path: Path, fn) -> None:
+    if not path.exists():
+        print(f"{path} not found - skipping")
+        return
+    text = path.read_text()
+    new = fn(text)
+    if new != text:
+        path.write_text(new)
+        print(f"Patched {path.parent.name}/{path.name}")
     else:
-        print(f"No changes in {SCENE_XML.name}")
+        print(f"No changes in {path.parent.name}/{path.name}")
 
 
-def main():
-    patch_robot_xml()
-    patch_scene_xml()
+def main(models=MODELS):
+    for model in models:
+        _patch_file(PKG_DIR / model / "robot.xml", patch_robot_xml)
+        _patch_file(PKG_DIR / model / "scene.xml", patch_scene_xml)
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:] or MODELS)
