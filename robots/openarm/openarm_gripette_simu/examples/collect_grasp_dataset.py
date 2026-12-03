@@ -792,8 +792,10 @@ def main():
     args = parser.parse_args()
 
     # The recorded action pose is the free-floating mocap pose, and the scene is
-    # rooted at oak_l (grabette_grasp.xml), so the data is in the oak_l frame.
-    # The IK filter + episode_target_poses must therefore target oak_l too. If
+    # rooted at the control pose P (grabette_grasp.xml, since N2: r_dcam_left +
+    # the calibrated offset, the same P the arm kinematics serves for
+    # CONTROL_FRAME), so the data is in the control frame.
+    # The IK filter + episode_target_poses must therefore target it too. If
     # you switch CONTROL_FRAME to camera, you must also make mocap_state_8d and
     # episode_target_poses apply the oak_l->camera transform before recording.
     assert CONTROL_FRAME == OAKL_FRAME, (
