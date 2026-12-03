@@ -41,6 +41,8 @@ from lerobot.lerobot_types import EnvTransition, TransitionKey
 from grabette_chunkrel.chunk_relative import (
     DEFAULT_JUMP_CAP_DEG,
     DEFAULT_JUMP_CAP_M,
+    GRIPPER_DIMS,
+    POSE_DIMS,
     from_chunk_relative,
     to_chunk_relative,
 )
@@ -79,8 +81,10 @@ class ChunkRelativeActionsStep(ProcessorStep):
 
         # The reference is the chunk's FIRST action, not observation.state: it keeps
         # the state gripper-only (no absolute SLAM pose in the policy input) and
-        # makes the step self-contained.
-        self._last_reference = action[:, 0, :6].detach().clone()
+        # makes the step self-contained. One reference pose per arm block.
+        width = POSE_DIMS + GRIPPER_DIMS
+        first = action[:, 0].reshape(action.shape[0], -1, width)
+        self._last_reference = first[..., :POSE_DIMS].reshape(action.shape[0], -1).detach().clone()
 
         arr = action.detach().cpu().numpy().astype(np.float64)
         out, jumps, rot_jumps = [], 0, 0
@@ -142,7 +146,7 @@ class AbsoluteFromChunkRelativeStep(ProcessorStep):
     reference: torch.Tensor | None = None
 
     def set_reference(self, pose: torch.Tensor | np.ndarray) -> None:
-        """Set the absolute pose the next conversion is relative to (6D)."""
+        """Set the absolute pose the next conversion is relative to (6D per arm)."""
         self.reference = torch.as_tensor(np.asarray(pose, dtype=np.float32))
 
     def _resolve_reference(self, batch: int) -> torch.Tensor | None:

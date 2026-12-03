@@ -1245,16 +1245,17 @@ def checkpoint_arms(config):
     Bimanual Grabette datasets carry one camera per arm,
     `observation.images.<arm>_cam0`, and concatenate one action block per arm
     (convert_dataset.arm_blocks). The action order is what splits the action,
-    so it is read from `action_feature_names` (`<arm>_dx` ...) when the config
-    records them; the camera order is only the fallback.
+    so it is read from `action_feature_names` (`<arm>_dx` ..., or `<arm>_x` for
+    chunk-relative absolute poses) when the config records them; the camera
+    order is only the fallback.
     """
     names = [k.removeprefix("observation.images.").removesuffix("_cam0")
              for k in config.input_features
              if k.startswith("observation.images.") and k.endswith("_cam0")]
     if len(names) < 2:
         return None
-    order = [n.removesuffix("_dx") for n in getattr(config, "action_feature_names", None) or []
-             if n.endswith("_dx")]
+    order = [n.rsplit("_", 1)[0] for n in getattr(config, "action_feature_names", None) or []
+             if n.endswith(("_dx", "_x"))]
     if order and sorted(order) != sorted(names):
         raise SystemExit(f"Checkpoint cameras {names} do not match its action arms {order}.")
     return order or names

@@ -12,6 +12,7 @@ import torch
 from lerobot.processor import DataProcessorPipeline, ProcessorStepRegistry
 from lerobot.lerobot_types import TransitionKey
 
+from grabette_chunkrel.chunk_relative import from_chunk_relative
 from grabette_chunkrel.chunk_relative_processor import (
     INVERSE_STEP_NAME,
     STEP_NAME,
@@ -48,6 +49,23 @@ def test_forward_then_inverse_recovers_the_absolute_actions():
     assert rel.shape == act.shape
     assert torch.abs(back[..., :3] - act[..., :3]).max() < 2e-3
     assert torch.abs(back[..., 6:] - act[..., 6:]).max() < 1e-4
+
+
+def test_bimanual_blocks_are_independent_and_round_trip():
+    """[left 8D | right 8D]: each arm is relative to its OWN first pose."""
+    left, right = make_batch(seed=1), make_batch(seed=2)
+    act = torch.cat([left, right], dim=-1)
+    fwd = ChunkRelativeActionsStep()
+    rel = fwd(transition(act))[TransitionKey.ACTION]
+    for i, arm in enumerate((left, right)):
+        alone = ChunkRelativeActionsStep()(transition(arm))[TransitionKey.ACTION]
+        assert torch.allclose(rel[..., 8 * i:8 * (i + 1)], alone, atol=1e-6)
+    assert fwd._last_reference.shape == (4, 12)
+
+    back = AbsoluteFromChunkRelativeStep(relative_step=fwd)(transition(rel))[TransitionKey.ACTION]
+    assert torch.abs(back - act).max() < 2e-3
+    with pytest.raises(ValueError, match="12D reference"):
+        from_chunk_relative(np.zeros((5, 16)), np.zeros(6))
 
 
 def test_the_forward_step_actually_changes_the_actions():

@@ -33,6 +33,9 @@
 #   --work DIR            scratch dir for intermediate datasets
 #                         (default: ~/.cache/grabette_pipeline/<name>_act — real disk, not /tmp)
 #   --camera NAME         camera stream to train on (default: cam0; e.g. right_cam0)
+#   --cameras "C ..."     several streams to train on, kept under their own names
+#                         (bimanual: "left_cam0 right_cam0"); overrides --camera.
+#                         Actions keep one left_/right_ prefixed 8D block per arm.
 #   --strip-prefix P      channel-name prefix to drop (e.g. right_)
 #   --chunk-size K        ACT chunk_size the stats are computed for (default: 50)
 #   --max-lost-run N      clean: reject if longest lost run > N frames (default: script's 10)
@@ -50,7 +53,7 @@ set -euo pipefail
 
 usage() { awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; }
 
-RAW="" RAW_ROOT="" WORK="" CAMERA="cam0" PREFIX="" CHUNK=50 MAX_LOST_RUN=""
+RAW="" RAW_ROOT="" WORK="" CAMERA="cam0" CAMERAS="" PREFIX="" CHUNK=50 MAX_LOST_RUN=""
 DO_PROJECTION=0 REST_IS_CLOSED=0 DO_QA=1 IMAGE_SIZE="648x486" DO_RESIZE=1
 
 while [[ $# -gt 0 ]]; do
@@ -58,6 +61,7 @@ while [[ $# -gt 0 ]]; do
     --raw-root)         RAW_ROOT="$2"; shift 2 ;;
     --work)             WORK="$2"; shift 2 ;;
     --camera)           CAMERA="$2"; shift 2 ;;
+    --cameras)          CAMERAS="$2"; shift 2 ;;
     --strip-prefix)     PREFIX="$2"; shift 2 ;;
     --chunk-size)       CHUNK="$2"; shift 2 ;;
     --max-lost-run)     MAX_LOST_RUN="$2"; shift 2 ;;
@@ -97,25 +101,28 @@ TRAIN_ID="local/${BASE}_act";    TRAIN_ROOT="$WORK/act"
 RAW_ROOT_ARG=(); [[ -n "$RAW_ROOT" ]]     && RAW_ROOT_ARG=(--root "$RAW_ROOT")
 CLEAN_EXTRA=();  [[ -n "$MAX_LOST_RUN" ]] && CLEAN_EXTRA=(--max_lost_run "$MAX_LOST_RUN")
 PREFIX_ARG=();   [[ -n "$PREFIX" ]]       && PREFIX_ARG=(--strip_prefix "$PREFIX")
+# Several cameras keep their names (one per arm); a single one becomes cam0.
+if [[ -n "$CAMERAS" ]]; then KEEP="$CAMERAS" CAMERA_ARG=(); else KEEP="$CAMERA" CAMERA_ARG=(--camera "$CAMERA"); fi
 
 echo "════════════════════════════════════════════════════════════════"
 echo "  ACT (chunk-relative) — data prep"
 echo "    raw dataset : $RAW ${RAW_ROOT:+(root $RAW_ROOT)}"
 echo "    work dir    : $WORK"
-echo "    camera      : $CAMERA   prefix: ${PREFIX:-none}   chunk_size: $CHUNK"
+echo "    camera(s)   : $KEEP   prefix: ${PREFIX:-none}   chunk_size: $CHUNK"
 echo "    image size  : $([[ "$DO_RESIZE" == 1 ]] && echo "$IMAGE_SIZE" || echo "unchanged")"
 echo "════════════════════════════════════════════════════════════════"
 
-echo; echo "==> [1] clean — reject episodes with unrecoverable SLAM loss, keep $CAMERA only"
+echo; echo "==> [1] clean — reject episodes with unrecoverable SLAM loss, keep $KEEP only"
+# (word-splitting of $KEEP is intentional: --cameras "left_cam0 right_cam0")
 uv run --project "$DIFFUSION" python "$DIFFUSION/clean_dataset.py" \
   --repo_id "$RAW" ${RAW_ROOT_ARG[@]+"${RAW_ROOT_ARG[@]}"} \
   --output_repo_id "$CLEAN_ID" --output_root "$CLEAN_ROOT" --overwrite_output \
-  --keep_cameras "$CAMERA" ${CLEAN_EXTRA[@]+"${CLEAN_EXTRA[@]}"}
+  --keep_cameras $KEEP ${CLEAN_EXTRA[@]+"${CLEAN_EXTRA[@]}"}
 
-echo; echo "==> [2] normalize — observation.state, $CAMERA -> cam0, unprefixed names"
+echo; echo "==> [2] normalize — observation.state, camera naming, channel prefix"
 uv run --project "$TOOLS" python -m grabette_dataset_tools.normalize_raw \
   --src_root "$CLEAN_ROOT" --dst_root "$TRAIN_ROOT" --repo_id "$TRAIN_ID" \
-  --camera "$CAMERA" ${PREFIX_ARG[@]+"${PREFIX_ARG[@]}"} --overwrite
+  ${CAMERA_ARG[@]+"${CAMERA_ARG[@]}"} ${PREFIX_ARG[@]+"${PREFIX_ARG[@]}"} --overwrite
 
 if [[ "$DO_PROJECTION" == 1 ]]; then
   PROJ_ID="local/${BASE}_act_graspproj"; PROJ_ROOT="$WORK/act_graspproj"
@@ -166,7 +173,7 @@ echo "  Data prep complete. Training dataset:"
 echo "    repo_id : $TRAIN_ID"
 echo "    root    : $TRAIN_ROOT"
 echo "    fps     : $FPS (evaluate with --fps $FPS)"
-echo "    images  : $(python3 -c "import json; s=json.load(open('$TRAIN_ROOT/meta/info.json'))['features']['observation.images.cam0']['shape']; print(f'{s[2]}x{s[1]}')")"
+echo "    images  : $(python3 -c "import json; f=json.load(open('$TRAIN_ROOT/meta/info.json'))['features']; print(' '.join(f'{k.removeprefix(\"observation.images.\")} {f[k][\"shape\"][2]}x{f[k][\"shape\"][1]}' for k in f if k.startswith('observation.images.')))")"
 if [[ "$DO_PROJECTION" == 1 ]]; then
   echo "    gripper : (strategy, closure) — projected (evaluate.py --grasp_projection auto detects it)"
 else

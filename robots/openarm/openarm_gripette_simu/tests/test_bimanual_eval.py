@@ -39,6 +39,8 @@ def test_arms_and_addresses(ev):
     # the ACTION order splits the action, whatever order the cameras come in
     assert ev.checkpoint_arms(cfg(["left_cam0", "right_cam0"],
                                   ["right_dx", "right_closure", "left_dx"])) == ["right", "left"]
+    assert ev.checkpoint_arms(cfg(["left_cam0", "right_cam0"],
+                                  ["right_x", "right_ax", "left_x"])) == ["right", "left"]
     with pytest.raises(SystemExit):
         ev.checkpoint_arms(cfg(["left_cam0", "right_cam0"], ["a_dx", "b_dx"]))
 
