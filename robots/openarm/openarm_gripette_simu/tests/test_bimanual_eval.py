@@ -74,9 +74,8 @@ class FakeArm:
 class FakeGripper:
     def __init__(self):
         self.goals = []
-
-    def SendMotorCommand(self, msg):
-        self.goals.append((msg.motor1_goal, msg.motor2_goal))
+        self.SendMotorCommand = SimpleNamespace(
+            future=lambda msg: self.goals.append((msg.motor1_goal, msg.motor2_goal)))
 
 
 class FakeCamera:

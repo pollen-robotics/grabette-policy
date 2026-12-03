@@ -1984,7 +1984,7 @@ def run_episode_bimanual(
                 g1, g2, _ = clamp_to_command_limits(g1, g2)
             g1, g2 = apply_grip_gain(g1, g2, grip_gain, arm["grip_ref"])
             t0 = time.perf_counter()
-            arm["gripper_stub"].SendMotorCommand(gripper_pb2.MotorCommand(
+            arm["gripper_stub"].SendMotorCommand.future(gripper_pb2.MotorCommand(
                 motor1_goal=g1, motor2_goal=g2,
                 motor1_torque_limit=grip_torque_limit, motor2_torque_limit=grip_torque_limit))
             t_grip += time.perf_counter() - t0
@@ -2539,8 +2539,12 @@ def main():
     # One entry per arm, in the checkpoint's arm order; a single-arm policy has one.
     arm_channels = [grpc.insecure_channel(a)
                     for a in per_arm_addrs(args.arm_addr, arms, "--arm_addr")]
-    gripper_channels = [grpc.insecure_channel(a)
-                        for a in per_arm_addrs(args.gripper_addr, arms, "--gripper_addr")]
+    gripper_addrs = per_arm_addrs(args.gripper_addr, arms, "--gripper_addr")
+    gripper_channels = [grpc.insecure_channel(a) for a in gripper_addrs]
+    # The video stream gets its own TCP connection: on a congested WiFi, motor
+    # commands sharing it queued behind buffered frames for up to seconds.
+    camera_channels = [grpc.insecure_channel(a, options=[("grpc.use_local_subchannel_pool", 1)])
+                       for a in gripper_addrs]
     arm_stubs = [arm_pb2_grpc.ArmServiceStub(c) for c in arm_channels]
     gripper_stubs = [gripper_pb2_grpc.GripperServiceStub(c) for c in gripper_channels]
     n_arms = len(arm_stubs)
@@ -2591,7 +2595,8 @@ def main():
     # Persistent camera stream: opened ONCE for the whole run. Opening a fresh
     # gRPC stream per observation blocked ~200 ms/step (measured), silently
     # turning the 50 Hz control loop into a ~5 Hz one.
-    cameras = [CameraStream(s, gripper_pb2) for s in gripper_stubs]
+    cameras = [CameraStream(gripper_pb2_grpc.GripperServiceStub(c), gripper_pb2)
+               for c in camera_channels]
     for c in cameras:
         c.get()  # block until the first frame arrives
     camera = cameras[0]
@@ -2639,7 +2644,7 @@ def main():
                 except Exception as e:  # noqa: BLE001 — best-effort teardown
                     print(f"WARNING: could not return the arm home on exit: {e}", flush=True)
         for close in ([c.stop for c in cameras]
-                      + [c.close for c in arm_channels + gripper_channels]):
+                      + [c.close for c in arm_channels + gripper_channels + camera_channels]):
             try:
                 close()
             except Exception:  # noqa: BLE001 — already going away
