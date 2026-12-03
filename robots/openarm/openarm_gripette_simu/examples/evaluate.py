@@ -1910,6 +1910,7 @@ def run_episode_bimanual(
     grip_gain=1.0,
     grip_torque_limit=0.0,
     log_deltas=False,
+    log_latency=False,
     debug=False,
     dump_dir=None,
 ) -> dict:
@@ -1930,9 +1931,11 @@ def run_episode_bimanual(
     if dump_dir is not None:
         dump_dir = _Path(dump_dir)
         dump_dir.mkdir(parents=True, exist_ok=True)
+    timings = {"obs": [], "infer": [], "arm": [], "grip": [], "tick": []}
 
     for step in range(max_steps):
         loop_start = time.perf_counter()
+        t_arm = t_grip = 0.0
         images, states = [], []
         for arm in arms:
             img, st, _ts = build_observation(arm["arm_stub"], arm_pb2, arm["camera"], False,
@@ -1954,8 +1957,10 @@ def run_episode_bimanual(
             key = f"observation.images.{arm['name']}_cam0"
             im = torch.from_numpy(match_image_size(img, act_image_size(policy, key))).float() / 255.0
             batch[key] = im.permute(2, 0, 1).contiguous().unsqueeze(0).to(device)
+        t_obs_done = time.perf_counter()
         with torch.no_grad():
             action = postprocessor(policy.select_action(preprocessor(batch))).squeeze(0).cpu().numpy()
+        t_infer_done = time.perf_counter()
 
         frozen_error = None
         for arm, a in zip(arms, np.split(action, len(arms))):
@@ -1963,8 +1968,10 @@ def run_episode_bimanual(
             if clamp_pos_m is not None or clamp_rot_rad is not None:
                 dp, dr6, was = clamp_delta(dp, dr6, clamp_pos_m, clamp_rot_rad)
                 n_clamped += int(was)
+            t0 = time.perf_counter()
             resp = arm["arm_stub"].SendCartesianDelta(arm_pb2.CartesianDelta(
                 dx=float(dp[0]), dy=float(dp[1]), dz=float(dp[2]), dr6d=dr6.tolist()))
+            t_arm += time.perf_counter() - t0
             if not resp.success:
                 n_rejected += 1
                 if "frozen" in resp.error:
@@ -1976,9 +1983,11 @@ def run_episode_bimanual(
                 g1, g2 = grasp_projection.decode(g1, g2)
                 g1, g2, _ = clamp_to_command_limits(g1, g2)
             g1, g2 = apply_grip_gain(g1, g2, grip_gain, arm["grip_ref"])
+            t0 = time.perf_counter()
             arm["gripper_stub"].SendMotorCommand(gripper_pb2.MotorCommand(
                 motor1_goal=g1, motor2_goal=g2,
                 motor1_torque_limit=grip_torque_limit, motor2_torque_limit=grip_torque_limit))
+            t_grip += time.perf_counter() - t0
             if log_deltas:
                 r = rotation_6d_to_rotation_matrix_numpy(dr6.reshape(1, 6))[0]
                 ang = np.degrees(np.arccos(np.clip((np.trace(r) - 1.0) / 2.0, -1.0, 1.0)))
@@ -1996,8 +2005,30 @@ def run_episode_bimanual(
             debug_display(cv2.cvtColor(np.hstack([match_image_size(img, images[0].shape[:2])
                                                   for img in images]), cv2.COLOR_RGB2BGR))
 
+        if log_latency:
+            tick = {"obs": t_obs_done - loop_start, "infer": t_infer_done - t_obs_done,
+                    "arm": t_arm, "grip": t_grip, "tick": time.perf_counter() - loop_start}
+            for k, v in tick.items():
+                timings[k].append(v * 1000.0)
+            print(f"step {step:3d} | obs {timings['obs'][-1]:6.1f} | infer {timings['infer'][-1]:6.1f} | "
+                  f"arms {timings['arm'][-1]:6.1f} | grippers {timings['grip'][-1]:6.1f} | "
+                  f"tick {timings['tick'][-1]:6.1f} ms{'  OVERRUN' if tick['tick'] > dt else ''}",
+                  flush=True)
+
         if (remaining := dt - (time.perf_counter() - loop_start)) > 0:
             time.sleep(remaining)
+
+    if log_latency and timings["tick"]:
+        print(f"\nTimings over {len(timings['tick'])} steps (ms; arms/grippers summed over "
+              f"{len(arms)} arms):", flush=True)
+        for k, v in timings.items():
+            v = np.asarray(v)
+            print(f"  {k:6s} median {np.median(v):6.1f}  p90 {np.percentile(v, 90):6.1f}  "
+                  f"max {v.max():6.1f}", flush=True)
+        n_over = int(np.sum(np.asarray(timings["tick"]) > dt * 1000.0))
+        wall = time.perf_counter() - episode_start
+        print(f"  {n_over} of {len(timings['tick'])} ticks over the {dt * 1000:.1f} ms budget; "
+              f"loop ran at {len(timings['tick']) / wall:.1f} Hz (target {fps:g})", flush=True)
 
     if n_rejected > 0:
         print(f"WARNING: the arm servers rejected {n_rejected} command(s) this episode — "
@@ -2486,7 +2517,6 @@ def main():
                 ("--skip_stale", args.skip_stale),
                 ("--max_ticks > 1", args.max_ticks > 1),
                 ("--log_gripper", args.log_gripper),
-                ("--log_latency", args.log_latency),
                 ("chunk-relative actions", chunk_relative is not None),
             ) if on]
             if unsupported:
@@ -2705,6 +2735,7 @@ def main():
                 grip_gain=args.grip_gain,
                 grip_torque_limit=args.grip_torque_limit,
                 log_deltas=args.log_deltas,
+                log_latency=args.log_latency,
                 debug=args.debug,
                 dump_dir=(f"{args.dump_obs}/ep{ep:03d}" if args.dump_obs else None),
             )
