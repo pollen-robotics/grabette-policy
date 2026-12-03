@@ -267,14 +267,19 @@ def realism():
 @click.option("--cache-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
               help="Keep / reuse the per-episode collections here (large; not assets).")
 @click.option("--workers", default=WORKERS_DEFAULT, show_default=True, help="Processes for the per-episode mosaics.")
+@click.option("--single-episode", "single", is_flag=True,
+              help="Each set from its best episode alone (no registration), when the episodes do not register.")
+@click.option("--split-sessions", "split_gap_min", type=float, default=None,
+              help="Split each grounding into recording sessions at pauses longer than this many minutes "
+                   "(raw metadata capture times): one set per session.")
 def realism_build(task: Path, extra: tuple, stride: int, preview_dir: Path | None, cache_dir: Path | None,
-                  workers: int):
+                  workers: int, single: bool, split_gap_min: float | None):
     """Build the look's asset sets (table texture + extent, room panorama, object colours,
     tone, lens vignette) of the task's grounding and EXTRA groundings, next to the task's
     grounding file (realism_build.py). Needs EGL."""
     from .realism_build import build
     index = build(task, extra, stride=stride, workers=workers, preview_dir=preview_dir, cache_dir=cache_dir,
-                  log=click.echo)
+                  single=single, split_gap_min=split_gap_min, log=click.echo)
     click.echo(f"sets {index['sets']}, {len(index['files'])} files")
 
 

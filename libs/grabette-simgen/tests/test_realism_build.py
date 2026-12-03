@@ -139,3 +139,70 @@ def test_rect_keeps_object_footprints():
     assert src["y0"] == "demos+poses"              # the footprint at y -0.2 is kept on the table
     assert rect[2] <= -0.2 - B.POSE_MARGIN + B.RES
     assert abs(rect[0] - (-0.1)) < 2 * B.RES and abs(rect[1] - 0.5) < 2 * B.RES
+
+
+# --- generic objects, gates, single-episode sets, session split (grab_coke_can, 2026-12-03) ---
+
+def test_footprint_corners_any_primitive():
+    """A cylinder's rims, a sphere's box; a mesh has no extent in the spec."""
+    from grabette_simgen.spec import CylinderSpec, MeshSpec, SphereSpec
+    cyl = B._footprint_corners(CylinderSpec(shape="cylinder", radius=0.033, height=0.115, rgba=[1, 0, 0, 1]),
+                               (0.3, -0.1, 0.0))
+    assert np.allclose(cyl[:, :2].min(0), [0.267, -0.133], atol=1e-3)
+    assert np.allclose(cyl[:, :2].max(0), [0.333, -0.067], atol=1e-3)
+    assert set(np.round(cyl[:, 2], 4)) == {0.0, 0.115}
+    sph = B._footprint_corners(SphereSpec(shape="sphere", radius=0.02, rgba=[1, 0, 0, 1]), (0.0, 0.0, 0.0))
+    assert np.isclose(sph[:, 2].max(), 0.04) and np.isclose(np.abs(sph[:, :2]).max(), 0.02)
+    with pytest.raises(TypeError):
+        B._footprint_corners(MeshSpec(shape="mesh", source="file", path="x.obj", rgba=[1, 0, 0, 1]), (0, 0, 0))
+
+
+def test_object_phases_pick_and_place():
+    """Picked object at its object pose before the grasp, at the target pose after the release;
+    the target throughout; the in-hand frames dropped."""
+    from pathlib import Path
+
+    import grabette_simgen
+    from grabette_simgen.spec import load_task
+    spec = load_task(Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray")
+    e = {"object_pose_L": [0.3, 0.0, 0.0], "target_pose_L": [0.3, 0.2, 0.0], "grasp_frame": 40, "release_frame": 90}
+    ph = B.object_phases(spec, spec.objects, e)
+    assert ph["drop"] == (40, 90)
+    assert len(ph["before"]) == 2 and len(ph["after"]) == 2
+    centre = lambda c: c[:, :2].mean(0)                       # noqa: E731
+    assert any(np.allclose(centre(c), [0.3, 0.0], atol=1e-6) for c in ph["before"])
+    assert not any(np.allclose(centre(c), [0.3, 0.0], atol=1e-6) for c in ph["after"])
+
+
+def test_collect_object_mask_excludes_cells():
+    """A frame fully covered by the object mask contributes no table cell."""
+    tex = _texture()
+    mask = np.zeros((B.IMG_H, B.IMG_W), bool)
+    poses = {k: _pose(0.05 + 0.05 * k, 0.0, 0.0) for k in range(0, 9, 3)}
+    frames = {k: _render(tex, T) for k, T in poses.items()}
+    seen = B.collect_episode(frames, poses, CAM, mask)["count"].sum()
+    hidden = B.collect_episode(frames, poses, CAM, mask, object_mask=lambda k: np.ones_like(mask))["count"].sum()
+    assert seen > 0 and hidden == 0
+
+
+def test_fuse_single_episode(collected):
+    eps, object_xy = collected
+    f = B.fuse_session(eps, object_xy, (-0.15, 0.65, -0.6, 0.6), [[0.2, 0.3, -0.05, 0.05]], single=True)
+    st = f["stats"]
+    assert st["mode"] == "single_episode" and st["episodes_registered"] == 1
+    assert list(f["registration"]) == [str(st["reference_episode"])]
+
+
+def test_set_problems():
+    ok = {"mode": "registered", "episodes_registered": 8, "episodes_collected": 32, "pano_coverage_solid_angle": 0.47}
+    assert B.set_problems(ok) == []
+    coke = {**ok, "episodes_registered": 1, "episodes_collected": 67, "pano_coverage_solid_angle": 0.0}
+    assert len(B.set_problems(coke)) == 2
+    assert len(B.set_problems({**coke, "mode": "single_episode"})) == 1          # the panorama only
+    assert B.set_problems({**coke, "mode": "single_episode", "pano_coverage_solid_angle": 0.3}) == []
+
+
+def test_split_by_time():
+    t = {3: 5000.0, 1: 0.0, 2: 100.0, 4: 5100.0, 5: 700.0}
+    assert B.split_by_time(t, 600.0) == [[1, 2, 5], [3, 4]]
+    assert B.split_by_time(t, 10_000.0) == [[1, 2, 5, 3, 4]]

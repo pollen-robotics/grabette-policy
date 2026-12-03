@@ -1,7 +1,8 @@
 """`simgen realism build`: the from_demos look's asset sets, from the real demos (Task 11a).
 
 One asset set per recording session (a grounding file: the task's own, plus extra ones,
-e.g. a second session grounded with `simgen ground`). Per session:
+e.g. a second session grounded with `simgen ground`; or, with `split_gap_min`, each grounding
+split at pauses in its raw capture times, `session_groups`). Per session:
 
 1. Gripper masks per recording unit: pixels that never see the scene (static over sampled
    frames: gripper body, dark lens corners), the sim gripper occlusion over the full finger
@@ -11,7 +12,8 @@ e.g. a second session grounded with `simgen ground`). Per session:
    * table mosaic in the episode's L on a RES grid: every TABLE_STEP-th frame is
      forward-mapped onto the plane z = 0 through the SLAM camera pose and KB8; a sample
      counts if < THETA_MAX off-axis, < D_MAX away, < INC_MAX from the table normal, outside
-     the gripper mask and the red / green blobs (cube, tray); the best view (score =
+     the gripper mask, the red / green blobs (cube, tray) and every task object's silhouette at
+     its grounded pose (`object_phases`; the frames with the object in hand are dropped); the best view (score =
      dist^2 / height x a motion-blur penalty) wins per cell;
    * room panorama (equirect, camera rotation only): every PANO_STEP-th frame, per-pixel
      median.
@@ -24,7 +26,9 @@ e.g. a second session grounded with `simgen ground`). Per session:
    else the task.yaml fallback edge); holes inside it filled along the cloth's own
    tile lattice (autocorrelation peaks), then inpainting; the panorama = median of the
    episode panoramas rotated by the registration yaw, unseen directions filled by a
-   push-pull blur.
+   push-pull blur. `single`: no registration, the episode with the most table cells alone.
+   Gates (`set_problems`): >= MIN_REGISTERED episodes registered (not for `single`), panorama
+   coverage >= MIN_PANO_COVERAGE; else ValueError, nothing written for the set.
 5. Calibration renders (`calibrate`): the sim scene with this set's look (tone 1, the spec's
    object colours) at real demo moments (kinematic gripper at the real pose, objects at the
    grounded poses, both moved into the reference L by the registration) vs the real frames:
@@ -80,10 +84,19 @@ CALIB_STEP = 15              # calibration frames: also every this many frames o
 VIGNETTE_EPISODES, VIGNETTE_FRAMES = 30, 6
 MASK_EPISODES, MASK_FRAMES = 40, 6
 SEED = 0
+# object masks (grab_coke_can, 2026-12-03): every task object's silhouette at its grounded pose,
+# grown by this (pose error), whatever its shape or colour; frames with the object in hand dropped
+OBJ_MASK_DILATE_PX = 61
+# a set's gates (grab_coke_can, 2026-12-03: 1/67 registered, empty panorama, written anyway):
+# at least MIN_REGISTERED episodes registered (red cube s3: 8/32) and a panorama covering at least
+# MIN_PANO_COVERAGE of the sphere (s1-s3: 0.47-0.55); single-episode sets: the panorama only
+MIN_REGISTERED = 5
+MIN_PANO_COVERAGE = 0.25
 # what a cached per-episode collection depends on (besides the grounding file)
-COLLECT_PARAMS = {"v": 1, "grid": [GX0, GX1, GY0, GY1, RES], "theta_max": THETA_MAX, "d_max": D_MAX,
+COLLECT_PARAMS = {"v": 2, "grid": [GX0, GX1, GY0, GY1, RES], "theta_max": THETA_MAX, "d_max": D_MAX,
                   "inc_max": INC_MAX, "steps": [TABLE_STEP, PANO_STEP], "pano": [PW, PH, PANO_THETA_MAX],
-                  "gripper": [GRIPPER_BAND, STATIC_STD, MASK_EPISODES, MASK_FRAMES, SEED]}
+                  "gripper": [GRIPPER_BAND, STATIC_STD, MASK_EPISODES, MASK_FRAMES, SEED],
+                  "objects": OBJ_MASK_DILATE_PX}
 
 
 def _finite_or_none(x) -> float | None:
@@ -148,11 +161,12 @@ def _nanmedian_rows(vals: np.ndarray, valid: np.ndarray, chunk: int = 64) -> np.
 
 
 def collect_episode(frames: dict[int, np.ndarray], poses: dict[int, np.ndarray], cam: KB8Camera,
-                    gripper_mask: np.ndarray, colours=DEFAULT_COLOURS) -> dict:
+                    gripper_mask: np.ndarray, colours=DEFAULT_COLOURS, object_mask=None) -> dict:
     """Table mosaic and room panorama of one episode (module doc, step 3).
     frames: {k: (IMG_H, IMG_W, 3) RGB}; poses: {k: (4,4) optical frame (x right, y down,
     z forward) in the episode's L}; cam: KB8 at IMG_W x IMG_H; colours: the session's object
-    colour classes (`colour_mask`). Returns {mosaic (MH, MW, 3),
+    colour classes (`colour_mask`); object_mask: k -> (IMG_H, IMG_W) bool, the task objects'
+    silhouettes in frame k (`object_phases`), or None; masked in the mosaic and the panorama. Returns {mosaic (MH, MW, 3),
     count (MH, MW) samples per cell, score (best-view score, inf = none), pano (PH, PW, 3),
     pcount}."""
     xs = GX0 + (np.arange(MW) + 0.5) * RES
@@ -192,7 +206,10 @@ def collect_episode(frames: dict[int, np.ndarray], poses: dict[int, np.ndarray],
         uv[ok] = cam.project(Pc[ok])
         mx, my = uv[:, 0].reshape(X.shape).astype(np.float32), uv[:, 1].reshape(X.shape).astype(np.float32)
         img = frames[k]
-        excl = (gripper_mask | colour_mask(img, colours)).astype(np.uint8)
+        excl = gripper_mask | colour_mask(img, colours)
+        if object_mask is not None:
+            excl = excl | object_mask(k)
+        excl = excl.astype(np.uint8)
         samp = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         bad = cv2.remap(excl, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=1)
         v = ok.reshape(X.shape) & (bad == 0)
@@ -214,7 +231,8 @@ def collect_episode(frames: dict[int, np.ndarray], poses: dict[int, np.ndarray],
         uv[sel] = cam.project(dc[sel]).astype(np.float32)
         mx, my = uv[:, 0].reshape(PH, PW), uv[:, 1].reshape(PH, PW)
         pv[i] = cv2.remap(frames[k], mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-        pval[i] = cv2.remap(gripper_mask.astype(np.uint8), mx, my, cv2.INTER_NEAREST,
+        hide = gripper_mask if object_mask is None else gripper_mask | object_mask(k)   # no object in the room
+        pval[i] = cv2.remap(hide.astype(np.uint8), mx, my, cv2.INTER_NEAREST,
                             borderMode=cv2.BORDER_CONSTANT, borderValue=1) == 0
     return {"mosaic": mos, "count": cnt, "score": best, "pano": _nanmedian_rows(pv, pval),
             "pcount": pval.sum(axis=0).astype(np.uint16)}
@@ -456,12 +474,19 @@ def rect_window(rect) -> tuple[slice, slice]:
     return slice(r0, r1), slice(c0, c1)
 
 
-def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
+def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints, single: bool = False) -> dict:
     """Module doc, step 4. eps: {episode: collect_episode output}; object_xy: {episode:
     [(x, y) object / target positions in its L]} (cloth seed); fallback_rect: task.yaml's
     table [x0, x1, y0, y1]; footprints: object footprint rectangles that must stay on the
-    table. Returns table texture, rect, panorama, registration and statistics."""
-    ref, reg, n_sift = _register_all(eps)
+    table. single: no registration, the set is the episode with the most table cells alone
+    (its own mosaic and panorama), when the episodes do not register (`set_problems`).
+    Returns table texture, rect, panorama, registration and statistics."""
+    if single:
+        tab = {k: table_like(v["mosaic"], v["count"] >= 2) for k, v in eps.items()}
+        ref = max(sorted(tab), key=lambda k: int(tab[k].sum()))
+        reg, n_sift = {ref: (np.eye(2), np.zeros(2), -1, 0.0)}, 1
+    else:
+        ref, reg, n_sift = _register_all(eps)
     W, Wm, Ws = [], [], []
     for k in sorted(reg):
         R, t = reg[k][:2]
@@ -484,7 +509,10 @@ def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
     # edge needs such cells beyond it (the floor band), not just the end of the observations
     seen = ok.any(0)
     # the cloth: bright cells connected to the hull of the (registered) object poses
-    pts = np.array([reg[k][0] @ np.asarray(p, float) + reg[k][1] for k in sorted(reg) for p in object_xy.get(k, [])])
+    # (single: every episode's poses in its own L, as the footprints: the one episode's own are
+    # masked, the object and the hand hide the cloth there)
+    pts = (np.array([p for k in sorted(object_xy) for p in object_xy[k]], float) if single else
+           np.array([reg[k][0] @ np.asarray(p, float) + reg[k][1] for k in sorted(reg) for p in object_xy.get(k, [])]))
     hull = np.zeros((MH, MW), np.uint8)
     cr = np.array([_cell(x, y) for x, y in pts], np.int32)
     cv2.fillPoly(hull, [cv2.convexHull(cr)], 1)
@@ -522,11 +550,12 @@ def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
         sh = int(round(math.atan2(reg[k][0][1, 0], reg[k][0][0, 0]) / (2 * math.pi) * PW))
         P.append(np.roll(eps[k]["pano"], sh, axis=1))
         Pm.append(np.roll(eps[k]["pcount"] >= 2, sh, axis=1))
-    pano_known = np.stack(Pm).sum(0) >= 2
+    pano_known = np.stack(Pm).sum(0) >= (1 if single else 2)       # each Pm: >= 2 frames already
     pano = push_pull(_nanmedian_rows(np.stack(P), np.stack(Pm)), pano_known)
     el = np.pi / 2 - (np.arange(PH) + 0.5) / PH * np.pi
     wgt = np.repeat(np.cos(el)[:, None], PW, 1)
-    stats = {"episodes_collected": len(eps), "episodes_registered": len(reg), "registered_sift": n_sift,
+    stats = {"mode": "single_episode" if single else "registered",
+             "episodes_collected": len(eps), "episodes_registered": len(reg), "registered_sift": n_sift,
              "registered_ecc": len(reg) - n_sift, "reference_episode": int(ref),
              "reg_err_mm_p50": _finite_or_none(np.nanmedian([1e3 * r[3] for k, r in reg.items() if k != ref]
                                                             or [0.0])),
@@ -545,6 +574,19 @@ def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints) -> dict:
     return {"table": np.ascontiguousarray(filled[win]), "rect": rect, "rect_source": rect_src,
             "pano": pano, "registration": registration, "stats": stats,
             "preview": {"fused": fused, "cloth": cloth, "seen": seen}}
+
+
+def set_problems(stats: dict) -> list[str]:
+    """Why a fused set is not a usable look (empty = usable): too few registered episodes
+    (MIN_REGISTERED; not checked for a single-episode set), too little panorama
+    (MIN_PANO_COVERAGE)."""
+    out = []
+    if stats["mode"] != "single_episode" and stats["episodes_registered"] < MIN_REGISTERED:
+        out.append(f"{stats['episodes_registered']}/{stats['episodes_collected']} episodes registered "
+                   f"(< {MIN_REGISTERED})")
+    if stats["pano_coverage_solid_angle"] < MIN_PANO_COVERAGE:
+        out.append(f"panorama covers {stats['pano_coverage_solid_angle']:.2f} of the sphere (< {MIN_PANO_COVERAGE})")
+    return out
 
 
 # --- real-data access -----------------------------------------------------------------------
@@ -609,11 +651,45 @@ def _session(path) -> Session:
     return _SESSIONS[key]
 
 
+def object_phases(spec, objects: dict, e: dict) -> dict:
+    """What masks the task objects in episode `e` (grounding dict): {"drop": (k0, k1) frames
+    with the picked object in hand (k1 None = to the end), "before" / "after": [(8+, 3)
+    corners] of the silhouettes before the grasp / after the release}. The picked object
+    (placement `from_grounding: object_pose`) is at its object pose before the grasp and at
+    the target pose after the release; the target object (`target_pose`) at the target pose
+    throughout. objects: the session's object specs."""
+    from .sampling import _POSE_KEY
+    picked = [n for n, p in spec.placement.items() if p.from_grounding == "object_pose"]
+    target = [n for n, p in spec.placement.items() if p.from_grounding == "target_pose"]
+    tgt = [_footprint_corners(objects[n], e[_POSE_KEY["target_pose"]]) for n in target if n in objects]
+    before = tgt + [_footprint_corners(objects[n], e[_POSE_KEY["object_pose"]]) for n in picked if n in objects]
+    after = tgt + ([_footprint_corners(objects[n], e[_POSE_KEY["target_pose"]]) for n in picked if n in objects]
+                   if target else [])
+    return {"drop": (e["grasp_frame"], e.get("release_frame")), "before": before, "after": after}
+
+
+def _object_mask(cam: KB8Camera, T_L_cam: np.ndarray, corners: list) -> np.ndarray:
+    """(IMG_H, IMG_W) bool: the objects' silhouettes (`_silhouette`) grown by OBJ_MASK_DILATE_PX."""
+    m = np.zeros((IMG_H, IMG_W), np.uint8)
+    for c in corners:
+        m |= _silhouette(cam, T_L_cam, c).astype(np.uint8)
+    return cv2.dilate(m, np.ones((OBJ_MASK_DILATE_PX, OBJ_MASK_DILATE_PX), np.uint8)) > 0
+
+
 def _collect_job(args) -> tuple[int, dict]:
-    path, ep, mask, colours = args
+    path, ep, mask, colours, phases = args
     s = _session(path)
     F = s.frames(ep)
-    return ep, collect_episode(F, s.cam_poses(ep, sorted(F)), s.cam, mask, colours)
+    poses = s.cam_poses(ep, sorted(F))
+    if phases is None:
+        return ep, collect_episode(F, poses, s.cam, mask, colours)
+    k0, k1 = phases["drop"]
+    F = {k: f for k, f in F.items() if not (k0 <= k and (k1 is None or k <= k1))}
+    poses = {k: T for k, T in poses.items() if k in F}
+
+    def object_mask(k):
+        return _object_mask(s.cam, poses[k], phases["before"] if k < k0 else phases["after"])
+    return ep, collect_episode(F, poses, s.cam, mask, colours, object_mask)
 
 
 def gripper_masks(s: Session) -> dict[str, np.ndarray]:
@@ -703,9 +779,20 @@ def vignette_curve(s: Session, masks: dict) -> dict:
 # --- calibration render ------------------------------------------------------------------------
 
 def _footprint_corners(ospec, pose) -> np.ndarray:
-    """(8, 3) outer corners of a box / tray object at pose (x, y, yaw) in L."""
-    from .spec import BoxSpec, TraySpec
-    if isinstance(ospec, BoxSpec):
+    """(N, 3) outer corners of an object at pose (x, y, yaw) in L: a box / tray's 8, a
+    cylinder's two 16-gon rims (32), a sphere / capsule's bounding box (8, the capsule in any
+    orientation). A mesh: TypeError (its extent is not in the spec)."""
+    from .spec import BoxSpec, CapsuleSpec, CylinderSpec, SphereSpec, TraySpec
+    x, y, yaw = pose
+    if isinstance(ospec, CylinderSpec):
+        a = np.linspace(0.0, 2 * math.pi, 16, endpoint=False)
+        ring = np.c_[x + ospec.radius * np.cos(a), y + ospec.radius * np.sin(a)]
+        return np.r_[np.c_[ring, np.zeros(16)], np.c_[ring, np.full(16, ospec.height)]]
+    if isinstance(ospec, (SphereSpec, CapsuleSpec)):
+        h = ospec.radius + (ospec.length / 2 if isinstance(ospec, CapsuleSpec) else 0.0)
+        hx = hy = bx = by = h
+        top_z = 2 * h
+    elif isinstance(ospec, BoxSpec):
         (hx, hy, hz), (bx, by) = np.asarray(ospec.size) / 2, np.asarray(ospec.size[:2]) / 2
         top_z = 2 * hz
     elif isinstance(ospec, TraySpec):
@@ -714,7 +801,6 @@ def _footprint_corners(ospec, pose) -> np.ndarray:
         top_z = ospec.height
     else:
         raise TypeError(type(ospec))
-    x, y, yaw = pose
     c, s = math.cos(yaw), math.sin(yaw)
     pts = [(sx * bx, sy * by, 0.0) for sx in (-1, 1) for sy in (-1, 1)] + \
           [(sx * hx, sy * hy, top_z) for sx in (-1, 1) for sy in (-1, 1)]
@@ -1004,11 +1090,56 @@ def _write_jpg(path: Path, rgb: np.ndarray) -> None:
     cv2.imwrite(str(path), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
 
 
+def split_by_time(times: dict[int, float], gap_s: float) -> list[list[int]]:
+    """Episodes grouped by recording session: in capture-time order, a new group after a pause
+    longer than gap_s. times: {episode: capture start (s)}."""
+    groups, last = [], None
+    for ep, t in sorted(times.items(), key=lambda kv: (kv[1], kv[0])):
+        if last is None or t - last > gap_s:
+            groups.append([])
+        groups[-1].append(ep)
+        last = t
+    return groups
+
+
+def session_groups(s: Session, gap_min: float) -> list[list[int]]:
+    """The grounding's episodes split into recording sessions (`split_by_time`) by the capture
+    start of their raw recordings (metadata.json `sync.capture_started_utc`, rig.episode_capture_times)."""
+    from datetime import datetime
+
+    from .rig import episode_capture_times
+    raw = s.g.meta.get("raw_repo")
+    if raw is None or any(e.get("orig_episode") is None for e in s.g.episodes):
+        raise ValueError(f"{s.path}: session split needs the raw repo and each episode's orig_episode")
+    starts = episode_capture_times(raw)
+    times = {}
+    for e in s.g.episodes:
+        iso = starts[e["orig_episode"]]
+        if iso is None:
+            raise ValueError(f"{s.path}: episode {e['episode']}: no sync.capture_started_utc in its metadata")
+        times[e["episode"]] = datetime.fromisoformat(iso).timestamp()
+    return split_by_time(times, 60.0 * gap_min)
+
+
+def _session_subset(s: Session, episodes: list[int]) -> Session:
+    """The session restricted to `episodes` (one recording session of a split grounding)."""
+    import copy
+    keep = set(episodes)
+    sub = copy.copy(s)
+    sub.g = replace(s.g, episodes=[e for e in s.g.episodes if e["episode"] in keep])
+    sub.by_id = {e["episode"]: e for e in sub.g.episodes}
+    return sub
+
+
 def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, preview_dir: Path | None = None,
-          cache_dir: Path | None = None, log=print) -> dict:
+          cache_dir: Path | None = None, single: bool = False, split_gap_min: float | None = None,
+          log=print) -> dict:
     """Write the asset sets of the task's grounding + `extra_groundings` (sets s1, s2, ...) to
     REALISM_DIR next to the task's grounding file. Returns the index. cache_dir: keep / reuse
-    the per-episode collections there (not assets: large, outside git)."""
+    the per-episode collections there (not assets: large, outside git). single: each set from
+    its best episode alone (`fuse_session`). split_gap_min: split each grounding into recording
+    sessions (`session_groups`, a pause longer than this many minutes), one set each.
+    A set failing `set_problems` raises ValueError, before its files are written."""
     from .grounding import Grounding, grounding_path
     from .pool import limit_process, single_thread_pool
     from .sampling import _POSE_KEY
@@ -1027,11 +1158,17 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
             if p.from_grounding is not None:
                 c = _footprint_corners(spec.objects[name], e[_POSE_KEY[p.from_grounding]])
                 footprints.append([c[:, 0].min(), c[:, 0].max(), c[:, 1].min(), c[:, 1].max()])
+    units = []                                   # (grounding file, session, episodes of the set)
+    for gfile in [gpath, *map(Path, extra_groundings)]:
+        s_all = _session(gfile)
+        groups = [None] if split_gap_min is None else session_groups(s_all, split_gap_min)
+        if split_gap_min is not None:
+            log(f"{gfile}: {len(groups)} recording session(s) of {[len(g) for g in groups]} episodes")
+        units += [(gfile, s_all if g is None else _session_subset(s_all, g)) for g in groups]
     sets, files = [], {}
-    for i, gfile in enumerate([gpath, *map(Path, extra_groundings)], start=1):
+    for i, (gfile, s) in enumerate(units, start=1):
         name = f"s{i}"
-        log(f"[{name}] {gfile}")
-        s = _session(gfile)
+        log(f"[{name}] {gfile} ({len(s.g.episodes)} episodes)")
         masks = gripper_masks(s)
         vig = vignette_curve(s, masks)
         eps = [e["episode"] for e in s.g.episodes][::stride]
@@ -1051,7 +1188,8 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
             if cache is not None and (cache / f"ep_{ep:04d}.npz").exists():
                 with np.load(cache / f"ep_{ep:04d}.npz") as z:
                     collected[ep] = {k: z[k] for k in z.files}
-        jobs = [(str(gfile), ep, masks[s.by_id[ep].get("device_id")], colours) for ep in eps if ep not in collected]
+        jobs = [(str(gfile), ep, masks[s.by_id[ep].get("device_id")], colours, object_phases(spec, objs, s.by_id[ep]))
+                for ep in eps if ep not in collected]
         if workers <= 1:
             limit_process(1)
             new = dict(map(_collect_job, jobs))
@@ -1064,8 +1202,17 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
         collected.update(new)
         log(f"  collected {len(collected)} episodes ({len(new)} new)")
         object_xy = {e["episode"]: [e["object_pose_L"][:2], e["target_pose_L"][:2]] for e in s.g.episodes}
-        fused = fuse_session(collected, object_xy, default_table_rect(spec), footprints)
+        fused = fuse_session(collected, object_xy, default_table_rect(spec), footprints, single=single)
         del collected
+        problems = set_problems(fused["stats"])
+        if problems:
+            if preview_dir is not None:
+                _preview(Path(preview_dir), name, fused)
+            raise ValueError(
+                f"[{name}] {gfile}: not a usable look ({'; '.join(problems)}); nothing written for it. "
+                + ("Options: record a mapping episode of the scene, or draw library looks only."
+                   if single else "Options: --single-episode (one episode's mosaic and panorama), record a "
+                                  "mapping episode of the scene, or draw library looks only."))
         d = root / name
         d.mkdir(exist_ok=True)
         _write_png(d / "table.png", fused["table"])
@@ -1079,6 +1226,8 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
                                "clean_root": str(s.clean), "raw_repo": s.g.meta.get("raw_repo"),
                                "episodes_collected": eps, "devices": sorted(masks, key=str),
                                "parameters": {"stride": stride, "table_step": TABLE_STEP, "pano_step": PANO_STEP,
+                                              "single_episode": single, "session_split_gap_min": split_gap_min,
+                                              "obj_mask_dilate_px": OBJ_MASK_DILATE_PX,
                                               "v_cloth": V_CLOTH, "v_cloth_seed_margin": V_CLOTH_SEED_MARGIN,
                                               "edge_darker": EDGE_DARKER, "edge_gap_cells": list(EDGE_GAP),
                                               "edge_beyond": EDGE_BEYOND, "edge_min_frac": EDGE_MIN_FRAC,
