@@ -1415,6 +1415,12 @@ def run_episode(
     if dump_dir is not None:
         dump_dir = _Path(dump_dir)
         dump_dir.mkdir(parents=True, exist_ok=True)
+        # Commanded pose for traj.jsonl: the measured start pose composed with
+        # every ACCEPTED delta, the way the server integrates its target.
+        for arm in arms:
+            s = arm["arm_stub"].GetArmState(arm_pb2.GetArmStateRequest())
+            arm["p_cmd"] = np.array([s.x, s.y, s.z])
+            arm["R_cmd"] = rotation_6d_to_rotation_matrix_numpy(np.array(s.r6d).reshape(1, 6))[0]
     # Latency bookkeeping. frame_ts is the SERVER's monotonic clock, so an
     # absolute frame→local age is unknowable; instead track (a) inter-frame
     # timestamp deltas = true camera rate + stale-duplicate detection, and
@@ -1497,6 +1503,16 @@ def run_episode(
                             [cv2.IMWRITE_PNG_COMPRESSION, 1])
             with open(dump_dir / "state.jsonl", "a") as f:
                 f.write(_json.dumps({"step": step, "state": [float(v) for v in state]}) + "\n")
+            with open(dump_dir / "traj.jsonl", "a") as f:
+                for arm in arms:
+                    s = arm["arm_stub"].GetArmState(arm_pb2.GetArmStateRequest())
+                    f.write(_json.dumps({
+                        "step": step, "t": time.perf_counter() - episode_start, "arm": arm["name"],
+                        "meas": [s.x, s.y, s.z], "meas_r6d": list(s.r6d),
+                        "cmd": arm["p_cmd"].tolist(),
+                        "cmd_r6d": rotation_matrix_to_rotation_6d_numpy(arm["R_cmd"].reshape(1, 3, 3))[0].tolist(),
+                        "joints": list(s.joint_positions),
+                    }) + "\n")
 
         if client is None:
             batch = {
@@ -1711,6 +1727,9 @@ def run_episode(
                     R_i = rotation_6d_to_rotation_matrix_numpy(dr6.reshape(1, 6))[0]
                     arm["p_acc"] = arm["p_acc"] + arm["R_acc"] @ dp
                     arm["R_acc"] = arm["R_acc"] @ R_i
+                    if "p_cmd" in arm:
+                        arm["p_cmd"] = arm["p_cmd"] + arm["R_cmd"] @ dp
+                        arm["R_cmd"] = arm["R_cmd"] @ R_i
                 if frozen_error is not None:
                     break
             infer_ms = (time.perf_counter() - t_inf - t_arm) * 1000.0
