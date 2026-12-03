@@ -235,6 +235,9 @@ ALLOWLIST = {
        for j in names.arm_joints("r")},
     # Snapshot output key label ("camera" IK target tag), not a model lookup.
     ("robots/openarm/openarm_gripette_model/tests/reference/ik_worker.py", "camera"): 1,
+    # Gate tool that also runs on the PRE-rename tree (no GRABETTE_SCENE_CAM
+    # there): the free-floating Grabette scene's own camera name.
+    ("robots/openarm/openarm_gripette_model/tests/reference/runtime_diff.py", "gripette_cam"): 1,
     # Grabette model MESH name (its soft fingertip), not an OpenArm body.
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "distal_soft_tip"): 1,
     # Teleop WebSocket JSON keys sent by the grabette app (a wire format).
