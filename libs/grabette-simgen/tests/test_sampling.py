@@ -38,6 +38,7 @@ def _cube_tray_dist(spec, g, n=2000):
                      for s in (sample_scene(spec, g, rng) for _ in range(n))])
 
 
+@pytest.mark.needs_library
 def test_grounded_samples_cover_real():
     """2000 grounded scenes: p10-p90 of the cube->tray distance within +-15% of the demos'.
 
@@ -50,11 +51,13 @@ def test_grounded_samples_cover_real():
     np.testing.assert_allclose(p_sim, p_real, rtol=0.15)
 
 
+@pytest.mark.needs_library
 def test_min_distance_holds():
     spec, g = _task()
     assert _cube_tray_dist(spec, g, 500).min() >= 0.15
 
 
+@pytest.mark.needs_library
 def test_start_pose_and_table_h0_from_the_drawn_episode():
     """start_T_L and table_h0 are one real episode's (unjittered), and the camera starts
     table_h0 above the table top (L z = 0)."""
@@ -72,6 +75,7 @@ def test_start_pose_and_table_h0_from_the_drawn_episode():
         np.testing.assert_allclose(P[:2, 3], 0.0, atol=1e-12)      # L origin below it
 
 
+@pytest.mark.needs_library
 def test_impossible_constraint_raises():
     spec, g = _task()
     tray = spec.placement["tray"].model_copy(update={"min_distance": {"cube": 5.0}})
@@ -80,12 +84,14 @@ def test_impossible_constraint_raises():
         sample_scene(spec, g, np.random.default_rng(0), max_attempts=50)
 
 
+@pytest.mark.needs_library
 def test_infeasible_raises():
     spec, g = _task()
     with pytest.raises(PlacementError, match="feasible"):
         sample_scene(spec, g, np.random.default_rng(0), feasible=lambda s: False, max_attempts=20)
 
 
+@pytest.mark.needs_library
 def test_grounded_needs_grounding():
     spec, _ = _task()
     with pytest.raises(ValueError, match="grounding"):
@@ -103,6 +109,7 @@ def _source(g, style):
                        <= STYLE_JITTER_Q + 1e-9)]
 
 
+@pytest.mark.needs_library
 def test_fallback_tray_yaw_wrapped_for_statistics():
     """A release-point fallback tray yaw (the hand heading) enters the jitter statistics
     wrapped into the tray's yaw period, as the vision yaws are (Task 10e)."""
@@ -118,6 +125,7 @@ def test_fallback_tray_yaw_wrapped_for_statistics():
     assert _stat_pose(e, "target_pose_L", spec) == e["target_pose_L"]
 
 
+@pytest.mark.needs_library
 def test_style_is_one_real_episode():
     """Every sampled style is ONE real episode's style (never mixed across demos): its
     (tilt, grasp_q_real) matches some episode within the jitter, and that same episode
@@ -145,6 +153,7 @@ def test_style_is_one_real_episode():
         np.testing.assert_allclose(style.grip_traj_real, np.c_[traj[:, :1], traj[:, 1:] + dq])
 
 
+@pytest.mark.needs_library
 def test_style_pool_whitelist():
     """The task's style_pool.json (styles that succeed in sim) is loaded with the
     grounding, and sample_style only draws from it."""
@@ -160,6 +169,7 @@ def test_style_pool_whitelist():
         assert src and src[0]["episode"] in ids
 
 
+@pytest.mark.needs_library
 def test_style_paired_with_scene():
     """With a scene, the style comes from one of the PAIR_K pool demos nearest the scene's
     geometry (Task 10f), carries that demo's hand path when the pool file has it, and the
@@ -183,6 +193,7 @@ def test_style_paired_with_scene():
     assert nearest_styles(g, list(g.style_pool), own, spec)[0] == i
 
 
+@pytest.mark.needs_library
 def test_style_keeps_distal_modes():
     """Both real distal modes are sampled (low ~0: 34/163 demos, main ~0.74)."""
     _, g = _task()
@@ -223,6 +234,7 @@ def _solve(seed0: int, n: int = 20):
 # same, 1000 18/20 (1002, 1017 frame 0), 2000 20/20. Task 10g (eased warped phase ends,
 # 0.1 s hold at the squeeze, pool regenerated 156/163): same, 1000 18/20 (1002, 1017 frame
 # 0), 2000 20/20.
+@pytest.mark.needs_library
 @pytest.mark.parametrize("seed0", [2000, 1000])
 def test_solve_grounded(seed0):
     res = _solve(seed0)
@@ -230,6 +242,7 @@ def test_solve_grounded(seed0):
     assert ok >= 18, f"{ok}/20, failures: {[(s, i['reason']) for s, k, i in res if not k]}"
 
 
+@pytest.mark.needs_library
 @pytest.mark.parametrize("seed0", [2000, 1000])
 def test_grounded_no_table_penetration(seed0):
     """All gripper geometry (visual meshes included) stays within 1 mm of the table top."""

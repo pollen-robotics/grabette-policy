@@ -53,6 +53,7 @@ def roundtrip(tmp_path_factory):
     return spec, emb, rec, info, gr, ds
 
 
+@pytest.mark.needs_library
 def test_replay_roundtrip_reanchoring(roundtrip):
     """The re-anchored clean path comes back as the sim path, in the same L up to a
     planar change (horizontal shift, plus a yaw since Task 14b's rest trimming): the regrounded L has its origin below the written pose frame at
@@ -153,6 +154,7 @@ def test_replay_roundtrip_reanchoring(roundtrip):
 # angle into a squeeze. The policies command the grasp projection (closure 1 -> full travel,
 # the torque cap squeezes): replayed that way the episode lifts (16-18 N per pad at 1.6 N.m,
 # 8-9 N at 0.8 N.m), so the roundtrip replays the projected gripper (user decision).
+@pytest.mark.needs_library
 def test_replay_roundtrip_synthetic(roundtrip, tmp_path):
     """Replaying a successful scripted episode from its own grounding succeeds, with the gripper
     as the policies command it: the clean data grasp-projected (grasp_projection_convert) and
@@ -180,6 +182,7 @@ def _fake_replay(fail_below: int):
     return fake
 
 
+@pytest.mark.needs_library
 @pytest.mark.parametrize("fail_below, code", [(0, 0), (100, 1)])   # 5 spread over ids 0-176
 def test_cli_replay_real_exit_code_and_csv(tmp_path, monkeypatch, fail_below, code):
     import grabette_simgen.replay as replay
@@ -209,6 +212,7 @@ def test_failure_type():
                         [True] * 6, 4) == "other"
 
 
+@pytest.mark.needs_library
 def test_replay_checks_fps():
     """The plan runs one waypoint per real frame: a dataset fps other than the
     embodiment's is refused."""

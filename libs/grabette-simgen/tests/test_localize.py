@@ -81,6 +81,7 @@ def _cube_corners_L(pose, size) -> np.ndarray:
     return np.array(out)
 
 
+@pytest.mark.needs_library
 def test_camera_extrinsics_roundtrip():
     """The module's camera (extrinsics from grabette_grasp.xml + scaled KB8) puts the
     sim cube where the sim renderer draws it: projected-silhouette centroid vs
@@ -105,6 +106,7 @@ def test_camera_extrinsics_roundtrip():
     assert mask[int(round(centre[1])), int(round(centre[0]))]
 
 
+@pytest.mark.needs_library
 def test_localize_sim_ground_truth():
     """20 grounded sim scenes: xy error <= 5 mm and yaw error <= 8 deg (mod 90) on >= 18."""
     ok, rows = 0, []
@@ -123,6 +125,7 @@ def test_localize_sim_ground_truth():
     assert ok >= 18, rows
 
 
+@pytest.mark.needs_library
 def test_localize_rejects_wrong_size():
     """A cube blob scaled x2 (about its centroid) is not the spec cube: None."""
     cube, pose, frames, T = _sim_views(0)

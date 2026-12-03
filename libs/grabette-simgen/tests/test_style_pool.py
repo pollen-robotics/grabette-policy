@@ -30,6 +30,7 @@ def test_committed_pool_matches_grounding():
     assert prov["spec_hash"] == load_task(RED_CUBE).spec_hash()
 
 
+@pytest.mark.needs_library
 def test_tampered_grounding_raises(tmp_path):
     task = _copy_task(tmp_path)
     g = task / "grounding.json"
@@ -39,6 +40,7 @@ def test_tampered_grounding_raises(tmp_path):
     assert load_grounding(task, load_task(task), pool=False).style_pool is None
 
 
+@pytest.mark.needs_library
 def test_spec_change_warns(tmp_path):
     task = _copy_task(tmp_path)
     y = task / "task.yaml"
@@ -140,6 +142,7 @@ def test_committed_pool_has_demo_paths():
         assert p["t_liftoff"] < p["t_release"]       # the carry has a moving part
 
 
+@pytest.mark.needs_library
 def test_pool_without_demo_paths_warns(tmp_path):
     """A pool file without demo paths (pre-Task 10f) loads, with a warning that every style
     falls back to the minimum-jerk motion."""

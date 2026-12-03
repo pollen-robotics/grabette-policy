@@ -2,6 +2,8 @@
 import itertools
 import os
 
+import pytest
+
 from grabette_simgen.pool import NICE, WORKERS_DEFAULT, single_thread_pool, worker_caps
 from grabette_simgen.runner import run_seeds
 
@@ -123,6 +125,7 @@ def test_one_worker_stops_when_the_consumer_fails(monkeypatch):
     assert started == [0, 1] and threading.active_count() == n_threads
 
 
+@pytest.mark.needs_library
 def test_generate_stops_producer_when_writer_fails(monkeypatch):
     """`simgen generate --workers 1` whose writer fails after the first episode (a full disk):
     the error reaches the CLI and the one-ahead thread is stopped right away (CPU only:

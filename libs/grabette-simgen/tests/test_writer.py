@@ -91,6 +91,7 @@ def test_written_info_matches_clean(generated):
         assert vi[k] == ri[k], k
 
 
+@pytest.mark.needs_library
 def test_frame0_action_matches_real(generated):
     df = _data(generated)
     a = np.stack(df["action"].to_numpy())
@@ -142,6 +143,7 @@ def test_real_clean_action_is_pose_at_t():
     np.testing.assert_array_equal(a[:, 6:], s)
 
 
+@pytest.mark.needs_library
 def test_pose_zero_at_frame0():
     from grabette_simgen.frames import R_ANCHOR, T_to_pose, reanchor
     rec, _, _ = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
@@ -150,6 +152,7 @@ def test_pose_zero_at_frame0():
     assert R_ANCHOR.shape == (3, 3)
 
 
+@pytest.mark.needs_library
 def test_grip_sign_matches_real(generated):
     df = _data(generated)
     s = np.stack(df["observation.state"].to_numpy())
@@ -161,6 +164,7 @@ def test_grip_sign_matches_real(generated):
     assert (np.stack(df["is_lost"].to_numpy()) == 0).all()
 
 
+@pytest.mark.needs_library
 def test_loads_with_lerobot(generated):
     from lerobot.datasets import LeRobotDataset
     ds = LeRobotDataset(REPO, root=generated)
@@ -172,6 +176,7 @@ def test_loads_with_lerobot(generated):
     assert "failures" in sim and len(sim["randomization"]) == 1
 
 
+@pytest.mark.needs_library
 def test_task_string_is_the_real_one(generated):
     """Task 14b: sim episodes carry exactly the real dataset's task string
     (SteveNguyen/put_red_cube_green_box_merged_*, meta/tasks.parquet)."""
@@ -182,6 +187,7 @@ def test_task_string_is_the_real_one(generated):
     assert json.loads((generated / "meta" / "simgen.json").read_text())["language"] == real
 
 
+@pytest.mark.needs_library
 def test_grasp_projection_runs(generated, tmp_path):
     from grabette_dataset_tools.grasp_projection_convert import main as convert
     res = CliRunner().invoke(convert, ["--src_root", str(generated), "--dst_root",
@@ -199,6 +205,7 @@ def test_generate_rejects_workers_out_of_range(tmp_path):
         assert not (tmp_path / "x").exists()
 
 
+@pytest.mark.needs_library
 def test_generate_zero_successes_exits_cleanly(tmp_path, monkeypatch):
     import grabette_simgen.runner as runner
     monkeypatch.setattr(runner, "run_episode",
@@ -211,12 +218,14 @@ def test_generate_zero_successes_exits_cleanly(tmp_path, monkeypatch):
     assert not (tmp_path / "none").exists()
 
 
+@pytest.mark.needs_library
 def test_simgen_json_randomization_from_run_episode(generated):
     sim = json.loads((generated / "meta" / "simgen.json").read_text())
     _, _, info = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
     assert sim["randomization"] == [info["randomization"]]
 
 
+@pytest.mark.needs_library
 def test_simgen_json_arm_placement(generated, tmp_path):
     """Task 24: with the task's arm_reachable filter, meta/simgen.json "arm_placement" holds each
     episode's placement search (aligned with "seeds", as run_episode's), and the grasp-projection

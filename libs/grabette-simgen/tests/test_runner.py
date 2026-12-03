@@ -22,6 +22,7 @@ def _grounding():
     return load_grounding(RED_CUBE, load_task(RED_CUBE))
 
 
+@pytest.mark.needs_library
 def test_table_penetration_fails_episode(monkeypatch):
     """Above 1 mm of gripper-table penetration the episode fails with that reason
     (forced: grasp 3 cm too low and the skill's table-clearance raise disabled)."""
@@ -37,6 +38,7 @@ def test_table_penetration_fails_episode(monkeypatch):
     assert not ok and info["reason"] == "table_penetration"
 
 
+@pytest.mark.needs_library
 def test_visual_mesh_penetration_caught(monkeypatch):
     """The clearance metric covers ALL gripper geometry, visual meshes included.
 
@@ -172,6 +174,7 @@ def test_grasp_is_pinch():
         assert not far, f"frame {k}: contacts away from the tips: {far}"
 
 
+@pytest.mark.needs_library
 def test_run_episode_deterministic():
     spec, emb = load_task(RED_CUBE), get_embodiment("floating")
     a, ok_a, info_a = run_episode(spec, emb, 7, grounding=_grounding(), render=False)
@@ -197,12 +200,14 @@ def test_get_embodiment_names():
         get_embodiment("nope")
 
 
+@pytest.mark.needs_library
 def test_check_cli_passes():
     res = CliRunner().invoke(main, ["check", str(RED_CUBE), "--seeds", "5"])
     assert res.exit_code == 0, res.output
     assert "PASS" in res.output
 
 
+@pytest.mark.needs_library
 def test_solve_cli_exit_code():
     args = ["solve", str(RED_CUBE), "-n", "2", "--embodiment", "floating"]
     ok = CliRunner().invoke(main, [*args, "--min-rate", "0"])
@@ -213,6 +218,7 @@ def test_solve_cli_exit_code():
     assert bad.exit_code == 1, bad.output
 
 
+@pytest.mark.needs_library
 def test_run_episode_info_has_sampled_scene_and_randomization():
     import json
     _, _, info = run_episode(load_task(RED_CUBE), get_embodiment("floating"), 3,
@@ -245,6 +251,7 @@ def test_trim_rest():
     assert trim_rest(still) is still
 
 
+@pytest.mark.needs_library
 def test_pilot_rotation_jump_plan_fixed():
     """Task 14b regression: pilot episode 3 (seed 3) drew the style of grounding episode 76,
     whose demo path jumps 116 deg in one sample in its retreat; its plan turned 55-58 deg per
@@ -265,6 +272,7 @@ def test_pilot_rotation_jump_plan_fixed():
     assert np.degrees((R[:-1].inv() * R[1:]).magnitude()).max() < 8.33
 
 
+@pytest.mark.needs_library
 def test_gripper_blocked_fails_episode(monkeypatch):
     """Task 14b regression: in pilot seed 29 the gripper hits a distractor on its reach, is
     twisted ~107 deg off the plan, then snaps back at up to 52 deg per frame. The episode now

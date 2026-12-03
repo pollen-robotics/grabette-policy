@@ -32,6 +32,7 @@ def _traj(seed: int) -> np.ndarray:
     return control_trajectory(plan_episode(spec, scene, style, g.rig.scene_xml), g.rig, control_from_pose_frame(g.rig))
 
 
+@pytest.mark.needs_library
 def test_spec_switch():
     """red_cube_green_tray turns the filter on; off, the spec hashes as before Task 24 (the style
     pool's hash at 7fd9bca)."""
@@ -62,6 +63,7 @@ def _same(a: ArmReach, b: ArmReach) -> bool:
             and (a.T_L_base is None or np.array_equal(a.T_L_base, b.T_L_base)))
 
 
+@pytest.mark.needs_library
 def test_search_feasible():
     """A reachable seed: the placement found is in the box and the whole episode is feasible
     there (Retargeter.chain at the returned base)."""
@@ -81,6 +83,7 @@ def test_search_feasible():
     assert "time_s" not in j and _same(ArmReach.from_json(j), a)       # metadata: no wall time, round trip
 
 
+@pytest.mark.needs_library
 def test_search_order_independent():
     """Review C1: a seed's search does not depend on what was searched before, nor on the
     process: two search processes, seeds in opposite orders (and the caller's own history in
@@ -107,6 +110,7 @@ def test_search_order_independent():
             assert ga[s].gap["min_mm"] >= 10.0 - 1e-9
 
 
+@pytest.mark.needs_library
 def test_search_process_death_and_threads():
     """Re-review R1-m2 / R1-m4: a dead search process raises a RuntimeError saying so (not a bare
     BrokenPipeError / EOFError); the process runs with one BLAS / OpenMP thread whoever starts it."""
@@ -122,6 +126,7 @@ def test_search_process_death_and_threads():
     sp.close()
 
 
+@pytest.mark.needs_library
 def test_search_infeasible_reports_failure():
     """An episode no placement reaches (the same motion 3 m away from its start: outside every
     candidate's shell after the warm start) is infeasible, with the furthest failure."""
@@ -140,6 +145,7 @@ def _infeasible(*a, **k):
                      "limits_at_fail": ["r_arm_roll:lo"]})
 
 
+@pytest.mark.needs_library
 def test_generation_rejects_unreachable(monkeypatch):
     """With the filter on, an unreachable draw fails as `unreachable_arm` before any simulation;
     a reachable one records its placement in the episode meta."""
@@ -164,6 +170,7 @@ def _colliding(*a, **k):
                      "collision_kinds": {"self": 2}}, gate=True)
 
 
+@pytest.mark.needs_library
 def test_generation_rejects_colliding(monkeypatch):
     """Task 25: with the gate on (the task's switch), the search is asked to gate; a draw whose
     reaching placements all collide fails as `arm_collision` before any simulation; solve
@@ -205,6 +212,7 @@ def test_recorded_placements(tmp_path):
         recorded_placements(tmp_path)
 
 
+@pytest.mark.needs_library
 def test_solve_fails_when_redraws_run_out(monkeypatch):
     """Review I3: solve fails (not a rate over fewer episodes) when the unreachable redraws leave
     fewer than N episodes within its 3N draws."""
@@ -229,6 +237,7 @@ def test_solve_fails_when_redraws_run_out(monkeypatch):
     assert r.exit_code == 1 and "only 1/2 episodes" in r.output, r.output
 
 
+@pytest.mark.needs_library
 def test_style_sweep_redraws_unreachable(monkeypatch):
     """The style-pool sweep rejects an unreachable draw and redraws with the next seed after
     the requested ones (as generation draws the next seed)."""
@@ -248,6 +257,7 @@ def test_style_sweep_redraws_unreachable(monkeypatch):
     assert [u["seed"] for u in r["unreachable"]] == [1] and r["seeds"] == [0, 1, 2]
 
 
+@pytest.mark.needs_library
 def test_eval_per_episode_placement(monkeypatch):
     """`--placement per_episode` (the OpenArm default): the base where the seed's planned
     episode is reachable, no per-seed correction on top; an unreachable seed is excluded."""

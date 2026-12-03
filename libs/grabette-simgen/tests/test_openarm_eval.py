@@ -41,6 +41,7 @@ def _rot_deg(A, B):
     return float(np.degrees(Rotation.from_matrix(A.T @ B).magnitude()))
 
 
+@pytest.mark.needs_library
 def test_pose_frame_on_the_arm():
     """X = T_oakl_P: the arm's gripper (camera, gripper_center, finger tips) seen from X is the
     Grabette's seen from the dataset pose frame P (same rigid gripper), and X is the measured
@@ -72,6 +73,7 @@ def test_pose_frame_on_the_arm():
         assert _rot_deg(A[:3, :3], B[:3, :3]) < 0.01, n
 
 
+@pytest.mark.needs_library
 def test_placement_round_trip():
     """dataset pose -> robot control frame -> dataset pose: the start pose of P, through the
     placement and the IK start joints, comes back within IK precision; the base is upright,
@@ -92,6 +94,7 @@ def test_placement_round_trip():
         assert pl.T_world_base[2, 3] == pytest.approx(TABLE_TOP_Z - table_z, abs=1e-9)
 
 
+@pytest.mark.needs_library
 def test_named_placements():
     """Task 23: the default nominal placement is "t23"; "t19" keeps the previous one (table 0.34 m
     below the shoulder pitch axis, anchor (0.1375, -0.2) m, 15 deg); the base sits at the
@@ -117,6 +120,7 @@ def test_named_placements():
         OpenArmEmbodiment(g.rig, placement="nope")
 
 
+@pytest.mark.needs_library
 def test_same_scene_as_floating():
     """A seed builds the floating eval's scene (objects, lights) and the wrist camera sits at
     the same pose relative to the pose frame (incl. the seed's mount jitter / rotation)."""
@@ -225,6 +229,7 @@ def test_ik_path_on_recorded_poses(control_frame):
         assert _rot_deg(T[:3, :3], want[:3, :3]) < 0.2, k
 
 
+@pytest.mark.needs_library
 def test_failure_classification(monkeypatch):
     """arm_frozen (the server's IK-jump latch) ends the episode; an infeasible start is
     excluded and listed; the summary splits failures into kinematic / physics by arm flags."""
@@ -267,6 +272,7 @@ def test_failure_classification(monkeypatch):
     assert a["corrected_seeds"] == [3] and a["placed_seeds"] == 4 and a["infeasible_start_seeds"] == [5]
 
 
+@pytest.mark.needs_library
 def test_collision_gate_in_eval(monkeypatch):
     """Task 25: the gate runs on the measured joints each frame. A near miss (closer than the
     margin) is recorded and does not end the episode; a self / body interpenetration ends it as

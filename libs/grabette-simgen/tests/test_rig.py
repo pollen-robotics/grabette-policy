@@ -305,6 +305,7 @@ def test_floating_uses_rig_scene_and_root():
     assert old.base_scene == OLD_SCENE
 
 
+@pytest.mark.needs_library
 def test_floating_records_pose_origin_correction():
     """Records carry the rig's correction, which the writer applies (sim root -> pose frame)."""
     import dataclasses

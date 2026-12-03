@@ -80,6 +80,44 @@ jobs:
             robots/openarm/openarm_gripette_simu/tests \
             robots/openarm/openarm_gripette/tests
 
+  simgen:
+    # Own job, not a step of `workspace`: a failure there would skip these tests.
+    runs-on: ubuntu-latest
+    env:
+      MUJOCO_GL: egl
+      SIMGEN_TEXTURE_LIBRARY: ~/simgen_texture_library   # library_dir() expands ~
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build the workspace environment
+        # --all-packages: test_openarm_eval needs openarm-gripette.
+        run: uv sync --all-packages --extra test
+
+      - name: Headless GL for MuJoCo
+        # Mesa software EGL, as in `workspace`.
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri
+
+      - name: Cache the CC0 texture library
+        # ~120 MB downloaded from Poly Haven / ambientCG; the key changes with the manifest.
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SIMGEN_TEXTURE_LIBRARY }}
+          key: simgen-texture-library-${{ hashFiles('libs/grabette-simgen/grabette_simgen/assets/texture_library.json') }}
+
+      - name: Fetch the texture library
+        # Idempotent and sha256-checked: a no-op on a cache hit.
+        run: uv run --no-sync simgen library fetch
+
+      - name: simgen tests
+        run: uv run --no-sync python -m pytest -q libs/grabette-simgen/tests
+
   proto-sync:
     # The sim's gripper.proto must stay field-for-field identical to gripette's:
     # the eval client talks to both the sim and the real gripper over the wire.
