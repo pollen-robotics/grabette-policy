@@ -100,9 +100,17 @@ def test_check_act_config_rejects_temporal_ensembling():
         tr.check_act_config(act_cfg(temporal_ensemble_coeff=0.01, n_action_steps=1))
 
 
-def test_check_act_config_rejects_wrong_action_dim():
-    with pytest.raises(RuntimeError, match="8"):
-        tr.check_act_config(act_cfg(action_dim=11))
+@pytest.mark.parametrize("action_dim, ok", [(8, True), (16, True), (11, False), (12, False),
+                                             (22, False)])
+def test_check_act_config_wants_one_8d_block_per_arm(action_dim, ok):
+    """A bimanual dataset is two 8D blocks side by side; the chunk-relative
+    step already converts each arm against its own reference pose. 11D per arm
+    is convert_dataset.py's per-step delta layout."""
+    if ok:
+        tr.check_act_config(act_cfg(action_dim=action_dim))
+    else:
+        with pytest.raises(RuntimeError, match="8"):
+            tr.check_act_config(act_cfg(action_dim=action_dim))
 
 
 def test_check_act_config_rejects_missing_state():

@@ -207,20 +207,33 @@ def to_chunk_relative(
     """Absolute pose chunk -> offsets from its first row, in that row's frame.
 
     Args:
-        chunk: (T, 8) absolute `[x,y,z,ax,ay,az,proximal,distal]`.
-        rot: `"rotvec"` (keeps 8 dims) or `"r6d"` (11 dims).
+        chunk: (T, 8) absolute `[x,y,z,ax,ay,az,proximal,distal]`, or one such
+            block per arm side by side (T, 8 * n_arms); each arm is made relative
+            to its own first pose.
+        rot: `"rotvec"` (keeps 8 dims) or `"r6d"` (11 dims), per arm.
         jump_cap_m: per-step translation above which a step is a SLAM jump.
         jump_cap_deg: per-step rotation above which a step is a SLAM jump;
             `rotation_jump_cap_deg(fps)` for the dataset's fps.
 
     Returns:
-        (T, 8) or (T, 11) relative actions, and a report dict.
+        (T, 8) or (T, 11) relative actions per arm, and a report dict.
     """
     chunk = np.asarray(chunk, dtype=np.float64)
-    if chunk.ndim != 2 or chunk.shape[1] != POSE_DIMS + GRIPPER_DIMS:
-        raise ValueError(f"expected (T, 8) chunk, got {chunk.shape}")
+    width = POSE_DIMS + GRIPPER_DIMS
+    if chunk.ndim != 2 or chunk.shape[1] == 0 or chunk.shape[1] % width:
+        raise ValueError(f"expected a (T, 8 x n_arms) chunk, got {chunk.shape}")
     if rot not in ("rotvec", "r6d"):
         raise ValueError(f"rot must be 'rotvec' or 'r6d', got {rot!r}")
+    if chunk.shape[1] > width:
+        parts = [to_chunk_relative(block, rot, jump_cap_m, jump_cap_deg)
+                 for block in np.split(chunk, chunk.shape[1] // width, axis=1)]
+        reports = [rep for _, rep in parts]
+        return np.concatenate([rel for rel, _ in parts], axis=1), {
+            "n_jumps_spliced": sum(r["n_jumps_spliced"] for r in reports),
+            "n_rot_jumps_spliced": sum(r["n_rot_jumps_spliced"] for r in reports),
+            "max_offset_m": max(r["max_offset_m"] for r in reports),
+            "max_rot_deg": max(r["max_rot_deg"] for r in reports),
+        }
 
     pos, n_jumps = splice_jumps(chunk[:, :3], jump_cap_m)
     rots, n_rot_jumps = splice_rotation_jumps(
@@ -259,21 +272,28 @@ def from_chunk_relative(
     a real arm is in the loop.
 
     Args:
-        rel: (T, 8) or (T, 11) relative actions.
-        ref_pose: (6,) absolute `[x,y,z,ax,ay,az]`.
+        rel: (T, 8) or (T, 11) relative actions, or one such block per arm.
+        ref_pose: (6,) absolute `[x,y,z,ax,ay,az]`, one per arm in the same order.
         rot: the encoding `rel` uses.
 
     Returns:
-        (T, 8) absolute `[x,y,z,ax,ay,az,proximal,distal]`.
+        (T, 8) absolute `[x,y,z,ax,ay,az,proximal,distal]` per arm.
     """
     rel = np.asarray(rel, dtype=np.float64)
     ref_pose = np.asarray(ref_pose, dtype=np.float64).reshape(-1)
     n_rot = 3 if rot == "rotvec" else 6
     expected = 3 + n_rot + GRIPPER_DIMS
-    if rel.ndim != 2 or rel.shape[1] != expected:
-        raise ValueError(f"expected (T, {expected}) for rot={rot!r}, got {rel.shape}")
-    if ref_pose.shape[0] != POSE_DIMS:
-        raise ValueError(f"expected a 6D reference pose, got {ref_pose.shape}")
+    if rel.ndim != 2 or rel.shape[1] == 0 or rel.shape[1] % expected:
+        raise ValueError(f"expected (T, {expected} x n_arms) for rot={rot!r}, got {rel.shape}")
+    n_arms = rel.shape[1] // expected
+    if ref_pose.shape[0] != POSE_DIMS * n_arms:
+        raise ValueError(f"expected a {POSE_DIMS * n_arms}D reference pose "
+                         f"({n_arms} arm(s)), got {ref_pose.shape}")
+    if n_arms > 1:
+        return np.concatenate([
+            from_chunk_relative(block, ref, rot)
+            for block, ref in zip(np.split(rel, n_arms, axis=1), np.split(ref_pose, n_arms))
+        ], axis=1)
 
     R_ref = Rotation.from_rotvec(ref_pose[3:6])
     pos = R_ref.apply(rel[:, :3]) + ref_pose[:3]

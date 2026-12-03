@@ -16,7 +16,8 @@ Before building the pipeline it refuses, rather than silently training wrong:
   - dataset action stats that are not chunk-relative, or were computed for
     another chunk_size (`write_relative_action_stats`). The step splices
     rotation glitches with the cap recorded in those stats (fps-dependent);
-  - a non-8-D action (the 11-D per-step-delta datasets from convert_dataset.py);
+  - an action whose width is not 8 per arm (the 11-D per-step-delta datasets
+    from convert_dataset.py). A bimanual dataset is two of those blocks;
   - temporal ensembling (it averages chunks with different reference poses).
 
 All lerobot-train flags work unchanged, except --job.target (refused: the remote
@@ -87,15 +88,19 @@ def check_act_config(policy_cfg):
         )
     if "observation.state" not in policy_cfg.input_features:
         raise RuntimeError(
-            "ACT needs observation.state (the 2-D gripper pair); this dataset has "
-            "none. It predates generate_dataset.py emitting it: add it as action[6:8]."
+            "ACT needs observation.state (one 2-D gripper pair per arm); this dataset "
+            "has none. It predates generate_dataset.py emitting it: add the gripper "
+            "columns (a single arm: action[6:8])."
         )
     shape = tuple(policy_cfg.output_features["action"].shape)
-    if shape != (_ACTION_DIM,):
+    # One 8D block per arm, concatenated. 11D (and 11D × arms) is the per-step
+    # delta layout from convert_dataset.py, which this launcher does not train.
+    if len(shape) != 1 or shape[0] < _ACTION_DIM or shape[0] % _ACTION_DIM:
         raise RuntimeError(
-            f"expected an {_ACTION_DIM}-D action (x y z, rotvec, 2 gripper dims), got "
-            f"{shape}. The 11-D per-step-delta datasets from convert_dataset.py are "
-            "not chunk-relative; train on the raw dataset."
+            f"expected an action width that is a multiple of {_ACTION_DIM} "
+            f"(x y z, rotvec, 2 gripper dims; one block per arm), got {shape}. "
+            "The 11-D per-step-delta datasets from convert_dataset.py are not "
+            "chunk-relative; train on the raw dataset."
         )
 
 

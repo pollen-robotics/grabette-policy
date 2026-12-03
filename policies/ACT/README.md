@@ -14,9 +14,11 @@ cd policies/ACT && uv sync
 
 **1. Dataset.** A raw Grabette dataset, *not* the output of `convert_dataset.py`:
 
-- `action` is 8-D absolute `[x, y, z, ax, ay, az, proximal, distal]` (rotvec);
-- `observation.state` is the 2-D gripper pair (`action[6:8]`). Datasets older
-  than `generate_dataset.py` emitting it must have it added first.
+- `action` is 8-D absolute `[x, y, z, ax, ay, az, proximal, distal]` (rotvec)
+  per arm. A bimanual recording is those blocks concatenated, prefixes kept
+  (`left_`, `right_`) and one camera per arm (`--cameras "left_cam0 right_cam0"`);
+- `observation.state` is one 2-D gripper pair per arm (a single arm: `action[6:8]`).
+  Datasets older than `generate_dataset.py` emitting it must have it added first.
 
 **One-shot prep:** `run_pipeline.sh` cleans, normalises, optionally projects
 the gripper, resizes the images to 648x486 (the Gripette's stream size: ACT
@@ -64,7 +66,8 @@ uv run --project ../../robots/openarm/openarm_gripette_simu --extra eval \
 ## What `train.py` refuses
 
 - Stats that are not chunk-relative, or were computed for another `chunk_size`.
-- An action that is not 8-D, or a dataset without `observation.state`.
+- An action whose width is not a multiple of 8 (one 8-D block per arm), or a
+  dataset without `observation.state`.
 - `--policy.temporal_ensemble_coeff`: it averages chunks with different reference poses.
 - Resuming/fine-tuning from a checkpoint that was not trained with this launcher
   (a stock ACT checkpoint cannot be fine-tuned this way). The stats and config
