@@ -70,30 +70,30 @@ WARNING: Robot has the following self collisions in neutral position:
   -r_cross_bar_19 collides with r_distal_part_11
 embodiment: openarm (control frame control, placement t23 (0.42, 0.05, -0.2875, -11.25))
 contract: image (720, 960), gripper (strategy, closure), absolute poses, action frame P
-seed 100000: ok (10.9 s sim, 5.2 s wall, track p95 20.4 mm, arm ['ik_limit'])
-seed 100005: ok (6.8 s sim, 3.5 s wall, track p95 35.9 mm)
-seed 100011: ok (8.4 s sim, 5.2 s wall, track p95 24.2 mm, arm ['ik_limit'])
-seed 100018: ok (6.4 s sim, 3.5 s wall, track p95 36.7 mm, arm ['driver_clip'])
-seed 100023: ok (7.2 s sim, 4.7 s wall, track p95 33.0 mm, arm ['driver_clip', 'ik_limit'])
-seed 100028: ok (7.8 s sim, 4.7 s wall, track p95 30.4 mm)
-seed 100033: arm_frozen (1.6 s sim, 2.2 s wall, track p95 26.0 mm, arm ['frozen', 'rejected', 'unreachable', 'ik_limit'])
-seed 100039: ok (7.2 s sim, 4.3 s wall, track p95 31.6 mm)
-seed 100048: timeout:not_lifted:cube (11.4 s sim, 5.3 s wall, track p95 60.4 mm, table contact 45 frames, max 1.3 mm from 2.0 s, arm ['gate', 'driver_clip'])
-seed 100053: arm_frozen (1.1 s sim, 1.2 s wall, track p95 36.1 mm, arm ['frozen', 'rejected', 'unreachable', 'driver_clip', 'ik_limit'])
-seed 100058: ok (6.7 s sim, 3.5 s wall, track p95 28.6 mm, arm ['driver_clip'])
-seed 100063: arm_frozen (1.7 s sim, 3.1 s wall, track p95 19.8 mm, arm ['frozen', 'rejected', 'unreachable', 'driver_clip', 'ik_limit'])
-seed 100070: ok (8.3 s sim, 5.5 s wall, track p95 32.0 mm, arm ['ik_limit'])
-seed 100075: ok (7.3 s sim, 3.4 s wall, track p95 29.9 mm)
-seed 100080: timeout:not_lifted:cube (11.5 s sim, 4.8 s wall, track p95 29.3 mm, arm ['rejected', 'unreachable', 'driver_clip', 'ik_limit'])
-seed 100085: ok (10.3 s sim, 4.4 s wall, track p95 23.1 mm)
-seed 100090: ok (6.8 s sim, 3.1 s wall, track p95 28.4 mm)
-seed 100097: ok (7.1 s sim, 3.3 s wall, track p95 36.3 mm)
-seed 100102: ok (7.3 s sim, 3.4 s wall, track p95 31.6 mm)
-seed 100107: timeout:not_lifted:cube (12.7 s sim, 7.0 s wall, track p95 28.0 mm, table contact 37 frames, max 1.2 mm from 2.2 s)
-red_cube_green_tray: task success 14/20 = 70.0% (95 % CI 48.1%-85.5%), mean episode 7.4 s
-  task success with no table contact > 1 mm: 14/20 = 70.0% (95 % CI 48.1%-85.5%)
-  table contact > 1 mm in 2/20 episodes (10%; 0 of them succeed), depth p50 1.25 mm, max 1.34 mm
-     3  arm_frozen
+seed 100000: ok (10.9 s sim, 6.1 s wall, track p95 21.0 mm)
+seed 100005: ok (6.8 s sim, 3.1 s wall, track p95 35.8 mm)
+seed 100011: ok (8.5 s sim, 3.8 s wall, track p95 24.1 mm, arm ['ik_limit'])
+seed 100018: ok (6.4 s sim, 3.5 s wall, track p95 32.8 mm, arm ['ik_limit'])
+seed 100023: ok (7.3 s sim, 6.0 s wall, track p95 33.6 mm, arm ['driver_clip'])
+seed 100028: ok (7.8 s sim, 4.3 s wall, track p95 30.0 mm, arm ['ik_limit'])
+seed 100033: timeout:not_lifted:cube (12.3 s sim, 5.7 s wall, track p95 45.8 mm, arm ['unreachable', 'driver_clip', 'ik_limit'])
+seed 100039: ok (7.2 s sim, 3.2 s wall, track p95 31.0 mm)
+seed 100048: timeout:not_lifted:cube (11.4 s sim, 5.7 s wall, track p95 118.9 mm, table contact 45 frames, max 1.5 mm from 2.0 s, arm ['rejected', 'unreachable', 'driver_clip'])
+seed 100053: arm_frozen (1.2 s sim, 1.2 s wall, track p95 35.8 mm, arm ['frozen', 'rejected', 'unreachable', 'driver_clip', 'ik_limit'])
+seed 100058: ok (6.7 s sim, 4.5 s wall, track p95 28.9 mm)
+seed 100063: ok (9.2 s sim, 3.8 s wall, track p95 22.8 mm, arm ['unreachable', 'ik_limit'])
+seed 100070: ok (8.3 s sim, 5.1 s wall, track p95 31.8 mm, arm ['ik_limit'])
+seed 100075: ok (7.3 s sim, 3.1 s wall, track p95 29.5 mm)
+seed 100080: ok (7.4 s sim, 3.1 s wall, track p95 48.9 mm, arm ['rejected', 'unreachable', 'driver_clip', 'ik_limit'])
+seed 100085: ok (10.3 s sim, 4.2 s wall, track p95 23.1 mm)
+seed 100090: ok (6.8 s sim, 4.4 s wall, track p95 28.6 mm)
+seed 100097: ok (7.2 s sim, 4.5 s wall, track p95 36.3 mm)
+seed 100102: ok (7.3 s sim, 3.1 s wall, track p95 31.4 mm, arm ['ik_limit'])
+seed 100107: timeout:not_lifted:cube (12.7 s sim, 5.1 s wall, track p95 63.7 mm, arm ['driver_clip', 'ik_limit'])
+red_cube_green_tray: task success 16/20 = 80.0% (95 % CI 58.4%-91.9%), mean episode 8.1 s
+  task success with no table contact > 1 mm: 16/20 = 80.0% (95 % CI 58.4%-91.9%)
+  table contact > 1 mm in 1/20 episodes (5%; 0 of them succeed), depth p50 1.48 mm, max 1.48 mm
      3  timeout:not_lifted:cube
-  arm: placement corrected on 4/20 seeds; failures {'kinematic': 5, 'physics': 1}; flags on failed episodes {'frozen': 3, 'rejected': 4, 'unreachable': 4, 'ik_limit': 4, 'gate': 1, 'driver_clip': 4}, on all {'ik_limit': 8, 'driver_clip': 7, 'frozen': 3, 'rejected': 4, 'unreachable': 4, 'gate': 1}
+     1  arm_frozen
+  arm: placement corrected on 7/20 seeds; failures {'kinematic': 4, 'physics': 0}; flags on failed episodes {'unreachable': 3, 'driver_clip': 4, 'ik_limit': 3, 'rejected': 2, 'frozen': 1}, on all {'ik_limit': 10, 'driver_clip': 6, 'unreachable': 5, 'rejected': 3, 'frozen': 1}
 -> /home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/grabette-policy/.claude/worktrees/simgen-models/libs/grabette-simgen/scripts/model_update/after/arm_t23

@@ -26,12 +26,13 @@
  "unreachable_arm_seeds": [],
  "mean_time_s": 8.115,
  "mean_time_success_s": 7.092156862745098,
- "mean_wall_s": 2.488484719293774,
+ "mean_wall_s": 2.2588035363558445,
  "track_pos_mm_median_of_p50": 0.7292052355012966,
  "track_pos_mm_median_of_p95": 10.212304193130041,
  "track_pos_mm_max": 16.050347918056534,
  "track_rot_deg_median_of_p50": 0.5415060182860099,
  "track_rot_deg_median_of_p95": 1.6799315223410565,
  "replay_dataset": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/ceiling_v16_evalseeds_raw",
- "action_frame": "P"
+ "action_frame": "P",
+ "action_frame_requested": null
 }

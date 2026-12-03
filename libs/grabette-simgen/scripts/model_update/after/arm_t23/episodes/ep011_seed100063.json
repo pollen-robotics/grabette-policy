@@ -1,35 +1,35 @@
 {
- "success": false,
- "reason": "arm_frozen",
+ "success": true,
+ "reason": null,
  "predicates": {
-  "inside": false,
+  "inside": true,
   "released": true,
   "settled": true
  },
  "seed": 100063,
- "steps": 50,
- "time_s": 1.6666666666666667,
+ "steps": 277,
+ "time_s": 9.233333333333333,
  "n_inferences": 0,
- "wall_s": 3.064334023045376,
+ "wall_s": 3.843843048962299,
  "max_table_penetration": 0.0,
- "max_track_rot_deg": 2.68193870271759,
+ "max_track_rot_deg": 5.477615464635854,
  "table_contact": {
   "frames": 0,
   "max_depth_mm": 0.0,
   "first_s": null
  },
  "max_lift": {
-  "cube": 0.0
+  "cube": 0.14698340640700053
  },
  "track_pos_mm": {
-  "p50": 11.63597521454862,
-  "p95": 19.843431647348456,
-  "max": 24.282022118491604
+  "p50": 15.138711595754,
+  "p95": 22.753815664061737,
+  "max": 27.19814003612585
  },
  "track_rot_deg": {
-  "p50": 1.3913852465094003,
-  "p95": 2.3889948249112236,
-  "max": 2.6819528824311734
+  "p50": 1.2200072821397094,
+  "p95": 5.036891949573973,
+  "max": 6.428275969791464
  },
  "arm": {
   "control_frame": "control",
@@ -38,35 +38,35 @@
    "feasible": true,
    "delta": [
     0.0,
-    -0.025,
+    0.0,
     0.0
    ],
-   "corrected": true,
+   "corrected": false,
    "reasons": {},
-   "start_joint_margin": 0.29153910859407334,
+   "start_joint_margin": 0.4671962875622485,
    "per_episode": null,
    "per_episode_source": null
   },
   "rejects": {
-   "ik_jump": 2,
+   "ik_jump": 0,
    "target_lead": 0,
    "contact_relax": 0,
    "ik_error": 0,
    "other": 0
   },
-  "frozen": true,
+  "frozen": false,
   "cmd_divergence": {
-   "max_mm": 34.42616237052427,
-   "max_deg": 1.351250937271351,
-   "unreachable_frames": 2
+   "max_mm": 15.408323320967261,
+   "max_deg": 1.0443122777096552,
+   "unreachable_frames": 199
   },
   "ik_limit_frames": [
    0,
    0,
    0,
+   49,
    0,
    0,
-   14,
    0
   ],
   "driver_limit_clips": [
@@ -81,7 +81,7 @@
   "driver_relative_clips": [
    0,
    0,
-   3,
+   0,
    0,
    0,
    0,
@@ -95,7 +95,7 @@
    "margin_mm": 10.0,
    "violation_frames": {},
    "first_s": null,
-   "min_gap_mm": 17.000163410398578,
+   "min_gap_mm": 17.00004016554347,
    "min_gap_kind": "self",
    "min_gap_pair": [
     "r_link1",
@@ -104,20 +104,17 @@
    "collision": null
   },
   "ctrl_track_pos_mm": {
-   "p50": 10.565254568805468,
-   "p95": 18.879569040637122,
-   "max": 20.048243992349608
+   "p50": 4.517140273449937,
+   "p95": 30.992979798903296,
+   "max": 34.71938160019502
   },
   "ctrl_track_rot_deg": {
-   "p50": 1.3648422950460004,
-   "p95": 2.3501643647323007,
-   "max": 2.68193870271759
+   "p50": 0.8541004988431927,
+   "p95": 4.112062356083485,
+   "max": 5.477615464635854
   },
   "flags": [
-   "frozen",
-   "rejected",
    "unreachable",
-   "driver_clip",
    "ik_limit"
   ]
  },

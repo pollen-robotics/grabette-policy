@@ -7,29 +7,29 @@
   "settled": true
  },
  "seed": 100011,
- "steps": 253,
- "time_s": 8.433333333333334,
+ "steps": 254,
+ "time_s": 8.466666666666667,
  "n_inferences": 0,
- "wall_s": 5.226674441015348,
- "max_table_penetration": 0.0,
- "max_track_rot_deg": 4.7633840863898245,
+ "wall_s": 3.811558526009321,
+ "max_table_penetration": 4.8119110158229006e-05,
+ "max_track_rot_deg": 4.675973943402769,
  "table_contact": {
   "frames": 0,
   "max_depth_mm": 0.0,
   "first_s": null
  },
  "max_lift": {
-  "cube": 0.14424961002428854
+  "cube": 0.14439753807424793
  },
  "track_pos_mm": {
-  "p50": 5.71259455108847,
-  "p95": 24.245930859826274,
-  "max": 30.726695774318728
+  "p50": 1.9673779827404716,
+  "p95": 24.054691255255534,
+  "max": 32.92358416722468
  },
  "track_rot_deg": {
-  "p50": 0.8958494466481044,
-  "p95": 3.635620666219222,
-  "max": 5.03458983146493
+  "p50": 0.9069490732233843,
+  "p95": 3.418172583413703,
+  "max": 4.675378412019265
  },
  "arm": {
   "control_frame": "control",
@@ -37,13 +37,13 @@
    "nominal": "t23",
    "feasible": true,
    "delta": [
-    0.025,
+    0.0,
     0.0,
     0.0
    ],
-   "corrected": true,
+   "corrected": false,
    "reasons": {},
-   "start_joint_margin": 0.4056788491391222,
+   "start_joint_margin": 0.11932495585404834,
    "per_episode": null,
    "per_episode_source": null
   },
@@ -56,17 +56,17 @@
   },
   "frozen": false,
   "cmd_divergence": {
-   "max_mm": 5.685789386628196,
-   "max_deg": 0.3457292086181103,
+   "max_mm": 1.5039460822526125e-06,
+   "max_deg": 0.00016209112468161145,
    "unreachable_frames": 0
   },
   "ik_limit_frames": [
    0,
    0,
    0,
-   36,
    0,
    0,
+   4,
    0
   ],
   "driver_limit_clips": [
@@ -95,7 +95,7 @@
    "margin_mm": 10.0,
    "violation_frames": {},
    "first_s": null,
-   "min_gap_mm": 17.00009968227865,
+   "min_gap_mm": 17.000105506998658,
    "min_gap_kind": "self",
    "min_gap_pair": [
     "r_link1",
@@ -104,14 +104,14 @@
    "collision": null
   },
   "ctrl_track_pos_mm": {
-   "p50": 1.7499259760052983,
-   "p95": 24.523990205888218,
-   "max": 33.53168575222858
+   "p50": 1.9680340859559566,
+   "p95": 24.05391972957927,
+   "max": 32.92718689382563
   },
   "ctrl_track_rot_deg": {
-   "p50": 0.8146681240290237,
-   "p95": 3.4363814617513118,
-   "max": 4.7633840863898245
+   "p50": 0.9072152054243147,
+   "p95": 3.4182673477354846,
+   "max": 4.675973943402769
   },
   "flags": [
    "ik_limit"

@@ -25,7 +25,7 @@
  "unreachable_arm_seeds": [],
  "mean_time_s": 7.961666666666668,
  "mean_time_success_s": 7.782456140350877,
- "mean_wall_s": 5.394508311946993,
+ "mean_wall_s": 4.958407760655973,
  "track_pos_mm_median_of_p50": 2.062631966614128,
  "track_pos_mm_median_of_p95": 30.40189867996605,
  "track_pos_mm_max": 63.87859359130799,
@@ -67,5 +67,6 @@
   "gate_min_gap_mm_median": 17.000087439613992
  },
  "replay_dataset": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/ceiling_v16_evalseeds_graspproj",
- "action_frame": "P"
+ "action_frame": "P",
+ "action_frame_requested": null
 }

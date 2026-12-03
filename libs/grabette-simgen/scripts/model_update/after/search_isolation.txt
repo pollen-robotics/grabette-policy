@@ -1,0 +1,21 @@
+MARGIN_GOOD 0.1
+100000 moved before climb margin 0.192; today at that base: ok True margin 0.026; after climb margin 0.148
+100005 same  before climb margin 0.176; today at that base: ok True margin 0.181; after climb margin 0.181
+100011 same  before climb margin 0.111; today at that base: ok True margin 0.088; after climb margin 0.115
+100018 moved before climb margin 0.097; today at that base: ok True margin -0.000; after climb margin 0.026
+100023 moved before sweep margin 0.142; today at that base: ok True margin 0.062; after climb margin 0.118
+100028 moved before warm  margin 0.101; today at that base: ok True margin 0.097; after climb margin 0.221
+100033 same  before sweep margin 0.115; today at that base: ok True margin 0.116; after sweep margin 0.108
+100039 moved before warm  margin 0.143; today at that base: ok True margin 0.051; after climb margin 0.102
+100048 same  before sweep margin -0.000; today at that base: ok True margin -0.000; after sweep margin -0.000
+100053 moved before climb margin 0.105; today at that base: ok True margin 0.067; after climb margin 0.115
+100058 moved before climb margin 0.137; today at that base: ok True margin 0.081; after climb margin 0.114
+100063 moved before sweep margin 0.180; today at that base: ok True margin 0.059; after climb margin 0.171
+100070 moved before climb margin 0.069; today at that base: ok True margin -0.000; after sweep margin 0.126
+100075 same  before climb margin 0.145; today at that base: ok True margin 0.063; after climb margin 0.115
+100080 same  before sweep margin 0.168; today at that base: ok True margin 0.088; after sweep margin 0.171
+100085 same  before warm  margin 0.153; today at that base: ok True margin 0.229; after warm  margin 0.162
+100090 moved before climb margin 0.102; today at that base: ok True margin -0.000; after climb margin 0.078
+100097 moved before climb margin 0.033; today at that base: ok True margin 0.047; after climb margin 0.048
+100102 moved before climb margin 0.105; today at that base: ok True margin 0.107; after warm  margin -0.000
+100107 moved before climb margin 0.065; today at that base: ok True margin 0.047; after climb margin 0.111

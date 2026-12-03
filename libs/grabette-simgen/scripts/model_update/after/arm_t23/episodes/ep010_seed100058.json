@@ -7,29 +7,29 @@
   "settled": true
  },
  "seed": 100058,
- "steps": 201,
- "time_s": 6.7,
+ "steps": 202,
+ "time_s": 6.733333333333333,
  "n_inferences": 0,
- "wall_s": 3.548633772006724,
- "max_table_penetration": 0.00024239033639994467,
- "max_track_rot_deg": 5.747626348326914,
+ "wall_s": 4.529199827986304,
+ "max_table_penetration": 2.1816069769808877e-05,
+ "max_track_rot_deg": 5.83847557467824,
  "table_contact": {
   "frames": 0,
   "max_depth_mm": 0.0,
   "first_s": null
  },
  "max_lift": {
-  "cube": 0.09853801234130499
+  "cube": 0.09741838578295897
  },
  "track_pos_mm": {
-  "p50": 5.086218817977854,
-  "p95": 28.611486842059115,
-  "max": 37.14797153623246
+  "p50": 2.7885945693344056,
+  "p95": 28.869291635678156,
+  "max": 37.634462645676905
  },
  "track_rot_deg": {
-  "p50": 0.8435206479121207,
-  "p95": 4.103537216252692,
-  "max": 5.747080801775133
+  "p50": 0.6073942937805539,
+  "p95": 3.7898159563465277,
+  "max": 5.837944765153306
  },
  "arm": {
   "control_frame": "control",
@@ -38,12 +38,12 @@
    "feasible": true,
    "delta": [
     0.0,
-    0.0,
+    -0.025,
     0.0
    ],
-   "corrected": false,
+   "corrected": true,
    "reasons": {},
-   "start_joint_margin": 0.11196174048894858,
+   "start_joint_margin": 0.32576772215077643,
    "per_episode": null,
    "per_episode_source": null
   },
@@ -56,8 +56,8 @@
   },
   "frozen": false,
   "cmd_divergence": {
-   "max_mm": 1.7775859328737532e-06,
-   "max_deg": 0.0001620821303623369,
+   "max_mm": 1.7775513018982532e-06,
+   "max_deg": 0.00016207313554391866,
    "unreachable_frames": 0
   },
   "ik_limit_frames": [
@@ -71,7 +71,7 @@
   ],
   "driver_limit_clips": [
    0,
-   86,
+   0,
    0,
    0,
    0,
@@ -95,7 +95,7 @@
    "margin_mm": 10.0,
    "violation_frames": {},
    "first_s": null,
-   "min_gap_mm": 17.00011442444804,
+   "min_gap_mm": 17.000096895521477,
    "min_gap_kind": "self",
    "min_gap_pair": [
     "r_link1",
@@ -104,18 +104,16 @@
    "collision": null
   },
   "ctrl_track_pos_mm": {
-   "p50": 5.090157980482319,
-   "p95": 28.6146875958799,
-   "max": 37.150964792153054
+   "p50": 2.792126919795902,
+   "p95": 28.872380643285958,
+   "max": 37.637453009704124
   },
   "ctrl_track_rot_deg": {
-   "p50": 0.8438078748201514,
-   "p95": 4.104110653008277,
-   "max": 5.747626348326914
+   "p50": 0.607521038860036,
+   "p95": 3.790395766745338,
+   "max": 5.83847557467824
   },
-  "flags": [
-   "driver_clip"
-  ]
+  "flags": []
  },
  "episode": 10
 }

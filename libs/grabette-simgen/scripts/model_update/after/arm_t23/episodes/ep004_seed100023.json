@@ -7,29 +7,29 @@
   "settled": true
  },
  "seed": 100023,
- "steps": 216,
- "time_s": 7.2,
+ "steps": 218,
+ "time_s": 7.266666666666667,
  "n_inferences": 0,
- "wall_s": 4.72338680003304,
- "max_table_penetration": 3.1712710575337866e-06,
- "max_track_rot_deg": 8.322963260074522,
+ "wall_s": 5.992846617009491,
+ "max_table_penetration": 6.523759362331294e-05,
+ "max_track_rot_deg": 6.975508771648836,
  "table_contact": {
   "frames": 0,
   "max_depth_mm": 0.0,
   "first_s": null
  },
  "max_lift": {
-  "cube": 0.11451784610503846
+  "cube": 0.11222776885698632
  },
  "track_pos_mm": {
-  "p50": 5.626522452528516,
-  "p95": 33.04497771961492,
-  "max": 48.53056902565957
+  "p50": 2.2735467315370146,
+  "p95": 33.59515572454432,
+  "max": 45.729120269018615
  },
  "track_rot_deg": {
-  "p50": 0.7853683169718327,
-  "p95": 6.586253100223532,
-  "max": 8.618602188438437
+  "p50": 0.6567971450931842,
+  "p95": 5.964658177516187,
+  "max": 6.974882107966406
  },
  "arm": {
   "control_frame": "control",
@@ -39,11 +39,11 @@
    "delta": [
     0.0,
     0.0,
-    0.0
+    -7.5
    ],
-   "corrected": false,
+   "corrected": true,
    "reasons": {},
-   "start_joint_margin": 0.3184359019298232,
+   "start_joint_margin": 0.512086140266007,
    "per_episode": null,
    "per_episode_source": null
   },
@@ -56,17 +56,17 @@
   },
   "frozen": false,
   "cmd_divergence": {
-   "max_mm": 5.98360632432009,
-   "max_deg": 0.40637437980127156,
+   "max_mm": 2.7670037771914163e-06,
+   "max_deg": 0.00016205964238021514,
    "unreachable_frames": 0
   },
   "ik_limit_frames": [
    0,
    0,
    0,
-   57,
    0,
-   14,
+   0,
+   0,
    0
   ],
   "driver_limit_clips": [
@@ -82,7 +82,7 @@
    0,
    0,
    0,
-   12,
+   1,
    0,
    0,
    0
@@ -95,7 +95,7 @@
    "margin_mm": 10.0,
    "violation_frames": {},
    "first_s": null,
-   "min_gap_mm": 17.000115402347497,
+   "min_gap_mm": 17.000135030987792,
    "min_gap_kind": "self",
    "min_gap_pair": [
     "r_link1",
@@ -104,18 +104,17 @@
    "collision": null
   },
   "ctrl_track_pos_mm": {
-   "p50": 1.6441043638784918,
-   "p95": 36.66576194723751,
-   "max": 52.44083380069116
+   "p50": 2.2759156974356776,
+   "p95": 33.59837209507695,
+   "max": 45.73253515011645
   },
   "ctrl_track_rot_deg": {
-   "p50": 0.6596834753687264,
-   "p95": 6.424949558001902,
-   "max": 8.322963260074522
+   "p50": 0.6569509522390347,
+   "p95": 5.964697633274019,
+   "max": 6.975508771648836
   },
   "flags": [
-   "driver_clip",
-   "ik_limit"
+   "driver_clip"
   ]
  },
  "episode": 4

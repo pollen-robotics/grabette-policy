@@ -10,7 +10,7 @@
  "steps": 187,
  "time_s": 6.233333333333333,
  "n_inferences": 0,
- "wall_s": 1.5637645960086957,
+ "wall_s": 1.4832233189954422,
  "max_table_penetration": 0.0,
  "max_track_rot_deg": 1.7455059591947213,
  "table_contact": {
