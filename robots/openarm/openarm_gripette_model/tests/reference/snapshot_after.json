@@ -26,7 +26,7 @@
  "placo_frame_order": [
   "universe",
   "root_joint",
-  "r_base",
+  "base_link",
   "r_arm_pitch",
   "r_link1",
   "r_arm_roll",
@@ -65,7 +65,7 @@
  "repo_frame_order": [
   "universe",
   "root_joint",
-  "r_base",
+  "base_link",
   "r_arm_pitch",
   "r_link1",
   "r_arm_roll",
@@ -157,7 +157,7 @@
     ]
    },
    {
-    "name": "r_base",
+    "name": "base_link",
     "parent": "world",
     "pos": [
      "0.0",
@@ -192,7 +192,7 @@
    },
    {
     "name": "r_link1",
-    "parent": "r_base",
+    "parent": "base_link",
     "pos": [
      "-0.0",
      "-0.0925",
@@ -836,7 +836,7 @@
   "geoms": [
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.00550112371790258",
@@ -866,7 +866,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.00550112371790258",
@@ -896,7 +896,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.029999999329447746",
@@ -926,7 +926,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.029999999329447746",
@@ -956,7 +956,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.031369650933165245",
@@ -986,7 +986,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.031369650933165245",
@@ -1016,7 +1016,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.006099372634241945",
@@ -1046,7 +1046,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.006099372634241945",
@@ -8075,7 +8075,7 @@
    "total": "0.328092608"
   },
   "geom_classes": {
-   "r_base": [
+   "base_link": [
     "visual",
     "collision",
     "visual",
@@ -8381,7 +8381,7 @@
     ]
    },
    {
-    "name": "r_base",
+    "name": "base_link",
     "parent": "world",
     "pos": [
      "0.0",
@@ -8416,7 +8416,7 @@
    },
    {
     "name": "r_link1",
-    "parent": "r_base",
+    "parent": "base_link",
     "pos": [
      "-0.0",
      "-0.0925",
@@ -9218,7 +9218,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.00550112371790258",
@@ -9248,7 +9248,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.00550112371790258",
@@ -9278,7 +9278,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.029999999329447746",
@@ -9308,7 +9308,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.029999999329447746",
@@ -9338,7 +9338,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.031369650933165245",
@@ -9368,7 +9368,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.031369650933165245",
@@ -9398,7 +9398,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.006099372634241945",
@@ -9428,7 +9428,7 @@
    },
    {
     "name": "",
-    "body": "r_base",
+    "body": "base_link",
     "type": 7,
     "size": [
      "0.006099372634241945",

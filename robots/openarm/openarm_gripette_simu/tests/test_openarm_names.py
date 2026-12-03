@@ -48,13 +48,19 @@ def test_urdf_names_are_exactly_the_registry():
     fixed = {n for n, t in joints.items() if t == "fixed"}
     assert movable == set(names.joints(SIDE))
     assert fixed == set(names.frame_joints(SIDE))
-    # URDF frames are dummy links: bodies + frames, nothing else.
-    assert links == set(names.links(SIDE)) | set(names.frames(SIDE))
+    # URDF frames are dummy links: root + arm bodies + frames, nothing else.
+    assert links == {names.BASE_LINK} | set(names.links(SIDE)) | set(names.frames(SIDE))
+    # One root, the unprefixed base_link.
+    children = {j.find("child").get("link")
+                for j in ET.parse(OPENARM_RIGHT_URDF).getroot().findall("joint")}
+    assert links - children == {names.BASE_LINK}
 
 
 def test_mjcf_names_are_exactly_the_registry():
     bodies, joints, sites, actuators, act_joints = _mjcf()
-    assert bodies == set(names.links(SIDE))
+    assert bodies == {names.BASE_LINK} | set(names.links(SIDE))
+    roots = ET.parse(OPENARM_RIGHT_XML).getroot().find("worldbody").findall("body")
+    assert [b.get("name") for b in roots] == [names.BASE_LINK]
     assert joints == set(names.joints(SIDE))
     assert sites == set(names.frames(SIDE))
     # Actuators: the 7 arm joints then the 2 fingers, named after their joint.
@@ -73,8 +79,9 @@ def test_registry_sides_are_consistent():
 
 
 def _registry(side):
-    return (set(names.joints(side)) | set(names.frames(side)) | set(names.links(side))
-            | set(names.frame_joints(side)) | set(names.cameras(side)))
+    return ({names.BASE_LINK} | set(names.joints(side)) | set(names.frames(side))
+            | set(names.links(side)) | set(names.frame_joints(side))
+            | set(names.cameras(side)))
 
 
 def test_aliases_map_onto_the_registry():
@@ -209,7 +216,7 @@ ALLOWLIST = {
     # Pins gripette_core's unprefixed default (the reBot's control frame).
     ("robots/openarm/openarm_gripette_simu/tests/test_backcompat_imports.py", "oak_l"): 1,
     # Snapshot output key label ("camera" IK target tag), not a model lookup.
-    ("robots/openarm/openarm_gripette_model/tests/reference/snapshot.py", "camera"): 1,
+    ("robots/openarm/openarm_gripette_model/tests/reference/ik_worker.py", "camera"): 1,
     # Grabette model MESH name (its soft fingertip), not an OpenArm body.
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "distal_soft_tip"): 1,
     # Teleop WebSocket JSON keys sent by the grabette app (a wire format).

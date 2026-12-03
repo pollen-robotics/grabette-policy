@@ -16,8 +16,8 @@
     </default>
   </default>
   <worldbody>
-    <!-- Link r_base -->
-    <body name="r_base" pos="0 0 0" quat="1 0 0 0" childclass="openarm_gripette_right">
+    <!-- Link base_link -->
+    <body name="base_link" pos="0 0 0" quat="1 0 0 0" childclass="openarm_gripette_right">
       <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
       <!-- Part j1_b_2_step -->
       <geom type="mesh" class="visual" pos="1e-12 3e-12 -0.008" quat="1 0 0 -0" mesh="j1_b_2_step" material="j1_b_2_step_material"/>
@@ -33,7 +33,7 @@
       <geom type="mesh" class="collision" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="j1_a_1_step" material="j1_a_1_step_material"/>
       <!-- Link r_link1 -->
       <body name="r_link1" pos="-0 -0.0925 0.689" quat="0.707107 0.707107 -0 -0">
-        <!-- Joint from r_base to r_link1 -->
+        <!-- Joint from base_link to r_link1 -->
         <joint axis="0 0 1" name="r_arm_pitch" type="hinge" range="-1.3962634015954636 3.490658503988659"/>
         <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
         <!-- Part dm_j8009p_2_step_1 -->

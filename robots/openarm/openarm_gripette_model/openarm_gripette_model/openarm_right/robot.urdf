@@ -2,8 +2,8 @@
 <!-- Generated using onshape-to-robot -->
 <!-- Onshape https://cad.onshape.com/documents/8728c7fdb0e0b3c78180e1fb/w/25c822efb72989a8d89a69ff/e/c77dbd6d3fbd22e2e0636f89 -->
 <robot name="openarm_gripette_right">
-  <!-- Link r_base -->
-  <link name="r_base">
+  <!-- Link base_link -->
+  <link name="base_link">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -2112,10 +2112,10 @@
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-1.74533" upper="1.74533"/>
   </joint>
-  <!-- Joint from r_base to r_link1 -->
+  <!-- Joint from base_link to r_link1 -->
   <joint name="r_arm_pitch" type="revolute">
     <origin xyz="-0 -0.0925 0.689" rpy="1.5708 0 -0"/>
-    <parent link="r_base"/>
+    <parent link="base_link"/>
     <child link="r_link1"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-1.39626" upper="3.49066"/>

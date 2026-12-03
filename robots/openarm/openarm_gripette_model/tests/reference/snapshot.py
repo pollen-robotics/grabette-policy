@@ -32,7 +32,9 @@ Usage:
 
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -139,20 +141,27 @@ def _repo_fk_ik(arm_q_sets, rng):
     hi = np.array([kin.robot.get_joint_limits(n)[1] for n in K.ARM_JOINT_NAMES])
     q_targets = rng.uniform(lo, hi, size=(N_IK_TARGETS, len(lo)))
     out["ik_q_targets"] = q_targets
-    ik_frames = {"control": K.CONTROL_FRAME, "gripper": K.GRIPPER_FRAME,
-                 "camera": K.CAMERA_FRAME}
+    # Each weighting in its own minimal fresh interpreter (ik_worker.py):
+    # placo's IK result depends on the process environment at ~1e-10 rad
+    # (measured with model and code unchanged), so it is pinned there.
     for weight_tag, ow in (("ow1", 1.0), ("ow10", 10.0)):
-        kin_w = K.Kinematics(orientation_weight=ow)
-        for tag, frame in ik_frames.items():
-            targets = np.stack([kin_w.forward(q, frame=frame) for q in q_targets])
-            sols = np.stack([kin_w.inverse(T, current_joint_positions=IK_SEED_Q,
-                                           n_iter=300, frame=frame)
-                             for T in targets])
-            out[f"ik/{weight_tag}/{tag}/target"] = targets
-            out[f"ik/{weight_tag}/{tag}/solution"] = sols
-            out[f"ik/{weight_tag}/{tag}/reached"] = np.stack(
-                [kin_w.forward(q, frame=frame) for q in sols])
+        out.update({f"ik/{weight_tag}/{k}": v
+                    for k, v in _run_ik_worker(ow, q_targets).items()})
     return out, frames
+
+
+def _run_ik_worker(ow, q_targets):
+    with tempfile.TemporaryDirectory() as tmp:
+        tq, ts, to = (os.path.join(tmp, n) for n in ("q.npy", "seed.npy", "out.npz"))
+        np.save(tq, q_targets)
+        np.save(ts, IK_SEED_Q)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p),
+                   OMP_NUM_THREADS="1")
+        subprocess.run([sys.executable, str(Path(__file__).with_name("ik_worker.py")),
+                        repr(ow), tq, ts, to], check=True, env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with np.load(to) as z:
+            return {k: z[k] for k in z.files}
 
 
 # ---------------------------------------------------------------- scene

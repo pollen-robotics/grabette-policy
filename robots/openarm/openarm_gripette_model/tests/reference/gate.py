@@ -2,9 +2,13 @@
 
 Builds the snapshot of the CURRENT tree in this (fresh) process, maps the
 before-snapshot through names.RIGHT_ALIASES, and requires every array to be
-bit-identical (atol=0) and the model summary equal. Run in a fresh process:
-placo's IK carries process-global state at the 1e-11 level, so a second build
-in the same process is not bit-identical to the first (fresh processes are).
+bit-identical (atol=0) and the model summary equal. The IK part runs in its
+own minimal interpreter (ik_worker.py): placo's IK depends on its process
+environment at the 1e-11 level.
+
+snapshot_before was produced by this same snapshot.py run on the PRE-rename
+tree (commit faaefc7 = 309f158 model and code, extracted with `git archive`,
+code put first on sys.path).
 
     python gate.py [OUT_PREFIX]   # optional: also save the after-snapshot
 """

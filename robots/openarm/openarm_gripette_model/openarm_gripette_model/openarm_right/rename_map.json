@@ -16,7 +16,7 @@
  "thumb_tip_frame": "r_thumb_tip_frame",
  "finger_tip_frame": "r_finger_tip_frame",
  "gripette_cam": "r_gripette_cam",
- "hfsb6_6060_750_1_step": "r_base",
+ "hfsb6_6060_750_1_step": "base_link",
  "dm_j8009p_2_step_1": "r_link1",
  "j2_b_2_step": "r_link2",
  "dm_j4340_2_step": "r_link3",

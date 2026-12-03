@@ -1,7 +1,8 @@
 """THE registry of OpenArm joint, frame and link names (issue #42).
 
-Convention: every name carries the side prefix (`r_` / `l_`), so a bimanual
-model is exactly the union of the two single-arm models. Code never spells an
+Convention: every name that belongs to ONE arm carries the side prefix
+(`r_` / `l_`); the single root `BASE_LINK` (the pedestal) is unprefixed and
+shared. A bimanual model is exactly the union of the two single-arm models. Code never spells an
 OpenArm name literally: it asks this module (a guard test enforces it).
 
 Only the right arm exists today; `l` returns the names the left model must
@@ -28,10 +29,16 @@ _GRIPPER_JOINTS = ("proximal", "distal")
 # joint named `<frame>_frame` in the URDF.
 _FRAMES = ("camera", "gripper_base", "dcam_left", "dcam_right",
            "gripper_center", "thumb_tip", "finger_tip")
-# Bodies, root to tip. `link6_roll_branch` is the wrist-roll side branch of the
-# current model (see _WRIST_ROLL_MIMIC). The Gripette is fused into `link7`
-# (no separate `gripette` link in this export).
-_LINKS = ("base", "link1", "link2", "link3", "link4", "link5",
+# THE root: the pedestal (6060 column + shoulder motor). There is only one
+# root, so it is NOT side-prefixed: the same `base_link` in the right, left
+# and bimanual models (in the bimanual export the pedestal is a single shared
+# link). Not part of links(side).
+BASE_LINK = "base_link"
+
+# Per-arm bodies, root to tip (below BASE_LINK). `link6_roll_branch` is the
+# wrist-roll side branch of the current model (see _WRIST_ROLL_MIMIC). The
+# Gripette is fused into `link7` (no separate `gripette` link in this export).
+_LINKS = ("link1", "link2", "link3", "link4", "link5",
           "link6_roll_branch", "link6", "link7", "cross_bar", "distal_part")
 
 
@@ -81,7 +88,8 @@ def frame_joints(side: str) -> tuple[str, ...]:
 
 
 def links(side: str) -> tuple[str, ...]:
-    """Model bodies (URDF links with geometry, MJCF bodies)."""
+    """One arm's bodies (URDF links with geometry, MJCF bodies), excluding
+    the shared root BASE_LINK."""
     return tuple(_p(side, b) for b in _LINKS)
 
 
@@ -150,7 +158,7 @@ RIGHT_ALIASES = {
     # sim camera, injected at load (not an Onshape name)
     "gripette_cam": "r_gripette_cam",
     # links (onshape-to-robot CAD part names -> functional names)
-    "hfsb6_6060_750_1_step": "r_base",
+    "hfsb6_6060_750_1_step": BASE_LINK,   # the single, unprefixed root
     "dm_j8009p_2_step_1": "r_link1",
     "j2_b_2_step": "r_link2",
     "dm_j4340_2_step": "r_link3",

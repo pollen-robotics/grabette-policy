@@ -123,7 +123,7 @@ class ClearanceCheck:
         # Vertices of every collision mesh that moves with the arm (the profile
         # is the root body). One per 5 mm voxel: ~560k vertices otherwise, and
         # the margins checked are centimetres.
-        root = self.m.body(names.link("r", "base")).id
+        root = self.m.body(names.BASE_LINK).id
         self.geoms = []
         for g in range(self.m.ngeom):
             if (self.m.geom_bodyid[g] in (0, root) or self.m.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH
