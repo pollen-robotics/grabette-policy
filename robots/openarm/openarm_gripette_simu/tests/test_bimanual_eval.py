@@ -1,6 +1,6 @@
 """Tests for evaluate.py's multi-arm (bimanual) path.
 
-The end-to-end one drives the REAL run_episode_bimanual() loop against fake
+The end-to-end one drives the REAL run_episode() loop (arms=...) against fake
 gRPC stubs: what must never break is which half of the action reaches which
 arm, and that the observation is assembled in the same arm order.
 
@@ -70,6 +70,9 @@ class FakeArm:
         self.deltas.append((np.array([msg.dx, msg.dy, msg.dz]), np.array(msg.dr6d)))
         return SimpleNamespace(success=True)
 
+    def GetSuccessStatus(self, _req):
+        return SimpleNamespace(goal_reached=False, cube_displacement=0.0)
+
 
 class FakeGripper:
     def __init__(self):
@@ -85,6 +88,9 @@ class FakeCamera:
     def get(self):
         return self.img, self.grip, 0.0
 
+    def get_load(self):
+        return 0.0, 0.0
+
 
 def test_each_arm_gets_its_own_half(ev):
     from grabette_dataset_tools.grasp_projection import GraspProjection, clamp_to_command_limits
@@ -95,18 +101,23 @@ def test_each_arm_gets_its_own_half(ev):
     policy = FakePolicy(np.concatenate([left, right]))
     proj = GraspProjection()
     arms = [{"name": n, "arm_stub": FakeArm(), "gripper_stub": FakeGripper(),
-             "camera": FakeCamera(v, g), "grip_ref": (0.0, 0.0)}
+             "camera": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
+             "chunk_relative": None}
             for n, v, g in (("left", 10, (0.1, 0.2)), ("right", 200, (0.5, 0.6)))]
     pb2 = SimpleNamespace(
-        CartesianDelta=lambda dx, dy, dz, dr6d: SimpleNamespace(dx=dx, dy=dy, dz=dz, dr6d=dr6d))
+        CartesianDelta=lambda dx, dy, dz, dr6d: SimpleNamespace(dx=dx, dy=dy, dz=dz, dr6d=dr6d),
+        SuccessStatusRequest=lambda: None)
     grip_pb2 = SimpleNamespace(MotorCommand=lambda motor1_goal, motor2_goal, **_: SimpleNamespace(
         motor1_goal=motor1_goal, motor2_goal=motor2_goal))
 
-    result = ev.run_episode_bimanual(
-        policy=policy, preprocessor=lambda b: b, postprocessor=lambda a: a, arms=arms,
+    result = ev.run_episode(
+        policy=policy, preprocessor=lambda b: b, postprocessor=lambda a: a,
+        arm_stub=None, gripper_stub=None, camera=None, arms=arms,
         arm_pb2=pb2, gripper_pb2=grip_pb2, device=torch.device("cpu"),
-        max_steps=3, fps=500.0, task="open the grey bottle",
-        grasp_projection=proj, translation_gain=0.5, log_latency=True)
+        max_steps=3, fps=500.0, success_check_freq=1000, debug=False,
+        use_relative_proprio=False, start_pos=None, start_rot=None,
+        task="open the grey bottle", grasp_projection=proj, translation_gain=0.5,
+        latch_close=0.5, log_latency=True, log_deltas=True, log_gripper=True)
 
     assert result["steps"] == 3 and result["n_rejected"] == 0
     for arm, a in zip(arms, (left, right)):

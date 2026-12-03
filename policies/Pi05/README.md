@@ -391,12 +391,12 @@ uv run python examples/evaluate.py \
     --num_episodes 10 --ask_success session.jsonl --dump_obs /tmp/dump_pi05
 ```
 
-The bimanual loop is sync, local-policy and per-step-delta only: the eval
-refuses the options it does not implement (`--async_exec`, `--grip_assist`,
-`--latch_close`, `--commit_close`, `--skip_stale`, `--max_ticks`, remote
-`--policy_addr`, chunk-relative checkpoints). The arm server loads the
-`openarm_right` model whatever `--side` says, so validate the left arm's
-kinematics with `cartesian_square.py` before any policy run.
+Bimanual checkpoints run through the same sync loop as single-arm ones, so
+every sync option (`--grip_assist`, `--latch_close`, `--commit_close`,
+`--skip_stale`, `--max_ticks`, `--log_gripper`, chunk-relative checkpoints)
+applies per arm; only `--async_exec` is refused. The left arm server loads the
+`openarm_left` model (`grpc_server_real.py --side left`). Validate the left arm
+with `cartesian_square.py` before any policy run.
 
 Deployment settings that matter (each traced to a measured failure):
 
