@@ -7,7 +7,7 @@ pick-and-place scope, so three task-local scripts stand in for engine changes (n
 | File | Why |
 |---|---|
 | `plugins.py` | skill `lift`: the demo's own motion after lift-off, re-anchored at the sim grasp, holding the can |
-| `ground_pick.py` | `simgen ground` with two runtime substitutions: release = last frame when the demo has none; clean -> orig episode mapping on whole episodes |
+| `ground_pick.py` | `simgen ground` with two runtime substitutions: release = last frame when the demo has none; clean -> orig episode mapping on whole episodes. Then the can pose is a housing fit (see Can pose) |
 | `realism_pick.py` | `simgen realism build` with a cylinder footprint (it raises `TypeError` otherwise). Its output was not kept (see Looks) |
 
 Dataset (all local, `~/grabette-work/grab_coke_can/`):
@@ -19,7 +19,7 @@ Dataset (all local, `~/grabette-work/grab_coke_can/`):
 - raw repo: `glannuzel/grab-coke-can-raw` (163 dirs = 163 ORIG episodes; frame-0 depth ~2.6 GB in the HF cache).
 - Recording unit: `grabette-7c756be4` for every episode. Its cam0 mount and hand-eye correction are not
   measured (the red-cube units are 14aafbf5 and 35ed8c08).
-- Kept by grounding: 134/154 (87 %) with `ground_pick.py`. `simgen ground` as written: crashes in
+- Kept by grounding: 126/154 (82 %) with `ground_pick.py` (134 before the housing fit, 8 have no fit). `simgen ground` as written: crashes in
   the clean -> orig mapping; with that fixed, its event detector keeps 2/154.
 
 Reproduce (from the repository root, `T=libs/grabette-simgen/grabette_simgen/tasks/grab_coke_can`, `W=~/grabette-work/grab_coke_can`):
@@ -28,7 +28,7 @@ Reproduce (from the repository root, `T=libs/grabette-simgen/grabette_simgen/tas
 MUJOCO_GL=cgl .venv/bin/python $T/ground_pick.py $W/pipeline/clean --raw-repo glannuzel/grab-coke-can-raw --orig-root $W/raw --task $T --out $T/grounding.json
 MUJOCO_GL=cgl simgen check $T && MUJOCO_GL=cgl simgen style-pool $T
 MUJOCO_GL=cgl simgen solve $T -n 20 --seed0 1000      # and --seed0 2000
-MUJOCO_GL=cgl simgen generate $T -n 10 --out ~/grabette-work/sim_data/grab_coke_can_eye10_raw
+MUJOCO_GL=cgl simgen generate $T -n 10 --workers 4 --out ~/grabette-work/sim_data/grab_coke_can_housing10_raw
 ```
 
 ## Assumptions
@@ -42,7 +42,17 @@ MUJOCO_GL=cgl simgen generate $T -n 10 --out ~/grabette-work/sim_data/grab_coke_
   (p10-p90 53.5-58.9), under the 66 mm body: the real pads are compressed (see the conversion failure).
 - **Mass 0.345 kg**: an unopened can (flat tab in every frame looked at). Not measured.
 - **Colour**: one red `rgba [0.75, 0.08, 0.10]`, by eye. The silver lid and the print are not modelled.
-- **Can pose**: fingertip-midpoint fallback for all 134 episodes. `detect:` handles boxes only.
+- **Can pose: housing fit** (`ground_pick.housing_fit`, operator decision 2026-12-03). The real
+  demos hold the can deep in the Grabette, against the housing, the distal wrapped around it. The
+  engine's fingertip-midpoint fallback (`detect:` handles boxes only) made every sim grasp a
+  fingertip grasp. The fit places the can, at the contact-frame hand pose, touching the housing
+  and the distal (both within 1 mm), worst penetration <= 0.5 mm beyond 2 mm of free pad
+  compression. At the real hold angles the rigid 66 mm can does not fit in the sim gripper (worst
+  penetration p10/p50/p90 3.0/3.7/4.7 mm; rigid housing 3.4 mm, proximal links 3.3 mm, p50). So
+  the fit opens the fingers by the smallest offset where it does, and records it per episode
+  (`grip_fit_offset_real`: p50 -0.12 rad proximal, -0.03 rad distal). 8 episodes have no fit
+  (`no_housing_fit`: 42, 142, 144, 146, 149, 150, 151, 152). The can moves 43 mm (p50) from the
+  fingertip estimate. The engine summary still labels these poses "fingertip fallback".
 - **Looks**: `realism/` is a verbatim copy of `red_cube_green_tray/realism`. Only its green-box
   sessions s1 and s2 are drawn (same room and tablecloth, checked by eye). See Looks.
 - **Lighting rig, table fallback, distractors, camera jitter**: copied from the red-cube task, not re-calibrated.
@@ -53,17 +63,26 @@ MUJOCO_GL=cgl simgen generate $T -n 10 --out ~/grabette-work/sim_data/grab_coke_
 ## Gates
 | Gate | Result | Threshold |
 |---|---|---|
-| ground kept | 134/154 = 87 % (with `ground_pick.py`; engine as is: crash, then 2/154) | >= 80 % |
-| check | 50/50 scenes | all scenes |
-| style pool | 75/134 styles (red cube: 156/163) | |
+| ground kept | 126/154 = 82 % (with `ground_pick.py` + housing fit; engine as is: crash, then 2/154) | >= 80 % |
+| check | **FAIL 48/50**: seeds 7, 39, gripper below the table at spawn (`pivot_bot_r` / tabletop, up to 5 mm). A grounded real start pose, as the solve failures below; the 12-style pool draws other scenes than before (50/50 with the fingertip pool) | all scenes |
+| style pool | **12/126 styles** (fingertip pose: 75/134; red cube: 156/163). See Pool | |
 | replay-real | not runnable: `replay.py` requires a `place` step | >= 80 % |
-| solve 1000 / 2000 | 18/20, 18/20 (floating; failures: 4 `table_penetration`) | >= 18/20 each |
+| solve 1000 / 2000 | 18/20, 18/20 (floating; failures: 1017, 2001 `table_penetration`; 1008, 2019 `not_lifted`) | >= 18/20 each |
 | solve openarm | not runnable: `embodiment 'openarm' is not implemented yet` (#29) | >= 70 % |
-| eye check (10 episodes) | 10/10 written in 10 attempts; scene plausible, can uniform red (see doubts) | by eye |
-| after conversion: one close per episode | **FAIL: 1/10** (real data: 152/154) | 10/10 |
+| eye check (10 episodes) | 10/10 written in 13 attempts. Real vs sim at the same instant (0.5 s after the distal reaches 90 % of its max): the sim can sits deep against the housing, lid seen from just above, as in the real frames | by eye |
+| after conversion: one close per episode | 10/10, 0 open events (fingertip pose: 1/10; real data: 152/154) | 10/10 |
+| held angles, proximal / distal (p50) | sim 0.47 / 0.61, real 0.67 / 0.64 (grounding `grasp_q_real`) | |
 | after conversion: rotation jumps spliced | 0 | 0 |
 
-Conversion failure, measured (4 attempts, stopped there as the rules say): the sim fingers reach the
+Pool: with the can deeper, the sim distal often hits the can top during the approach and tips it
+(traced: style 20, seed 1). Styles that never tip keep their 5/5; most lose one scene to
+`not_lifted`. Style 0 fails on its own demo lift (2.8 cm < 5 cm). Not tuned further.
+
+Held angles: the fit opens proximal by 0.12 rad, but the sim stops at proximal 0.47, 0.2 rad
+under real. The distal closes first (0.71) and the proximal stalls on the can. Same as with the
+fingertip pose (0.50 / 0.62). The pads are rigid in sim; that is the engine item below.
+
+Conversion failure with the fingertip pose (superseded by the housing fit above), measured (4 attempts, stopped there as the rules say): the sim fingers reach the
 demo squeeze (proximal ~0.70), then the closing distal pushes the proximal back to ~0.48-0.55 on a
 rigid 66 mm cylinder. The real fingers hold 0.66 / 0.68 (compliant pads). `segment_grip` needs a
 grasp held within 0.06 closure for 25 frames, so it misses the close. Drop > 0.06 closure in
@@ -80,8 +99,10 @@ resting on the table, plus plane error), and every grounded episode can be drawn
 caps solve near 92 %. The red cube has the same mechanism, at a lower rate (DECISIONS: seeds 1002, 1017).
 
 ## Open doubts
-- The viewpoint at the grasp is less top-down in sim than in real (real: lid seen from above). It
-  may come from the unmeasured unit 7c756be4 (mount, hand-eye) or from the fingertip-fallback can xy.
+- Open item for Steve (engine): the housing hulls (`grip_r`, SELF_HULLS in gen_floating_scene)
+  have contype 0, so the sim housing does not collide with the can. Nothing stops a can pushed
+  into the palm. The housing fit places it against the housing, but only the pads hold it.
+- Open item (engine): sim pads are rigid, so the sim holds 0.2 rad under the real proximal angle.
 - No nearest-style pairing: `sampling.nearest_styles` needs a target, so every pool style is drawn
   for every scene. A task-local fix (grasp turned to the scene's start -> can bearing) changed
   nothing on solve (18/20, 18/20 both ways) and was dropped.
