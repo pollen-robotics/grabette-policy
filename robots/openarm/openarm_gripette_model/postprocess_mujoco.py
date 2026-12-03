@@ -39,6 +39,7 @@ Usage (from this package directory):
 
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -61,40 +62,77 @@ def _quat_mul(a, b):
                      w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
 
 
+def _has_own_free_joint(body) -> bool:
+    return any(j.tag == "freejoint" or (j.tag == "joint" and j.get("type") == "free")
+               for j in body)
+
+
+def _strays_and_root(root_el):
+    """(root body, [stray bodies]) found by STRUCTURE, not file order.
+
+    A stray is a body carrying its own free joint that is not the model root
+    (onshape-to-robot turns an empty mate group into one; it can be nested in
+    the root or a top-level sibling of it). The root is the ONE top-level
+    body of <worldbody> left once the top-level strays (free joint, no hinge/
+    slide joint anywhere below: an empty group, not a robot) are set aside.
+    Anything else raises: guessing the root would silently keep a stray."""
+    wb = root_el.find("worldbody")
+    top = wb.findall("body")
+    def is_robot(b):
+        return any(j.get("type", "hinge") in ("hinge", "slide")
+                   for j in b.iter("joint"))
+    top_strays = [b for b in top if _has_own_free_joint(b) and not is_robot(b)]
+    roots = [b for b in top if b not in top_strays]
+    if len(roots) != 1:
+        raise ValueError(f"expected exactly one model root under <worldbody>, got "
+                         f"{[b.get('name') for b in roots]}")
+    model_root = roots[0]
+    nested = [b for b in model_root.iter("body")
+              if b is not model_root and _has_own_free_joint(b)]
+    return model_root, top_strays + nested
+
+
 def remove_free_bodies(text: str) -> str:
-    """Drop every <body> that holds its own free joint, except the root body
-    (the first body of <worldbody>), with its subtree and `<!-- Link -->`
-    comment. A text-level edit, so the rest of the file stays byte-identical."""
-    tags = list(re.finditer(r'<body\b[^>]*?(/?)>|</body>', text))
-    root_seen = False
-    spans = []                       # (start, end) of the bodies to drop
-    stack = []                       # open bodies: [start, has_free]
-    for m in tags:
-        if m.group(0).startswith("</"):
-            start, has_free, is_root = stack.pop()
-            if has_free and not is_root:
-                spans.append((start, m.end()))
+    """Drop every <body> that holds its own free joint, except the model root
+    (found by structure, see _strays_and_root), with its subtree and
+    `<!-- Link -->` comment.
+
+    The edit is textual (whole lines), so the rest of the file stays
+    byte-identical; the result is then re-parsed and must hold exactly the
+    original bodies minus the removed subtrees (raises otherwise, e.g. on a
+    compact export with several tags on one line)."""
+    tree = ET.fromstring(text.encode())
+    model_root, strays = _strays_and_root(tree)
+    if not strays:
+        return text
+    gone = {b.get("name") for s in strays for b in s.iter("body")}
+    keep = {b.get("name") for b in tree.iter("body")} - gone
+    out = text
+    for name in {s.get("name") for s in strays}:
+        m = re.search(rf'<body\b[^>]*\bname="{re.escape(name)}"[^>]*>', out)
+        if m is None:          # nested in a stray already removed
             continue
-        is_root = not root_seen
-        root_seen = True
-        if m.group(1):               # self-closing body: no joint inside
-            continue
-        # A free joint directly in this body (before its first child body).
-        nxt = re.compile(r'<body\b|</body>').search(text, m.end())
-        own = text[m.end():nxt.start() if nxt else len(text)]
-        has_free = bool(re.search(r'<freejoint\b|<joint\b[^>]*\btype="free"', own))
-        stack.append((m.start(), has_free, is_root))
-    for start, end in sorted(spans, reverse=True):
-        # keep nested spans from being removed twice
-        if any(s < start and end <= e for s, e in spans):
-            continue
-        line0 = text.rfind("\n", 0, start) + 1
-        comment = re.search(r'[ \t]*<!-- Link [^>]*-->\n[ \t]*$', text[:start])
+        # its matching </body>: count nested body tags from there
+        depth, end = 0, None
+        for t in re.finditer(r'<body\b[^>]*?(/?)>|</body>', out[m.start():]):
+            if t.group(0).startswith("</"):
+                depth -= 1
+            elif not t.group(1):
+                depth += 1
+            if depth == 0:
+                end = m.start() + t.end()
+                break
+        line0 = out.rfind("\n", 0, m.start()) + 1
+        comment = re.search(r'[ \t]*<!-- Link [^>]*-->\n[ \t]*$', out[:m.start()])
         if comment:
             line0 = comment.start()
-        line1 = text.find("\n", end)
-        text = text[:line0] + text[(line1 + 1 if line1 >= 0 else end):]
-    return text
+        line1 = out.find("\n", end)
+        out = out[:line0] + out[(line1 + 1 if line1 >= 0 else end):]
+    after = ET.fromstring(out.encode())
+    if {b.get("name") for b in after.iter("body")} != keep:
+        raise ValueError("remove_free_bodies: the line-level edit removed more than the "
+                         "stray bodies (several tags on one line?); fix by hand")
+    return out
 
 
 def camera_element(text: str, side: str):

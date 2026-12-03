@@ -3,6 +3,7 @@ stray free bodies onshape-to-robot makes from empty mate groups.
     uv run pytest robots/openarm/openarm_gripette_model/tests/test_postprocess.py
 """
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,53 @@ def test_stray_free_body_is_removed_root_kept():
     import mujoco
     m = mujoco.MjModel.from_xml_string(out)
     assert m.nbody == 3 and m.njnt == 2     # world, root, arm / root free + hinge
+
+
+def test_root_is_found_by_structure_not_file_order():
+    """A stray free group emitted BEFORE the real root (top-level sibling) is
+    removed; the root is the body that carries the robot, not the first one."""
+    stray = ('    <!-- Link flex -->\n    <body name="flex" pos="0 0 0">\n'
+             '      <freejoint name="flex_free"/>\n      <geom type="box" size="0.01 0.01 0.01"/>\n'
+             '    </body>\n')
+    text = RAW.replace("    <!-- Link root -->\n", stray + "    <!-- Link root -->\n")
+    out = pp.remove_free_bodies(text)
+    assert 'name="flex"' not in out and "Link flex" not in out
+    assert 'name="root"' in out and '<freejoint name="root"/>' in out
+    assert 'name="camera_flex_l"' not in out
+
+
+def test_two_model_roots_raise():
+    """Two top-level bodies that both carry a robot: no guessing."""
+    second = ('    <body name="other">\n      <joint name="h2" type="hinge"/>\n'
+              '      <geom type="box" size="0.01 0.01 0.01"/>\n    </body>\n')
+    text = RAW.replace("  </worldbody>", second + "  </worldbody>")
+    with pytest.raises(ValueError, match="exactly one model root"):
+        pp.remove_free_bodies(text)
+
+
+def test_compact_layout_raises_instead_of_eating_a_parent_tag():
+    """Several closing tags on one line: the line-level edit would drop the
+    parent's </body>; the re-parse check refuses it."""
+    text = RAW.replace("        </body>\n      </body>\n    </body>",
+                       "        </body>\n      </body></body>")
+    assert text != RAW
+    with pytest.raises((ValueError, ET.ParseError)):
+        pp.remove_free_bodies(text)
+
+
+L_GRABETTE = Path("/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/onshape_exports/"
+                  "2026-12-03/l_grabette/mjcf")
+
+
+@pytest.mark.skipif(not (L_GRABETTE / "export (82).zip").exists(),
+                    reason="frozen onshape export not on this machine")
+def test_real_l_grabette_raw_export_matches_the_hand_fix():
+    """The real failing export (empty free body camera_flex_l nested in the
+    root l_grip): stripping it gives the user's hand-edited robot.xml."""
+    import zipfile
+    raw = zipfile.ZipFile(L_GRABETTE / "export (82).zip").read("robot.xml").decode()
+    assert 'name="camera_flex_l"' in raw
+    assert pp.remove_free_bodies(raw) == (L_GRABETTE / "robot.xml").read_text()
 
 
 def test_no_free_body_is_a_no_op():
