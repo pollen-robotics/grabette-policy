@@ -1984,7 +1984,9 @@ def run_episode_bimanual(
                 g1, g2, _ = clamp_to_command_limits(g1, g2)
             g1, g2 = apply_grip_gain(g1, g2, grip_gain, arm["grip_ref"])
             t0 = time.perf_counter()
-            arm["gripper_stub"].SendMotorCommand(gripper_pb2.MotorCommand(
+            # Fire-and-forget, as in the async executor: two blocking round
+            # trips to the Pis over WiFi per tick overran the tick budget.
+            arm["gripper_stub"].SendMotorCommand.future(gripper_pb2.MotorCommand(
                 motor1_goal=g1, motor2_goal=g2,
                 motor1_torque_limit=grip_torque_limit, motor2_torque_limit=grip_torque_limit))
             t_grip += time.perf_counter() - t0
