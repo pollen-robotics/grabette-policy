@@ -137,3 +137,13 @@ success:
     - settled: {object: cube, vel_below: 0.02}
 embodiments: [floating, openarm]
 cameras: [wrist]
+# Task 24 (user ruling 2026-12-02): every generated episode is reachable by the OpenArm with its
+# driver limits at a placement searched per episode (arm_reach.py, Task 23's box); a draw no
+# placement reaches fails as `unreachable_arm` (the next seed is drawn); the placement is stored
+# in meta/simgen.json "arm_placement".
+arm_reachable: true
+# Task 25 (user, 2026-12-02: "the most important is to avoid collisions"): the placement must also
+# pass the OpenArm collision gate on every frame (openarm_gripette_simu.collision_gate: arm vs arm,
+# vs its base / pedestal, vs the table, with GATE_MARGIN); a draw whose reaching placements all
+# collide fails as `arm_collision` (the next seed is drawn).
+arm_collision_gate: true

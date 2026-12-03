@@ -281,9 +281,18 @@ class TaskSpec(_Model):
     success: SuccessSpec
     embodiments: list[Literal["floating", "openarm"]]
     cameras: list[Literal["wrist", "head"]]
+    # Task 24: generation keeps only the episodes the OpenArm can reach at some per-episode
+    # placement (arm_reach.py); a draw that no placement reaches fails as `unreachable_arm`
+    arm_reachable: bool = False
+    # Task 25: ... and the placement must also pass the OpenArm collision gate (arm vs arm, vs its
+    # base / pedestal, vs the table; openarm_gripette_simu.collision_gate) on every frame; a draw
+    # whose reaching placements all collide fails as `arm_collision`. Needs arm_reachable.
+    arm_collision_gate: bool = False
 
     @model_validator(mode="after")
     def _names_registered(self):
+        if self.arm_collision_gate and not self.arm_reachable:
+            raise ValueError("arm_collision_gate needs arm_reachable (it gates the placement search)")
         for call in self.solver:
             n = _call_name(call, "skill")
             if n not in SKILLS:
@@ -308,6 +317,10 @@ class TaskSpec(_Model):
             rnd.pop("look_mix", None)
         if rnd["lighting"].get("rig") is None:                 # same for an unset light rig
             rnd["lighting"].pop("rig", None)
+        if not d.get("arm_reachable"):                         # same without the reach filter
+            d.pop("arm_reachable", None)
+        if not d.get("arm_collision_gate"):                    # same without the collision gate
+            d.pop("arm_collision_gate", None)
         canon = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canon.encode()).hexdigest()[:12]
 

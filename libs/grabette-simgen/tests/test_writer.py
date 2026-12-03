@@ -223,3 +223,21 @@ def test_simgen_json_randomization_from_run_episode(generated):
     sim = json.loads((generated / "meta" / "simgen.json").read_text())
     _, _, info = run_episode(_spec(), get_embodiment("floating"), 0, grounding=_grounding(), render=False)
     assert sim["randomization"] == [info["randomization"]]
+
+
+@pytest.mark.needs_library
+def test_simgen_json_arm_placement(generated, tmp_path):
+    """Task 24: with the task's arm_reachable filter, meta/simgen.json "arm_placement" holds each
+    episode's placement search (aligned with "seeds", as run_episode's), and the grasp-projection
+    conversion carries it."""
+    from grabette_dataset_tools.grasp_projection_convert import main as convert
+    sim = json.loads((generated / "meta" / "simgen.json").read_text())
+    assert len(sim["arm_placement"]) == len(sim["seeds"]) == 1
+    _, _, info = run_episode(_spec(), get_embodiment("floating", rig=_grounding().rig), sim["seeds"][0],
+                             grounding=_grounding(), render=False)
+    assert sim["arm_placement"] == [info["arm_reach"]] and info["arm_reach"]["feasible"]
+    out = tmp_path / "gp"
+    r = CliRunner().invoke(convert, ["--src_root", str(generated), "--dst_root", str(out),
+                                     "--repo_id", "local/simgen_test_gp"])
+    assert r.exit_code == 0, r.output
+    assert json.loads((out / "meta" / "simgen.json").read_text())["arm_placement"] == sim["arm_placement"]

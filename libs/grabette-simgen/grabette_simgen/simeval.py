@@ -73,8 +73,9 @@ _T_ANCHOR = np.eye(4)
 _T_ANCHOR[:3, :3] = R_ANCHOR
 ANCHOR_POSE = np.concatenate(T_to_pose(_T_ANCHOR))     # [0,0,0,-1.209,1.209,-1.209]
 # Episodes not counted (the scene's start, not the agent): the start already penetrates the
-# table, or (OpenArm) no placement of the arm reaches it.
-INVALID_STARTS = ("start_penetration", "start_infeasible")
+# table, or (OpenArm) no placement of the arm reaches it (nominal placement: its start; per-episode
+# placement, Task 24: the seed's planned episode, `unreachable_arm`).
+INVALID_STARTS = ("start_penetration", "start_infeasible", "unreachable_arm")
 
 
 @dataclass(frozen=True)
@@ -616,6 +617,7 @@ def summarize(results: list[dict]) -> dict:
         "table_contact_successes": sum(r["success"] for r in touched),
         "invalid_start_seeds": [r["seed"] for r in results if r["reason"] == "start_penetration"],
         "infeasible_start_seeds": [r["seed"] for r in results if r["reason"] == "start_infeasible"],
+        "unreachable_arm_seeds": [r["seed"] for r in results if r["reason"] == "unreachable_arm"],
         "mean_time_s": float(np.mean([r["time_s"] for r in valid])) if n else 0.0,
         "mean_time_success_s": float(np.mean([r["time_s"] for r in valid if r["success"]])) if k else None,
         "mean_wall_s": float(np.mean([r["wall_s"] for r in results])) if results else 0.0,

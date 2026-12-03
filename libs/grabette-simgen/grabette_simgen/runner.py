@@ -50,6 +50,12 @@ LEAD_TRIM_S = 0.25
 # episode 0: "no close found"). Only the record: the simulation is unchanged.
 GRIP_NOISE_RAD = (0.0016, 0.00064)
 GRIP_NOISE_STREAM = 0x5E4      # the noise generator: default_rng([seed, GRIP_NOISE_STREAM])
+# Task 24: the failure reason of a draw no OpenArm placement reaches (spec `arm_reachable`)
+UNREACHABLE_ARM = "unreachable_arm"
+# Task 25: ... and of a draw every reaching placement of which fails the collision gate (spec
+# `arm_collision_gate`); both are rejected and redrawn
+ARM_COLLISION = "arm_collision"
+ARM_REJECTS = (UNREACHABLE_ARM, ARM_COLLISION)
 
 
 def _gripper_mesh_verts(model: mujoco.MjModel, bodies) -> list[tuple[int, np.ndarray]]:
@@ -243,27 +249,43 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     sweep to evaluate one real style; the scene is sampled as usual).
 
     Returns (record, success, info); the record's rest is trimmed (`trim_rest`);
+    with spec.arm_reachable (Task 24) the plan is first checked for an OpenArm placement
+    (arm_reach.episode_reach; with spec.arm_collision_gate, Task 25, the placement must also
+    pass the collision gate): none -> (None, False, info) with reason "unreachable_arm" (no
+    placement reaches) or "arm_collision" (every reaching one collides) and nothing simulated;
+    else the placement is in rec.meta["arm_placement"];
     info = {"predicates": {name: bool},
-    "reason": None | "table_penetration" | "gripper_blocked" | "not_lifted:<obj>" |
-        "failed:<pred>+<pred>",
+    "reason": None | "unreachable_arm" | "arm_collision" | "table_penetration" | "gripper_blocked" |
+        "not_lifted:<obj>" | "failed:<pred>+<pred>",
     "max_lift": {picked object: highest rise above its spawn z (m)},
     "max_table_penetration": max(0, table top z - lowest gripper mesh vertex z) over
         the recorded frames (30 fps), all mesh geoms incl. visual ones (m),
     "max_track_rot_deg": largest rotation between the gripper root and the plan over the
         recorded frames (deg; 0 without a named root body), see MAX_TRACK_ROT_DEG,
     "scene": JSON-able SceneSample, "randomization": JSON-able RandomizationSample,
-    "style": JSON-able SkillStyle actually used}.
+    "style": JSON-able SkillStyle actually used,
+    "arm_reach": the placement search (arm_reach.ArmReach.to_json) or None when off}.
     """
     if "head" in spec.cameras:
         raise NotImplementedError("head camera (Casquette) not implemented in v1")
     rig = getattr(emb, "rig", None)
     scene, rand, sampled = sample_episode(spec, grounding, seed, rig)
     style = sampled if style is None else style
+    plan = plan_episode(spec, scene, style, None if rig is None else rig.scene_xml)
+    reach = None
+    if spec.arm_reachable:              # Task 24: before any simulation, the plan alone decides
+        from .arm_reach import episode_reach
+        from .rig import default_rig
+        reach = episode_reach(plan, default_rig() if rig is None else rig, gate=spec.arm_collision_gate)
+        if not reach.feasible:
+            return None, False, {"predicates": {}, "reason": reach.cause, "max_lift": {},
+                                 "max_table_penetration": 0.0, "max_track_rot_deg": 0.0,
+                                 "scene": _jsonable(scene), "randomization": _jsonable(rand),
+                                 "style": _jsonable(style), "arm_reach": reach.to_json()}
 
     model, idx = build_scene(spec, emb, scene, rand)
     sim = emb.make_sim(model, look=rand.look)
     emb.reset(sim, scene)
-    plan = plan_episode(spec, scene, style, None if rig is None else rig.scene_xml)
 
     picked = [p["object"] for call in spec.solver for n, p in call.items() if n == "pick"]
     max_lift = {o: -np.inf for o in picked}
@@ -298,6 +320,8 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     ok, detail = evaluate_success(spec, sim.model, sim.data, idx)
     rec = trim_rest(rec)                 # the record only; evaluated on the full run above
     rec = add_grip_noise(rec, seed)
+    if reach is not None:
+        rec.meta["arm_placement"] = reach.to_json()
 
     reason = None
     if max_pen > MAX_TABLE_PENETRATION:
@@ -311,4 +335,4 @@ def run_episode(spec: TaskSpec, emb, seed: int, grounding=None, render: bool = T
     return rec, ok, {"predicates": detail, "reason": reason, "max_lift": max_lift,
                      "max_table_penetration": max_pen, "max_track_rot_deg": max_track,
                      "scene": _jsonable(scene), "randomization": _jsonable(rand),
-                     "style": _jsonable(style)}
+                     "style": _jsonable(style), "arm_reach": None if reach is None else reach.to_json()}

@@ -32,6 +32,15 @@ the integrator's divergence from the ideal integrated command (IK compromise / r
 unreachable), joint limits (IK limit active, driver clip), arm (non-gripper) link contacts
 with the table / objects / distractors, pedestal clearance; tracking of the control frame vs
 the integrator target (dynamics) and of the pose frame vs the policy's command.
+
+Collision gate (Task 25, openarm_gripette_simu.collision_gate, on the MEASURED arm and finger
+joints after every frame; the table plane at the placement's table height): frames closer than
+GATE_MARGIN by kind (self / body / table), the closest gap and pair, recorded and NOT terminating
+(like the gripper-table contact). The arm model's physics does not collide the robot's own links
+with each other (robot.xml collision class: contype 2, conaffinity 1), so a self- or base
+collision would pass through: when a self / body pair actually interpenetrates (hull distance
+< 0, confirmed on the exact meshes: ArmCollisionGate.mesh_distance), the episode ends with
+reason `arm_collision` (the real arm would have hit itself).
 """
 import contextlib
 import io
@@ -45,7 +54,7 @@ from .embodiments.floating import FPS, IMG_SIZE
 from .frames import pose_from_root, pose_to_T
 from .predicates import evaluate_success
 from .runner import (GRIP_NOISE_RAD, LEAD_TRIM_S, LIFT_CHECK_H, MAX_TABLE_PENETRATION, MAX_TRACK_ROT_DEG,
-                     REST_V, TABLETOP_GEOM, _gripper_mesh_verts, plan_episode, sample_episode)
+                     REST_V, TABLETOP_GEOM, UNREACHABLE_ARM, _gripper_mesh_verts, plan_episode, sample_episode)
 from .scene import build_scene
 from .simeval import (ANCHOR_POSE, EVAL_FINGER_SPEED_RAD_S, EVAL_GRIP_CAP_NM, INVALID_STARTS,
                       OBS_NOISE_STREAM, SUCCESS_HOLD_S, SimEvalEnv, _rot_deg, grip_command_real,
@@ -61,10 +70,11 @@ DRIVER_JOINTS = ("joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6
 # "unreachable": the integrator left the ideal command by more than the retargeting's pose
 # tolerances (retarget.Limits pos_tol / rot_tol_deg)
 UNREACHABLE_MM, UNREACHABLE_DEG = 10.0, 5.0
+GATE_GAP_CAP = 0.02           # m: gaps measured up to this (the gate refuses below its margin)
 IK_LIMIT_EPS = 1e-3          # rad: a commanded joint this close to its IK limit is "at the limit"
 FINGERS = ["proximal", "distal"]
 # arm flags that make a failed episode "kinematic" (OpenArmEvalEnv.arm_flags)
-KINEMATIC_FLAGS = {"frozen", "rejected", "unreachable", "driver_clip", "arm_contact", "pedestal"}
+KINEMATIC_FLAGS = {"frozen", "rejected", "unreachable", "driver_clip", "arm_contact", "pedestal", "arm_collision"}
 
 class SimArm:
     """gripette_core ArmInterface over the MuJoCo arm, with the real driver's command clips
@@ -122,11 +132,16 @@ class OpenArmEvalEnv(SimEvalEnv):
     """The OpenArm + Gripette in a generated scene, stepped one action per frame (30 Hz)."""
 
     def __init__(self, spec, emb, grounding, contract, render: bool = True, start: str = "rest",
-                 control_frame: str = "oak_l"):
+                 control_frame: str = "oak_l", stored_placements: dict | None = None):
         """start: as SimEvalEnv ("rest": the scene's start pose; "record": the generated
         record's frame 0, from the plan). control_frame: "oak_l" (the real stack) or "pose"
-        (the deltas drive the dataset pose frame on the arm)."""
+        (the deltas drive the dataset pose frame on the arm). stored_placements: {seed:
+        ArmReach json} (a replayed dataset's meta/simgen.json "arm_placement"): per_episode
+        uses these instead of searching again (placo IK differs in the last bits between
+        processes, which can change the search's answer)."""
         super().__init__(spec, emb, grounding, contract, render=render, start=start)
+        self.stored_placements = dict(stored_placements or {})
+        self.reach_source = None
         if control_frame not in ("oak_l", "pose"):
             raise ValueError(f"control_frame must be 'oak_l' or 'pose', got {control_frame!r}")
         self.control_frame = control_frame
@@ -143,20 +158,35 @@ class OpenArmEvalEnv(SimEvalEnv):
         self._R_jit = emb.camera_jitter_rotation()
         logging.getLogger("gripette_core.arm_service").setLevel(logging.CRITICAL)
         self.invalid_start = None
+        from openarm_gripette_simu.collision_gate import ArmCollisionGate
+        self._gate = ArmCollisionGate(detect=GATE_GAP_CAP)    # per-frame check, measured joints (Task 25)
 
     # --- episode ---------------------------------------------------------------
     def reset(self, seed: int, third_person: bool = False) -> dict | None:
         """Seed's scene (as generate / the floating eval), the arm placed and settled at the
         start for LEAD_TRIM_S, the server in its post-Reset state; returns the frame-0 obs, or
-        None when no placement reaches the start (invalid_start = "start_infeasible")."""
+        None when no placement reaches the start (invalid_start = "start_infeasible") or, with
+        the per-episode placement (Task 24: searched on the seed's planned episode, as
+        generation does), no placement reaches that episode ("unreachable_arm")."""
         self.close()
         scene, rand, style = sample_episode(self.spec, self.g, seed, self.rig)
         self.seed, self.invalid_start = seed, None
-        T_L_P0 = self._record_anchor(scene, style) if self.start == "record" else None
-        pl = self.placement = self.emb.place(scene, T_L_P0)
+        per_episode = getattr(self.emb, "per_episode", False)
+        plan = (plan_episode(self.spec, scene, style, self.rig.scene_xml)
+                if self.start == "record" or per_episode else None)
+        T_L_P0 = self._record_anchor(plan) if self.start == "record" else None
+        reach = None
+        self.reach_source = None
+        if per_episode:                      # Task 24: the arm placed where this seed's plan is reachable
+            from .arm_reach import ArmReach, episode_reach
+            if seed in self.stored_placements:      # the generation's own search of this episode
+                reach, self.reach_source = ArmReach.from_json(self.stored_placements[seed]), "dataset"
+            else:
+                reach, self.reach_source = episode_reach(plan, self.rig, gate=self.spec.arm_collision_gate), "search"
+        pl = self.placement = self.emb.place(scene, T_L_P0, **({"reach": reach} if per_episode else {}))
         self._init_counters()
         if not pl.feasible:
-            self.invalid_start = "start_infeasible"
+            self.invalid_start = UNREACHABLE_ARM if reach is not None and not reach.feasible else "start_infeasible"
             return None
         model, idx = build_scene(self.spec, self.emb, scene, rand)
         cam = model.camera("gripette_cam").id                # the floating jitter, same place
@@ -180,6 +210,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         self._robot_geoms = {g for g in range(m.ngeom) if m.geom_bodyid[g] in robot}
         from openarm_gripette_simu.pedestal import PedestalClearance
         self._ped = PedestalClearance(m)
+        self._gate.table_z = self.emb.table_z                # the table top in the robot base frame
         self._picked = [p["object"] for call in self.spec.solver for n, p in call.items() if n == "pick"]
         self._noise = np.random.default_rng([int(seed), OBS_NOISE_STREAM])
         self.grip_cmd = np.zeros(2)
@@ -229,14 +260,17 @@ class OpenArmEvalEnv(SimEvalEnv):
         self.arm_contact_first_s = None
         self.ped_min = np.inf
         self.ped_frames = 0
+        self.gate_frames = {}                               # kind -> frames closer than the margin
+        self.gate_min = None                                # closest gap: (m, kind, pair)
+        self.gate_first_s = None
+        self.collision = None                               # first self / body interpenetration
         self._ext = self._ext_cam = None
         self._arm = None
 
-    def _record_anchor(self, scene, style) -> np.ndarray:
-        """T_L_P of the generated record's frame 0: the plan at trim_rest's first frame
+    def _record_anchor(self, plan) -> np.ndarray:
+        """T_L_P of the generated record's frame 0: the seed's plan at trim_rest's first frame
         (LEAD_TRIM_S or the first frame moving >= REST_V), kinematically (the floating
         "record" start reaches it under physics, ~0.5 mm of weld sag apart)."""
-        plan = plan_episode(self.spec, scene, style, self.rig.scene_xml)
         n = round(LEAD_TRIM_S * FPS)
         p = np.array([plan.sample(k / FPS)[0][:3, 3] for k in range(n + 1)])
         moving = np.flatnonzero(np.linalg.norm(np.diff(p, axis=0), axis=1) * FPS >= REST_V)
@@ -296,6 +330,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         ped = self._ped.clearance(self.sim.get_arm_positions())
         self.ped_min = min(self.ped_min, ped)
         self.ped_frames += int(ped < 0.0)
+        self._gate_frame()
         pen = self._penetration()
         self.max_pen = max(self.max_pen, pen)
         if pen > MAX_TABLE_PENETRATION:
@@ -311,7 +346,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         # gripper_blocked: the gripper > 30 deg off what the arm is commanded to (its joints'
         # FK = the integrator target), i.e. pinned or twisted by a collision; arm_frozen: the
         # server's IK-jump latch (the real eval aborts the episode)
-        reason = ("arm_frozen" if self.frozen else
+        reason = ("arm_frozen" if self.frozen else "arm_collision" if self.collision is not None else
                   "gripper_blocked" if self.max_track > MAX_TRACK_ROT_DEG else None)
         success = reason is None and self._ok_run >= round(SUCCESS_HOLD_S * FPS)
         return self._obs(), success or reason is not None, {"success": success, "reason": reason,
@@ -331,9 +366,10 @@ class OpenArmEvalEnv(SimEvalEnv):
         s["arm"] = {
             "control_frame": self.control_frame,
             "placement": None if pl is None else {
-                "feasible": pl.feasible, "delta": None if pl.delta is None else list(pl.delta),
+                "nominal": self.emb.placement_name, "feasible": pl.feasible, "delta": None if pl.delta is None else list(pl.delta),
                 "corrected": pl.corrected, "reasons": pl.reasons,
-                "start_joint_margin": None if pl.chain is None else float(pl.chain.min_joint_margin)},
+                "start_joint_margin": None if pl.chain is None else float(pl.chain.min_joint_margin),
+                "per_episode": pl.reach, "per_episode_source": self.reach_source},
             "rejects": dict(self.rejects), "frozen": self.frozen,
             "cmd_divergence": {"max_mm": self.div_mm, "max_deg": self.div_deg,
                                "unreachable_frames": self.unreachable_frames},
@@ -343,6 +379,12 @@ class OpenArmEvalEnv(SimEvalEnv):
             "arm_link_contact_frames": dict(self.arm_contact), "arm_link_contact_first_s": self.arm_contact_first_s,
             "pedestal_min_clearance_mm": None if not np.isfinite(self.ped_min) else 1e3 * self.ped_min,
             "pedestal_penetration_frames": self.ped_frames,
+            "gate": {"margin_mm": 1e3 * self._gate.margin, "violation_frames": dict(self.gate_frames),
+                     "first_s": self.gate_first_s,
+                     "min_gap_mm": None if self.gate_min is None else 1e3 * self.gate_min[0],
+                     "min_gap_kind": None if self.gate_min is None else self.gate_min[1],
+                     "min_gap_pair": None if self.gate_min is None else list(self.gate_min[2]),
+                     "collision": self.collision},
             "ctrl_track_pos_mm": {"p50": q(cp, 50), "p95": q(cp, 95), "max": q(cp, 100)},
             "ctrl_track_rot_deg": {"p50": q(cr, 50), "p95": q(cr, 95), "max": q(cr, 100)},
             "flags": flags,
@@ -359,9 +401,15 @@ class OpenArmEvalEnv(SimEvalEnv):
         latch), rejected (a delta refused by the server), unreachable (integrator > 10 mm /
         5 deg off the ideal command), driver_clip (a command altered by the driver's joint
         limits or 8 deg step cap), arm_contact, pedestal (a guarded link inside the column
-        proxy); ik_limit (a joint at its IK limit) is informational: the 7-DoF IK may still
-        reach the pose, which `unreachable` measures."""
+        proxy), arm_collision (a self / body interpenetration, Task 25); ik_limit (a joint at its
+        IK limit) and gate (a frame closer than the collision gate's margin, Task 25) are
+        informational: the 7-DoF IK may still reach the pose, which `unreachable` measures; a
+        near miss is not a collision."""
         f = []
+        if self.collision is not None:
+            f.append("arm_collision")
+        if self.gate_frames:
+            f.append("gate")
         if self.frozen:
             f.append("frozen")
         if any(v for k, v in self.rejects.items()):
@@ -420,6 +468,22 @@ class OpenArmEvalEnv(SimEvalEnv):
                 s._latest_target_joints - s._current_cmd_joints)
             self._arm.send_command_rad(s._current_cmd_joints)
 
+    def _gate_frame(self) -> None:
+        """The collision gate on the measured joints of this frame (module doc)."""
+        gaps = self._gate.gaps(self.sim.get_arm_positions(), self.sim.get_joint_positions(FINGERS))
+        hit = False
+        for kind, g in gaps.items():
+            if self.gate_min is None or g.dist < self.gate_min[0]:
+                self.gate_min = (g.dist, kind, g.pair)
+            if g.dist < self._gate.margin:
+                self.gate_frames[kind] = self.gate_frames.get(kind, 0) + 1
+                hit = True
+            if kind in ("self", "body") and g.dist < 0.0 and self.collision is None \
+                    and self._gate.mesh_distance(g.pair) <= 0.0:     # the meshes, not only the hulls
+                self.collision = {"t_s": self.k / FPS, "kind": kind, "pair": list(g.pair), "dist_mm": 1e3 * g.dist}
+        if hit and self.gate_first_s is None:
+            self.gate_first_s = self.k / FPS
+
     def _arm_contacts(self) -> None:
         """Arm (non-gripper) links touching anything outside the robot this frame."""
         m, d = self.sim.model, self.sim.data
@@ -461,6 +525,18 @@ class OpenArmEvalEnv(SimEvalEnv):
         return self._ext.render().copy()
 
 
+def recorded_placements(dataset_root) -> dict:
+    """{seed: ArmReach json} of a simgen dataset's meta/simgen.json "arm_placement" (Task 24,
+    aligned with its "seeds"; empty for a dataset generated without the arm_reachable filter)."""
+    import json
+    from pathlib import Path
+    sj = json.loads((Path(dataset_root) / "meta" / "simgen.json").read_text())
+    arm = sj.get("arm_placement") or []
+    if arm and len(arm) != len(sj["seeds"]):
+        raise ValueError(f"{dataset_root}: {len(arm)} arm placements for {len(sj['seeds'])} seeds")
+    return {int(s): a for s, a in zip(sj["seeds"], arm) if a is not None}
+
+
 def summary_extra(results: list[dict]) -> dict:
     """Arm aggregates over the valid episodes: placement corrections, arm flags (all, failed),
     failure class (kinematic = a failed episode with a KINEMATIC_FLAGS flag, else physics:
@@ -479,6 +555,7 @@ def summary_extra(results: list[dict]) -> dict:
     med = (lambda xs: float(np.median(xs)) if xs else None)
     return {"arm": {
         "control_frame": valid[0]["arm"]["control_frame"] if valid else None,
+        "nominal_placement": placed[0]["arm"]["placement"].get("nominal") if placed else None,
         "placed_seeds": len(placed),
         "corrected_seeds": [r["seed"] for r in placed if r["arm"]["placement"]["corrected"]],
         "corrected_share": (sum(r["arm"]["placement"]["corrected"] for r in placed) / len(placed)) if placed else None,
@@ -491,4 +568,20 @@ def summary_extra(results: list[dict]) -> dict:
         "cmd_divergence_mm_median_of_max": med([r["arm"]["cmd_divergence"]["max_mm"] for r in valid]),
         "pedestal_min_clearance_mm": min([r["arm"]["pedestal_min_clearance_mm"] for r in valid
                                           if r["arm"]["pedestal_min_clearance_mm"] is not None], default=None),
+        # Task 25: the collision gate on the measured joints (not terminating) and the actual
+        # self / body collisions (failure `arm_collision`)
+        "gate_violation_seeds": [r["seed"] for r in valid if r["arm"].get("gate", {}).get("violation_frames")],
+        "gate_violation_kinds": _kind_counts(valid),
+        "arm_collision_seeds": [r["seed"] for r in valid if r["reason"] == "arm_collision"],
+        "gate_min_gap_mm_median": med([r["arm"]["gate"]["min_gap_mm"] for r in valid
+                                       if r["arm"].get("gate", {}).get("min_gap_mm") is not None]),
     }}
+
+
+def _kind_counts(results: list[dict]) -> dict:
+    """{kind: episodes with a gate violation of that kind}."""
+    out: dict = {}
+    for r in results:
+        for k in r["arm"].get("gate", {}).get("violation_frames", {}):
+            out[k] = out.get(k, 0) + 1
+    return out

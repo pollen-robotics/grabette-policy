@@ -8,6 +8,7 @@ import click
 import mujoco
 import numpy as np
 
+from .embodiments.openarm_placements import DEFAULT_PLACEMENT, PER_EPISODE, PLACEMENT_CHOICES, PLACEMENTS
 from .pool import WORKERS_DEFAULT, limit_process
 
 # Default `solve --min-rate` per embodiment (design doc 5.6).
@@ -27,6 +28,19 @@ def _rig_kw(grounding) -> dict:
 def main():
     """Synthetic task/data generation from Grabette datasets."""
     limit_process()                     # every command: nice, few OpenCV threads (pool.py)
+
+
+def _reach_detail(info: dict) -> str:
+    """Why no OpenArm placement reaches an `unreachable_arm` draw, or why every reaching one of
+    an `arm_collision` draw collides (arm_reach failure), else ''."""
+    f = (info.get("arm_reach") or {}).get("failure")
+    if not f:
+        return ""
+    if f.get("cause") == "arm_collision":
+        return (f": {f['n_chain_feasible']} reaching placements, all colliding {f['collision_kinds']}; "
+                f"first: step {f['fail_step']}/{f['n_steps']} ({f['reason']})")
+    return (f": furthest at step {f['fail_step']}/{f['n_steps']} ({f['reason']}), "
+            f"joints at IK limit {f['limits_at_fail'] or 'none'}")
 
 
 def _spawn_problems(model, data, idx) -> list[str]:
@@ -145,7 +159,7 @@ def generate(task: Path, n: int, embodiment: str, out: Path, repo_id: str | None
                 state["attempts"] += 1
                 if not success:
                     failures[info["reason"]] += 1
-                    click.echo(f"seed {seed}: failed ({info['reason']})")
+                    click.echo(f"seed {seed}: failed ({info['reason']}){_reach_detail(info)}")
                     continue
                 rec.meta["randomization"] = info["randomization"]   # sampled by run_episode
                 state["ok"] += 1
@@ -394,9 +408,12 @@ def track_lead(task: Path, clean_root: Path, episodes: int):
 @click.option("--min-rate", type=float, default=None,
               help="Exit 1 below this success rate [default: 0.9 floating, 0.7 openarm].")
 def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | None):
-    """Run the scripted solver on N randomized scenes; print the success rate."""
+    """Run the scripted solver on N randomized scenes; print the success rate.
+
+    With the task's arm_reachable filter, a draw no OpenArm placement reaches is rejected
+    and the next seed drawn, as generation does (listed, not counted; at most 3N draws)."""
     from .embodiments import get_embodiment
-    from .runner import run_episode
+    from .runner import ARM_REJECTS, run_episode
     from .grounding import load_grounding
     from .spec import load_task
 
@@ -404,13 +421,27 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
     grounding = load_grounding(task, spec)
     emb = get_embodiment(embodiment, **_rig_kw(grounding))
     min_rate = MIN_RATE[embodiment] if min_rate is None else min_rate
-    ok, reasons = 0, Counter()
-    for seed in range(seed0, seed0 + n):
+    ok, done, reasons, rejected, rej_causes = 0, 0, Counter(), [], Counter()
+    for seed in range(seed0, seed0 + 3 * n):
+        if done >= n:
+            break
         _, success, info = run_episode(spec, emb, seed, grounding=grounding, render=False)
+        if info["reason"] in ARM_REJECTS:
+            rejected.append(seed)
+            rej_causes[info["reason"]] += 1
+            click.echo(f"seed {seed}: rejected ({info['reason']}){_reach_detail(info)}")
+            continue
+        done += 1
         ok += success
         if not success:
             reasons[info["reason"]] += 1
             click.echo(f"seed {seed}: {info['reason']}")
+    if rejected:
+        click.echo(f"rejected draws ({dict(rej_causes)}, redrawn): {len(rejected)} {rejected}")
+    if done < n:                         # the redraws ran out: the rate would be over fewer episodes
+        click.echo(f"FAIL: only {done}/{n} episodes evaluated within {3 * n} draws "
+                   f"({len(rejected)} rejected as {' / '.join(ARM_REJECTS)})")
+        sys.exit(1)
     rate = ok / n
     click.echo(f"{spec.name} [{embodiment}] success rate: {ok}/{n} = {rate:.0%} (min {min_rate:.0%})")
     for reason, count in reasons.most_common():
@@ -449,9 +480,17 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
               show_default=True,
               help="openarm only: the frame the pose deltas drive. oak_l = the real stack (its "
                    "CONTROL_FRAME); pose = the dataset pose frame on the arm.")
+@click.option("--placement", type=click.Choice(list(PLACEMENT_CHOICES)), default=None,
+              help=f"openarm only: the robot placement (embodiments/openarm_placements.py) "
+                   f"[default: {DEFAULT_PLACEMENT}]. per_episode = per seed, where its planned episode is "
+                   f"reachable with the driver limits (arm_reach.py; with the task's arm_collision_gate "
+                   f"also collision-free; seeds no placement reaches are "
+                   f"excluded); nominal ones, one for every seed: t23 = Task 23's driver-limit-aware "
+                   f"re-search (table 0.42 m below the shoulder); t23_table034 = the same with the table "
+                   f"kept at 0.34 m; t19 = the previous one (plan Task 12 setup).")
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
-             ceiling: Path | None, embodiment: str, control_frame: str):
+             ceiling: Path | None, embodiment: str, control_frame: str, placement: str):
     """Closed-loop evaluation of a policy in TASK's generated scenes (simeval.py): success
     rate with a 95 % interval, failure reasons, mean episode time, per-episode JSON and
     sample videos."""
@@ -463,14 +502,23 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
 
     if (checkpoint is None) == (replay_root is None):
         raise click.UsageError("give exactly one of --checkpoint / --replay")
+    if placement is not None and embodiment != "openarm":
+        click.echo(f"note: --placement is ignored with --embodiment {embodiment}")
+    placement = placement or DEFAULT_PLACEMENT
     spec = load_task(task)
     grounding = load_grounding(task, spec)
-    emb = get_embodiment(embodiment, **_rig_kw(grounding))
+    emb = get_embodiment(embodiment, **_rig_kw(grounding),
+                         **({"placement": placement} if embodiment == "openarm" else {}))
     if embodiment == "openarm":
-        from .simeval_openarm import OpenArmEvalEnv
+        from .simeval_openarm import OpenArmEvalEnv, recorded_placements
+        stored = {}
+        if replay_root is not None and placement == PER_EPISODE:
+            # the generation's per-episode placements (spec arm_reachable), reused as recorded
+            stored = recorded_placements(replay_root)
+            click.echo(f"per_episode placement: {len(stored)} recorded in the dataset, the other seeds searched")
 
         def make_env(*args, **kw):
-            return OpenArmEvalEnv(*args, control_frame=control_frame, **kw)
+            return OpenArmEvalEnv(*args, control_frame=control_frame, stored_placements=stored, **kw)
     else:
         make_env = simeval.SimEvalEnv
     extra = {}
@@ -507,7 +555,9 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
                        f"(>= {simeval.EVAL_SEED0}); generation/training seeds start at 0")
         timeout = simeval.TIMEOUT_S if timeout_s is None else timeout_s
         env = make_env(spec, emb, grounding, contract)
-    click.echo(f"embodiment: {embodiment}" + (f" (control frame {control_frame})" if embodiment == "openarm" else ""))
+    click.echo(f"embodiment: {embodiment}" + (f" (control frame {control_frame}, placement {placement} "
+                                              f"{PLACEMENTS.get(placement, '(searched per seed)')})"
+                                              if embodiment == "openarm" else ""))
     click.echo(f"contract: image {contract.image_hw}, gripper "
                f"{'(strategy, closure)' if contract.projection is not None else 'raw angles'}, "
                f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses")
@@ -539,6 +589,8 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
                    f"as table_penetration): {s['invalid_start_seeds']}")
     if s["infeasible_start_seeds"]:
         click.echo(f"  not counted (no arm placement reaches the start): {s['infeasible_start_seeds']}")
+    if s.get("unreachable_arm_seeds"):
+        click.echo(f"  not counted (no arm placement reaches the planned episode): {s['unreachable_arm_seeds']}")
     if "arm" in s:
         a = s["arm"]
         click.echo(f"  arm: placement corrected on {len(a['corrected_seeds'])}/{a['placed_seeds']} seeds; "
