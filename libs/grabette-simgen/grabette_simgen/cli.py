@@ -43,6 +43,23 @@ def _reach_detail(info: dict) -> str:
             f"joints at IK limit {f['limits_at_fail'] or 'none'}")
 
 
+def _off_visible_table(spec, scene, look) -> list[str]:
+    """Task objects whose centre is outside the VISIBLE table: a from_demos look's table_rect
+    (estimated from the demos of the task that built it), else task.yaml's table. The
+    colliding table can be larger (scene.build_scene), so such an object rests on an
+    invisible surface and looks like it floats (grab_coke_can borrowed another task's looks:
+    3/10 cans off the visible table)."""
+    from .scene import default_table_rect
+    x0, x1, y0, y1 = default_table_rect(spec) if look is None else look["table_rect"]
+    out = []
+    for name in spec.objects:
+        x, y, _ = scene.poses[name]
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            out.append(f"'{name}' at ({x:.3f}, {y:.3f}) outside the visible table "
+                       f"[{x0:.3f}, {x1:.3f}] x [{y0:.3f}, {y1:.3f}]")
+    return out
+
+
 def _spawn_problems(model, data, idx) -> list[str]:
     """Contacts at spawn: any interpenetration, or a task object touching anything but the table."""
     owner = {g: name for name, gs in idx.geoms.items() for g in gs}
@@ -69,7 +86,8 @@ def _object_speed(model, data, body: int) -> float:
 @click.option("--seeds", default=50, show_default=True, help="Number of random scenes.")
 @click.option("--embodiment", default="floating", show_default=True)
 def check(task: Path, seeds: int, embodiment: str):
-    """Schema, compile, and a 1 s settle without spawn contacts over SEEDS scenes."""
+    """Schema, compile, task objects on the visible table, and a 1 s settle without spawn
+    contacts over SEEDS scenes."""
     from .embodiments import get_embodiment
     from .randomize import sample_randomization
     from .runner import rig_mounts
@@ -91,7 +109,7 @@ def check(task: Path, seeds: int, embodiment: str):
         model, idx = build_scene(spec, emb, scene, rand)
         sim = emb.make_sim(model, look=rand.look)
         emb.reset(sim, scene)                   # gripper at the start pose, mj_forward
-        problems = _spawn_problems(model, sim.data, idx)
+        problems = _spawn_problems(model, sim.data, idx) + _off_visible_table(spec, scene, rand.look)
         for _ in range(round(CHECK_SETTLE_S / model.opt.timestep)):
             sim.step()
         mujoco.mj_forward(model, sim.data)
