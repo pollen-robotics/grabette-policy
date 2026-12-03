@@ -53,8 +53,12 @@ MUJOCO_GL=cgl simgen generate $T -n 10 --workers 4 --out ~/grabette-work/sim_dat
   (`grip_fit_offset_real`: p50 -0.12 rad proximal, -0.03 rad distal). 8 episodes have no fit
   (`no_housing_fit`: 42, 142, 144, 146, 149, 150, 151, 152). The can moves 43 mm (p50) from the
   fingertip estimate. The engine summary still labels these poses "fingertip fallback".
-- **Looks**: `realism/` is a verbatim copy of `red_cube_green_tray/realism`. Only its green-box
-  sessions s1 and s2 are drawn (same room and tablecloth, checked by eye). See Looks.
+- **Looks: library only** (operator, 2026-12-03). The green-box looks borrowed from
+  `red_cube_green_tray/realism` (s1, s2) show the red-cube room's table, estimated from the
+  red-cube demos: 3/10 generated cans (seeds 3, 6, 9) stood off it, on the invisible colliding
+  table, and appeared to float (10/50 `check` scenes, caught by the engine check added in
+  `fix/simgen-check-visible-table`). Library looks show task.yaml's table: 0/50. `realism/` is kept
+  but no longer drawn. Style pool rerun: 12/126, unchanged. See Looks below.
 - **Lighting rig, table fallback, distractors, camera jitter**: copied from the red-cube task, not re-calibrated.
 - **Success**: `lifted` 5 cm (the engine's own `not_lifted` height) and `grasped`.
 - **Language**: `grab-coke-can`, the dataset string verbatim. It is a slug, not an instruction
