@@ -14,8 +14,6 @@ import numpy as np
 
 from gripette_core.proto import gripper_pb2, gripper_pb2_grpc
 
-from .simulation import GRIPPER_JOINT_NAMES
-
 logger = logging.getLogger(__name__)
 
 STREAM_HZ = 30  # matches the real Grabette stream / training data FPS
@@ -44,10 +42,15 @@ class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
         self._server = server  # SimulationServer, for get_camera_frame()
         self._lock = lock
         self._start_time = start_time
-        # The model's spelling of (proximal, distal). A Simulation carries it;
-        # a sim double without the attribute gets the unprefixed default.
-        self._gripper_joints = list(getattr(sim, "gripper_joint_names",
-                                            GRIPPER_JOINT_NAMES))
+        # The scene's spelling of (proximal, distal), from the sim itself
+        # (Simulation.gripper_joint_names: unprefixed for the reBot, r_* for the
+        # OpenArm). No fallback: a sim without it must say so, not silently
+        # drive another model's names.
+        if not hasattr(sim, "gripper_joint_names"):
+            raise AttributeError(
+                f"{type(sim).__name__} has no gripper_joint_names; GripperServicer "
+                "needs the scene's finger joint names (Simulation sets them)")
+        self._gripper_joints = list(sim.gripper_joint_names)
 
     def _get_motor_positions(self):
         """Report the proximal/distal gripper actual POSITION (qpos, rad), in

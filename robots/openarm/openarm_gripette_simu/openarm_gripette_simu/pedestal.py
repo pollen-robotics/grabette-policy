@@ -31,6 +31,14 @@ PEDESTAL_ACTIVE_BODIES = tuple(names.link(SIDE, b) for b in (
 ))
 
 
+def _id(model, objtype, name: str) -> int:
+    """mj_name2id that raises instead of returning -1."""
+    i = mujoco.mj_name2id(model, objtype, name)
+    if i < 0:
+        raise ValueError(f"PedestalClearance: {name!r} not found in the model")
+    return i
+
+
 class PedestalClearance:
     """Min distance from the guarded arm links to the pedestal box, for a given
     7-DOF arm config. Disabled (returns +inf) if the model has no pedestal_box."""
@@ -42,19 +50,19 @@ class PedestalClearance:
         if not self.enabled:
             self.arm_geom_ids = []
             return
-        active = {mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, b)
-                  for b in PEDESTAL_ACTIVE_BODIES}
-        active.discard(-1)
+        # Every name must resolve: a missing body would silently drop out of
+        # the guard, and mj_name2id's -1 would index the LAST joint.
+        active = {_id(model, mujoco.mjtObj.mjOBJ_BODY, b) for b in PEDESTAL_ACTIVE_BODIES}
         # COLLISION geoms (contype/conaffinity != 0) of the active links only.
         self.arm_geom_ids = [g for g in range(model.ngeom)
                              if model.geom_bodyid[g] in active
                              and (model.geom_contype[g] or model.geom_conaffinity[g])]
         # Scratch MjData for FK-only evaluation (no physics, no live-state touch).
         self._data = mujoco.MjData(model)
-        self._qadr = [model.jnt_qposadr[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, n)]
+        self._qadr = [model.jnt_qposadr[_id(model, mujoco.mjtObj.mjOBJ_JOINT, n)]
                       for n in ARM_JOINT_NAMES]
         self._mimic_qadr = model.jnt_qposadr[
-            mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, WRIST_ROLL_MIMIC)]
+            _id(model, mujoco.mjtObj.mjOBJ_JOINT, WRIST_ROLL_MIMIC)]
         self._wrist_roll_idx = ARM_JOINT_NAMES.index(WRIST_ROLL)
 
     def clearance(self, arm_joints) -> float:

@@ -36,12 +36,18 @@ class StartCollisionChecker:
         self._fj = self._m.joint("grabette_freejoint").qposadr[0]
         self._margin = float(margin)
         self._tip_clearance = float(tip_clearance)
-        # Tip frames (if present): reject starts where a fingertip is below the
-        # table top by less than tip_clearance. The mesh-vs-footprint test below
-        # misses a tip hanging just past the table EDGE (no box under it), which
-        # still reads as a "low" start; this catches those too.
-        self._tip_ids = [self._m.site(n).id for n in tip_sites
-                         if mujoco.mj_name2id(self._m, mujoco.mjtObj.mjOBJ_SITE, n) >= 0]
+        # Tip frames: reject starts where a fingertip is below the table top by
+        # less than tip_clearance. The mesh-vs-footprint test below misses a tip
+        # hanging just past the table EDGE (no box under it), which still reads
+        # as a "low" start; this catches those too. Every listed site must
+        # exist (a missing one used to be skipped silently); pass
+        # tip_sites=() to disable the tip check explicitly.
+        missing = [n for n in tip_sites
+                   if mujoco.mj_name2id(self._m, mujoco.mjtObj.mjOBJ_SITE, n) < 0]
+        if missing:
+            raise ValueError(f"StartCollisionChecker: tip sites {missing} not in "
+                             f"{scene_xml}; pass tip_sites=() to disable the check")
+        self._tip_ids = [self._m.site(n).id for n in tip_sites]
 
         # Table box footprint + top surface (world frame; static geometry, so
         # read once after a forward pass).
