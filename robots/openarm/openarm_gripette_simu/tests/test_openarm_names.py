@@ -294,12 +294,78 @@ def test_no_openarm_name_literal_outside_the_registry():
 # --------------------------------------------------------------------------- #
 
 REF = REPO / "robots/openarm/openarm_gripette_model/tests/reference"
-# Tolerances for a run inside pytest, on any machine: fresh-process builds on
-# the reference machine are bit-identical (gate.py checks that), but placo IK
-# carries process-global state (~1e-11 rad) and other CPUs may round FK/physics
-# differently.
-ATOL = {"repo/ik/": 1e-8, "sim/": 1e-6}
-ATOL_DEFAULT = 1e-12
+# Tolerances for a run inside pytest, on ANY machine (CI: other CPU, Mesa).
+# The exact proofs are machine-independent or local: the pure-XML comparison
+# below (exact) and gate.py (bitwise, old vs new tree side by side). Numbers
+# here only need to catch a real model change (mm / mrad scale) without
+# flaking on rounding: placo IK moves ~1e-10 rad with its process context,
+# mesh-derived MuJoCo quantities and a 1500-step contact sim can round
+# differently on another CPU.
+ATOL = {"repo/ik/": 1e-6, "sim/": 1e-5}
+ATOL_DEFAULT = 1e-9
+SUMMARY_RTOL, SUMMARY_ATOL = 1e-9, 1e-12
+# Attributes that carry a model NAME (the only values the rename may change).
+NAME_ATTRS = {"name", "link", "joint", "joint1", "joint2", "body1", "body2",
+              "site", "body", "target", "camera", "tendon"}
+
+
+def _walk(e, path="", out=None):
+    out = [] if out is None else out
+    out.append((path + "/" + e.tag, dict(e.attrib), (e.text or "").strip()))
+    for i, c in enumerate(e):
+        _walk(c, f"{path}/{e.tag}[{i}]", out)
+    return out
+
+
+@pytest.mark.parametrize("fname", ["robot.urdf", "robot.xml"])
+def test_model_files_differ_from_pre_rename_only_in_mapped_names(fname):
+    """Exact and machine-independent: robot.urdf / robot.xml vs the committed
+    pre-rename copies (309f158, tests/reference/model_before/). Same element
+    tree (tags, order, text, attribute keys), every attribute value identical
+    except name-carrying ones, which must be old -> new through RIGHT_ALIASES,
+    and no old name survives. This is the "geometry untouched" proof (limits,
+    efforts, inertias, axes, mimic multiplier, mesh poses...).
+    A geometry step (new Onshape export) must replace model_before on purpose."""
+    from openarm_gripette_model import OPENARM_RIGHT_DIR
+    old = _walk(ET.parse(REF / "model_before" / fname).getroot())
+    new = _walk(ET.parse(OPENARM_RIGHT_DIR / fname).getroot())
+    assert len(old) == len(new)
+    renamed = 0
+    for (po, ao, to), (pn, an, tn) in zip(old, new):
+        assert (po, to, set(ao)) == (pn, tn, set(an)), po
+        for k, v in ao.items():
+            if an[k] == v:
+                continue
+            assert k in NAME_ATTRS and names.RIGHT_ALIASES.get(v) == an[k], (po, k, v, an[k])
+            renamed += 1
+    assert renamed > 0
+    survivors = [(p, k, v) for p, a, _ in new for k, v in a.items()
+                 if k in NAME_ATTRS and v in names.RIGHT_ALIASES]
+    assert not survivors, survivors
+
+
+def _assert_summary_close(a, b, path=""):
+    """Model summary: structure and names exact, float values (stored as
+    repr strings) within SUMMARY_RTOL / SUMMARY_ATOL."""
+    assert type(a) is type(b), path
+    if isinstance(a, dict):
+        assert set(a) == set(b), path
+        for k in a:
+            _assert_summary_close(a[k], b[k], f"{path}/{k}")
+    elif isinstance(a, list):
+        assert len(a) == len(b), path
+        for i, (x, y) in enumerate(zip(a, b)):
+            _assert_summary_close(x, y, f"{path}[{i}]")
+    elif isinstance(a, str):
+        try:
+            fa, fb = float(a), float(b)
+        except ValueError:
+            assert a == b, path
+            return
+        assert np.isclose(fa, fb, rtol=SUMMARY_RTOL, atol=SUMMARY_ATOL) or (
+            np.isnan(fa) and np.isnan(fb)), (path, a, b)
+    else:
+        assert a == b, path
 
 
 def test_snapshot_matches_the_pre_rename_reference():
@@ -321,4 +387,4 @@ def test_snapshot_matches_the_pre_rename_reference():
     for k, v in after_a.items():
         atol = next((t for pre, t in ATOL.items() if k.startswith(pre)), ATOL_DEFAULT)
         np.testing.assert_allclose(v, before_a[mapped[k]], rtol=0, atol=atol, err_msg=k)
-    assert snapshot.map_names(before_s, m) == after_s
+    _assert_summary_close(snapshot.map_names(before_s, m), after_s)
