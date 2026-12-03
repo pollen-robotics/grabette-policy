@@ -14,10 +14,17 @@ An arm binds its two values once:
 from gripette_sim.camera import FisheyeCamera
 from gripette_sim.gripper_service import GripperServicer
 from gripette_sim.lift_tracker import LIFT_SUCCESS_THRESHOLD, LiftTracker
-from gripette_sim.simulation import GRIPETTE_CAM, GRIPPER_JOINT_NAMES, Simulation
+from gripette_sim.simulation import (
+    CAMERA_SITE,
+    GRIPETTE_CAM,
+    GRIPPER_JOINT_NAMES,
+    Simulation,
+    camera_id,
+)
 
 __all__ = [
     "ArmSimulation",
+    "CAMERA_SITE",
     "FisheyeCamera",
     "GRIPETTE_CAM",
     "GRIPPER_JOINT_NAMES",
@@ -25,6 +32,7 @@ __all__ = [
     "LIFT_SUCCESS_THRESHOLD",
     "LiftTracker",
     "Simulation",
+    "camera_id",
 ]
 
 
@@ -40,8 +48,15 @@ class ArmSimulation(Simulation):
     ARM_JOINT_NAMES: list[str] = []
     DEFAULT_SCENE = None
     MIMIC_JOINTS: dict[str, str] = {}
+    # The model's spelling of the Gripette names (defaults: unprefixed).
+    GRIPPER_JOINT_NAMES: list[str] = GRIPPER_JOINT_NAMES
+    CAMERA_SITE: str = CAMERA_SITE
+    CAMERA_NAME: str = GRIPETTE_CAM
 
-    def __init__(self, scene_xml=None):
+    def __init__(self, scene_xml=None, *, camera_name: str | None = None):
+        """`camera_name` overrides CAMERA_NAME for a scene that defines its
+        own camera (e.g. the OpenArm class on the free-floating Grabette
+        scene, whose camera is the unprefixed gripette_cam)."""
         if not self.ARM_JOINT_NAMES:
             raise TypeError(
                 f"{type(self).__name__} must set ARM_JOINT_NAMES; without it "
@@ -52,4 +67,7 @@ class ArmSimulation(Simulation):
             arm_joint_names=self.ARM_JOINT_NAMES,
             default_scene=self.DEFAULT_SCENE,
             mimic_joints=self.MIMIC_JOINTS,
+            gripper_joint_names=self.GRIPPER_JOINT_NAMES,
+            camera_site=self.CAMERA_SITE,
+            camera_name=camera_name or self.CAMERA_NAME,
         )

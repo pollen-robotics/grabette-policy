@@ -1,10 +1,11 @@
 """Placo-based kinematics for a Gripette-equipped arm.
 
 Arm-agnostic: everything specific to a robot (URDF, joint names, the extra
-DOFs the IK must not drive) is supplied as an `ArmSpec`. The frame names are
-NOT parameterised, because they come from the Gripette itself — the same
-physical gripper on every arm — and the whole point of this package is that
-both arms present the same control frame to the policy.
+DOFs the IK must not drive, the frame names) is supplied as an `ArmSpec`. The
+frames are the same PHYSICAL Gripette frames on every arm, so both arms present
+the same control frame to the policy; only their spelling is per model (the
+OpenArm prefixes them by side, issue #42). The module constants below are the
+unprefixed spelling, and the `ArmSpec` defaults.
 
 Forward and inverse kinematics only. No physics, no simulation, no MuJoCo:
 the real-hardware drivers import this on machines where the simulation stack
@@ -16,8 +17,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import placo
 
-# Frame names. These are Gripette frames, identical on every arm that carries
-# one, so they are constants rather than part of the ArmSpec.
+# Default (unprefixed) Gripette frame names, as the reBot model spells them.
+# A model that spells them differently sets them in its ArmSpec.
 CAMERA_FRAME = "camera"
 GRIPPER_FRAME = "gripper_center"
 OAKL_FRAME = "oak_l"   # SLAM / control frame the grasp trajectory commands
@@ -61,12 +62,18 @@ class ArmSpec:
             roll, SIM-1).
         joint_limits: (joint, lo, hi) IK limit overrides in rad, tighter than
             the URDF, e.g. when the real driver clips a joint harder.
+        camera_frame, gripper_frame, control_frame: the model's spelling of
+            the Gripette camera, palm (gripper_center) and SLAM/control
+            (oak_l) frames. Default to the unprefixed module constants.
     """
     model_dir: str
     joint_names: tuple[str, ...]
     masked_dofs: tuple[str, ...] = field(default=())
     mimic_joints: tuple[tuple[str, str, float], ...] = field(default=())
     joint_limits: tuple[tuple[str, float, float], ...] = field(default=())
+    camera_frame: str = CAMERA_FRAME
+    gripper_frame: str = GRIPPER_FRAME
+    control_frame: str = CONTROL_FRAME
 
 
 class Kinematics:
@@ -123,28 +130,32 @@ class Kinematics:
         # orientation is achievable. Placo's FrameTask.configure takes
         # (name, type, position_weight, orientation_weight).
         self.robot.update_kinematics()
-        T_cam = self.robot.get_T_world_frame(CAMERA_FRAME)
-        self._frame_task = self.solver.add_frame_task(CAMERA_FRAME, T_cam)
-        self._frame_task.configure(CAMERA_FRAME, "soft", position_weight, orientation_weight)
+        cam = spec.camera_frame
+        T_cam = self.robot.get_T_world_frame(cam)
+        self._frame_task = self.solver.add_frame_task(cam, T_cam)
+        self._frame_task.configure(cam, "soft", position_weight, orientation_weight)
 
         # Fixed offsets to the camera frame (the solver always tasks the camera),
         # so targets given in other frames can be converted to a camera target.
-        T_grip = self.robot.get_T_world_frame(GRIPPER_FRAME)
+        T_grip = self.robot.get_T_world_frame(spec.gripper_frame)
         self._T_grip_to_cam = np.linalg.inv(T_grip) @ T_cam
-        T_oakl = self.robot.get_T_world_frame(OAKL_FRAME)
+        T_oakl = self.robot.get_T_world_frame(spec.control_frame)
         self._T_oakl_to_cam = np.linalg.inv(T_oakl) @ T_cam
 
-    def forward(self, joint_positions: np.ndarray, frame: str = CONTROL_FRAME) -> np.ndarray:
+    def forward(self, joint_positions: np.ndarray, frame: str | None = None) -> np.ndarray:
         """Compute a frame's pose from arm joint positions.
 
         Args:
             joint_positions: array of arm joint angles (rad), one per
                 `spec.joint_names`, in that order.
-            frame: frame name to compute FK for (default: CONTROL_FRAME).
+            frame: frame name to compute FK for (default: the spec's
+                control frame).
 
         Returns:
             4x4 homogeneous transform (world -> frame).
         """
+        if frame is None:
+            frame = self.spec.control_frame
         self._set_arm_joints(joint_positions)
         self.robot.update_kinematics()
         return self.robot.get_T_world_frame(frame).copy()
@@ -154,7 +165,7 @@ class Kinematics:
         target_pose: np.ndarray,
         current_joint_positions: np.ndarray | None = None,
         n_iter: int = 500,
-        frame: str = CONTROL_FRAME,
+        frame: str | None = None,
     ) -> np.ndarray:
         """Solve IK for a target pose of the given frame.
 
@@ -163,22 +174,24 @@ class Kinematics:
             current_joint_positions: optional starting config, one per
                 `spec.joint_names`. If None, uses the robot's current state.
             n_iter: number of solver iterations.
-            frame: which frame to target ('camera', 'gripper_center' or
-                   'oak_l'). Non-camera targets are converted to camera
-                   targets internally.
+            frame: which frame to target: the spec's camera, gripper or
+                   control frame (default: control). Non-camera targets are
+                   converted to camera targets internally.
 
         Returns:
             array of arm joint angles (rad), one per `spec.joint_names`.
         """
+        if frame is None:
+            frame = self.spec.control_frame
         if current_joint_positions is not None:
             self._set_arm_joints(current_joint_positions)
             self.robot.update_kinematics()
 
         # Convert a target given in another frame to the camera target the
         # solver tasks, using the fixed offset for that frame.
-        if frame == GRIPPER_FRAME:
+        if frame == self.spec.gripper_frame:
             cam_target = target_pose @ self._T_grip_to_cam
-        elif frame == OAKL_FRAME:
+        elif frame == self.spec.control_frame:
             cam_target = target_pose @ self._T_oakl_to_cam
         else:
             cam_target = target_pose
