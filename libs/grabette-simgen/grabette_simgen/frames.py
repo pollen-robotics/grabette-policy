@@ -102,7 +102,7 @@ def camera_in_pose_frame(scene_xml, t_off, rotvec_deg) -> np.ndarray:
     """Y = T_P_cam (4,4): the wrist camera's nominal optical frame (`WRIST_CAMERA`, no cam0 mount
     rotation, no jitter) in the pose frame P of the floating scene `scene_xml` with the
     pose-origin correction (t_off, rotvec_deg): T_P_D . T_D_cam, D = grabette_root. The camera
-    the OpenArm's `camera` site matches (embodiments.openarm.control_from_pose_frame).
+    the OpenArm's `camera` site matches in P to 0.03 mm (tests/test_action_frame.py).
     Arguments hashable (str / tuples): cached. Callers must not modify the result."""
     m = mujoco.MjModel.from_xml_path(str(scene_xml))
     d = mujoco.MjData(m)

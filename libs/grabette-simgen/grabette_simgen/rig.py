@@ -38,6 +38,7 @@ model name. names.SCENE_ROOT_FRAME maps it to the model frame its floating scene
 the same physical point as before #42 (so every stored root pose, correction and dataset stays
 valid as is), r_dcam_right for "dcam_left".
 """
+import dataclasses
 import json
 import logging
 from dataclasses import dataclass, field
@@ -62,6 +63,42 @@ SCENES = {
     "dcam_left": ASSETS / "grabette_right_dcam_left" / "grabette_grasp.xml",
     "oak_l": ASSETS / "grabette_right_oak_l" / "grabette_grasp.xml",
 }
+# THE per-rig pose-frame constants (#42 S1 fix 1: never assume a rig's poses are P).
+# rig id -> the pose frame of its dataset poses, as openarm_gripette_simu.pose_frames tags it
+# (meta/pose_frame.json; replay_dataset converts with it):
+# * "dcam_left": its pose frame (the scene root . the hand-eye correction) IS the arm's control
+#   frame P (r_dcam_left . control_frame.py offset) to 0.028 mm / 0.001 deg, the CAD height
+#   difference of the two Orbbec eyes (tests/test_model_update.py::test_simgen_P_is_the_arm_P);
+# * "oak_l": no correction, so its pose frame is its scene root, the OAK-era CAD oak_l; the
+#   vendored scene's grip pose in that root is verbatim N2's "cad_oak_l" one
+#   (test_model_update::test_oak_l_rig_frame_is_cad_oak_l).
+POSE_FRAME_TAG = {"dcam_left": "P", "oak_l": "cad_oak_l"}
+
+
+def pose_frame_tag(rig: "Rig") -> str:
+    """The pose-frame tag of `rig`'s dataset poses (POSE_FRAME_TAG). ValueError for a rig id it
+    does not know, or a rig only assumed (a grounding without meta.rig): never guessed."""
+    if rig.pose_frame_assumed:
+        raise ValueError("the grounding has no rig (meta.rig): its pose frame is only ASSUMED oak_l "
+                         "(rig.rig_from_meta(None)); the conversion to the arm's frame P and the dataset "
+                         "pose-frame tag need a known rig: re-run `simgen ground` (it stores meta.rig)")
+    if rig.pose_frame not in POSE_FRAME_TAG:
+        raise ValueError(f"rig {rig.pose_frame!r}: no known pose frame (known: {sorted(POSE_FRAME_TAG)}); "
+                         f"add it to rig.POSE_FRAME_TAG with its relation to P")
+    return POSE_FRAME_TAG[rig.pose_frame]
+
+
+def P_in_pose_frame(rig: "Rig") -> np.ndarray:
+    """(4,4) T_<rig pose frame>_P: the arm's control frame P in `rig`'s pose frame, the ONE
+    per-rig constant every arm path uses (T_L_P = T_L_rigpose . this): identity for dcam_left,
+    N2's cad_oak_l -> P (pose_frames.to_current_frame) for oak_l. Refuses like pose_frame_tag."""
+    from openarm_gripette_simu.pose_frames import CURRENT_POSE_FRAME, to_current_frame
+    tag = pose_frame_tag(rig)
+    if tag == CURRENT_POSE_FRAME:                   # exactly the identity (not 1e-18 noise)
+        return np.eye(4)
+    return to_current_frame(np.eye(4), tag)
+
+
 # metadata.json `depth_camera.model` -> pose frame; missing / unknown model = OAK era.
 DEPTH_MODEL_FRAME = {"gemini305": "dcam_left", "oakd": "oak_l"}
 
@@ -148,6 +185,9 @@ class Rig:
     pose_origin_rotvec_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     cam0_time_offset_s: float = 0.0
     cam0_mount_rotvec_deg: dict = field(default_factory=dict, hash=False)
+    # True for a grounding written before rigs existed (rig_from_meta(None)): its pose frame is
+    # only ASSUMED oak_l, so pose_frame_tag / P_in_pose_frame refuse it (#42 S1 fix 1)
+    pose_frame_assumed: bool = False
 
     def cam0_mount(self, device_id) -> tuple[float, float, float]:
         """cam0 mount rotvec (deg, nominal optical frame) of unit `device_id`; the nominal
@@ -237,7 +277,7 @@ def rig_from_meta(meta: dict | None) -> Rig:
     """Rig stored in a grounding's meta (`Rig.to_meta`); None = a grounding written
     before rigs existed, whose poses were taken as oak_l (vendored intrinsics)."""
     if meta is None:
-        return make_rig("oak_l", cam0_mount_rotvec_deg={})
+        return dataclasses.replace(make_rig("oak_l", cam0_mount_rotvec_deg={}), pose_frame_assumed=True)
     # missing keys = a grounding written before the correction / time offset / mounts existed
     return make_rig(meta["pose_frame"], meta["intrinsics"], meta.get("intrinsics_source"),
                     meta.get("pose_origin_offset_m", (0.0, 0.0, 0.0)),

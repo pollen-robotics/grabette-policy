@@ -115,7 +115,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         raise ValueError(f"unknown action_frame {action_frame!r} (known: {ACTION_FRAMES})")
     out_dir = Path(out_dir)
     ds = None
-    seeds, per_episode, pose_frames, offsets, rotvecs = [], [], set(), set(), set()
+    seeds, per_episode, pose_frames, offsets, rotvecs, tags = [], [], set(), set(), set(), set()
     for rec in records:
         if ds is None:
             ds = LeRobotDataset.create(
@@ -153,6 +153,7 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         pose_frames.add(rec.meta.get("pose_frame"))
         offsets.add(offset)
         rotvecs.add(rotvec)
+        tags.add(rec.meta.get("pose_frame_tag"))
     if ds is None:
         raise ValueError("no episodes to write")
     ds.finalize()
@@ -175,11 +176,12 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         "failures": failures or {},
         **arm,
     }, indent=2, default=_json_default) + "\n")
-    if action_frame == "P":
-        # the pose channels are the data pose frame P: #42 N2's sidecar, read by
-        # openarm_gripette_simu (replay_dataset, pose_frames.dataset_pose_frame)
+    if action_frame == "P" and len(tags) == 1 and None not in tags:
+        # the pose channels are the rig's pose frame (rig.POSE_FRAME_TAG: "P" for dcam_left,
+        # "cad_oak_l" for oak_l): #42 N2's sidecar, read by openarm_gripette_simu (replay_dataset,
+        # pose_frames.dataset_pose_frame). Mixed, unknown or assumed rigs: no tag (never guessed).
         from openarm_gripette_simu.pose_frames import write_pose_frame
-        write_pose_frame(out_dir, "P")
+        write_pose_frame(out_dir, tags.pop())
     return out_dir
 
 

@@ -4,7 +4,13 @@ so the CLI can list them without importing the simulator.
 The real setup (plan Task 12: /home/steve/grabette-work/put_red_cube_green_box/pipeline/jointspace/meta/
 retarget.json, the joint-space conversion of the red-cube data): table top 0.34 m below the shoulder pitch
 axis, nominal anchor (x, y, psi) = (0.1375 m, -0.2 m, 15 deg) in the robot base frame.
+
+The ANCHOR (the frame whose frame-0 pose (x, y, psi) places) is the pre-#42 control frame, the CAD oak_l:
+every placement below and the per-episode search box (arm_reach.BOX) were tuned with it. #42 S1 (ruling: no
+behaviour change in the model update) keeps it although the arm's control frame is now P: see
+anchor_in_control. Re-anchoring the placements on P is a possible later decision.
 """
+import functools
 TABLE_BELOW_SHOULDER = 0.34
 NOMINAL_XY_PSI = (0.1375, -0.2, 15.0)
 # (table top below the shoulder pitch axis m, anchor x m, y m, psi deg).
@@ -23,3 +29,14 @@ PLACEMENTS = {"t23": (0.42, 0.05, -0.2875, -11.25),
 PER_EPISODE = "per_episode"
 PLACEMENT_CHOICES = (PER_EPISODE, *PLACEMENTS)
 DEFAULT_PLACEMENT = PER_EPISODE
+
+
+@functools.lru_cache(maxsize=1)
+def anchor_in_control():
+    """(4,4) T_P_A: the placement anchor A (the OAK-era CAD oak_l, module doc) in the arm's control
+    frame P: the inverse of openarm_gripette_simu.pose_frames' cad_oak_l -> P (the Gripette and the
+    Grabette share that geometry), about 17.7 mm / 1.57 deg. Used ONLY to place the robot (the anchor
+    pose sets the base); the arm is always commanded in P. Callers must not modify the result."""
+    import numpy as np
+    from openarm_gripette_simu.pose_frames import to_current_frame
+    return np.linalg.inv(to_current_frame(np.eye(4), "cad_oak_l"))

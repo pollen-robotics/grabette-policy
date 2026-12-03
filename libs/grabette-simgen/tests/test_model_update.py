@@ -161,3 +161,84 @@ def test_vendored_oak_scene_is_the_original_up_to_names():
         got += [R.T @ (d.site(s).xpos - p) for s in (names.THUMB_TIP, names.GRIPPER_CENTER, names.FINGER_TIP)]
     np.testing.assert_allclose(got, want, atol=1e-9)
     assert (m.nmesh, m.ngeom) == (37, 84) and m.body_mass.sum() == pytest.approx(24.413313601)
+
+
+def test_oak_l_rig_frame_is_cad_oak_l():
+    """Fix 1 (I1): the oak_l rig's pose frame (its vendored scene's root, no correction) is N2's
+    "cad_oak_l": the grip body's pose in that root is verbatim openarm_gripette_simu.pose_frames'."""
+    from openarm_gripette_simu.pose_frames import GRIP_IN_ROOT
+    m = mujoco.MjModel.from_xml_path(str(rigmod.SCENES["oak_l"]))
+    g = m.body(names.GRIP).id
+    np.testing.assert_allclose(m.body_pos[g], GRIP_IN_ROOT["cad_oak_l"][0], atol=1e-12)
+    np.testing.assert_allclose(m.body_quat[g], GRIP_IN_ROOT["cad_oak_l"][1], atol=1e-7)
+    assert rigmod.POSE_FRAME_TAG == {"dcam_left": "P", "oak_l": "cad_oak_l"}
+    assert rigmod.pose_frame_tag(rigmod.make_rig("oak_l")) == "cad_oak_l"
+    np.testing.assert_array_equal(rigmod.P_in_pose_frame(rigmod.make_rig("dcam_left")), np.eye(4))
+
+
+def test_unknown_or_assumed_rig_refused():
+    """Fix 1 (I1): a rig id without a known pose frame, or a grounding without meta.rig (only
+    ASSUMED oak_l), is refused by the per-rig constant and by the OpenArm embodiment; the writer
+    leaves such datasets untagged."""
+    import dataclasses
+
+    from grabette_simgen.embodiments.floating import _pose_frame_tag_or_none
+    from grabette_simgen.embodiments.openarm import OpenArmEmbodiment
+    assumed = rigmod.rig_from_meta(None)
+    assert assumed.pose_frame == "oak_l" and assumed.pose_frame_assumed
+    unknown = dataclasses.replace(rigmod.make_rig("oak_l"), pose_frame="zed_left")
+    for rig, msg in ((assumed, "no rig"), (unknown, "no known pose frame")):
+        with pytest.raises(ValueError, match=msg):
+            rigmod.P_in_pose_frame(rig)
+        with pytest.raises(ValueError, match=msg):
+            OpenArmEmbodiment(rig=rig, placement="t23")
+        assert _pose_frame_tag_or_none(rig) is None
+    assert _pose_frame_tag_or_none(rigmod.make_rig("oak_l")) == "cad_oak_l"
+
+
+def test_oak_l_rig_lands_where_it_did():
+    """Fix 1 (I1): a pose of the oak_l rig puts the arm's gripper where it did before S1 (then:
+    X = control_from_pose_frame(oak_l rig), camera-matched to the OAK-era Grabette scene, whose
+    gripper the Gripette's equals): the arm's camera / gripper_center / thumb_tip seen from the oak_l
+    pose frame (control_in_world . P_in_pose_frame^-1) = the vendored OAK-era scene's, in its root,
+    to 0.05 mm / 0.01 deg."""
+    from grabette_simgen.embodiments.openarm import _arm_tools, control_in_world
+    _, m, _ = _arm_tools()
+    d = mujoco.MjData(m)
+    mujoco.mj_kinematics(m, d)
+    T_w_rig = control_in_world(m, d) @ np.linalg.inv(rigmod.P_in_pose_frame(rigmod.make_rig("oak_l")))
+    o = mujoco.MjModel.from_xml_path(str(rigmod.SCENES["oak_l"]))
+    od = mujoco.MjData(o)
+    mujoco.mj_forward(o, od)
+    for s in (names.GRIPPER_CENTER, names.THUMB_TIP):
+        A = np.linalg.inv(T_w_rig) @ _T(d.site_xmat[m.site(s).id], d.site_xpos[m.site(s).id])
+        B = _in_root(o, od, _T(od.site_xmat[o.site(s).id], od.site_xpos[o.site(s).id]))
+        assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 5e-5, s
+        assert np.degrees(Rotation.from_matrix(A[:3, :3].T @ B[:3, :3]).magnitude()) < 0.01, s
+    c = o.camera(names.WRIST_CAMERA).id
+    A = np.linalg.inv(T_w_rig) @ _T(d.site_xmat[m.site(names.CAMERA_SITE).id], d.site_xpos[m.site(names.CAMERA_SITE).id])
+    B = _in_root(o, od, _T(od.cam_xmat[c].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0]), od.cam_xpos[c]))
+    assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 5e-5
+
+
+def test_placement_anchor_is_the_pre_s1_one():
+    """Fix 1 (I2, no behaviour change): placements anchor on the pre-#42 control frame (CAD oak_l):
+    openarm_placements.anchor_in_control = the old kinematics' control frame in P from the S1
+    before-snapshot (before/geom.npz arm/kin_control_in_P: t (12.0764, 5.9297, 11.4422) mm, rotvec
+    (1.1642, 0.5926, 0.8719) deg) to 0.03 mm (the CAD eye-height difference) / 0.001 deg."""
+    from grabette_simgen.embodiments.openarm_placements import anchor_in_control
+    before = _T(Rotation.from_rotvec(np.radians([1.1642, 0.5926, 0.8719])).as_matrix(),
+                np.array([12.0764, 5.9297, 11.4422]) * 1e-3)
+    D = np.linalg.inv(before) @ anchor_in_control()
+    assert np.linalg.norm(D[:3, 3]) < 3e-5 and np.degrees(Rotation.from_matrix(D[:3, :3]).magnitude()) < 0.001
+
+
+def test_rig_model_frame_is_the_streams_eye():
+    """M7: RIG_MODEL_FRAME (rig id -> the model frame of its stream's eye) is r_dcam_left, the eye
+    18.000 mm from the scene root along x; SCENE_ROOT_FRAME is the other eye."""
+    assert names.RIG_MODEL_FRAME == {"dcam_left": names.DCAM_LEFT}
+    assert names.SCENE_ROOT_FRAME == {"dcam_left": names.DCAM_RIGHT}
+    m, d = _model()
+    s = m.site(names.RIG_MODEL_FRAME["dcam_left"]).id
+    np.testing.assert_allclose(_in_root(m, d, _T(d.site_xmat[s], d.site_xpos[s]))[:3, 3] * 1e3,
+                               [18.0, 0.0257, 0.0], atol=1e-3)

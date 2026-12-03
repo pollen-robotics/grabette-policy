@@ -541,7 +541,7 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
         if control_frame in DEPRECATED_CONTROL_FRAMES:
             click.echo(f"warning: --control-frame {control_frame} is deprecated "
                        f"({DEPRECATED_CONTROL_FRAMES[control_frame]}): using control")
-        control_frame = resolve_control_frame(control_frame)
+        control_frame = resolve_control_frame(control_frame, warn=False)   # warned just above
         stored = {}
         if replay_root is not None and placement == PER_EPISODE:
             # the generation's per-episode placements (spec arm_reachable), reused as recorded

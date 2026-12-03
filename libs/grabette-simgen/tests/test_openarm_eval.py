@@ -31,6 +31,9 @@ BEFORE_ARM_IN_P = {
     sg_names.CAMERA_SITE: ([9.1884, -34.475, 10.7794], [-18.8352, 0.4347, 0.9656]),
     sg_names.GRIPPER_CENTER: ([11.8986, 57.7366, 71.7617], [71.0614, -69.2856, 68.9307]),
     sg_names.THUMB_TIP: ([-41.6164, 56.4769, 93.878], [0.7537, 46.3955, 1.2908]),
+    # arm vs arm at q = 0 (the 4 deg distal-mount change of N2 is in the distal body's frame; its
+    # tip in link7 at q = 0 moved 0.0016 mm: S1 gate)
+    sg_names.FINGER_TIP: ([106.3505, 58.0341, 132.0276], [1.4033, -36.2671, 0.4665]),
 }
 
 
@@ -108,8 +111,8 @@ def test_control_frame_option(caplog):
 
 
 def test_dataset_pose_lands_where_it_did():
-    """#42 S1 gate: a dataset pose of P puts the arm's wrist camera, gripper_center and
-    thumb_tip at the same physical place as before the model update (032dd50: oak_l site . X,
+    """#42 S1 gate: a dataset pose of P puts the arm's wrist camera, gripper_center, thumb_tip and
+    finger_tip at the same physical place as before the model update (032dd50: oak_l site . X,
     X found by matching the wrist cameras), pinned here from the S1 before-snapshot
     (scripts/model_update/before/geom.npz "arm/*", poses in P): within 0.05 mm / 0.01 deg."""
     from grabette_simgen.embodiments.openarm import _arm_tools, control_in_world

@@ -12,8 +12,10 @@ through the REAL ROBOT's control path:
   SendCartesianDelta per 30 Hz frame, rotation as grabette_chunkrel.rotvec_to_r6d. A rejected
   delta is lost (the client's cursor has moved on, as in evaluate.py); a "frozen" reply ends
   the episode (evaluate.py aborts it): reason `arm_frozen`.
-* the frame the delta drives: the real stack's CONTROL_FRAME, which IS the dataset pose frame
-  P since #42 (the kinematics serves P; `control_frame="control"`). Before, CONTROL_FRAME was
+* the frame the delta drives: the real stack's CONTROL_FRAME, P since #42 (the kinematics serves
+  P; `control_frame="control"`). The policy's deltas are of the dataset's pose frame, the rig's:
+  moved to P by the one per-rig constant (rig.P_in_pose_frame: identity for dcam_left, whose pose
+  frame is P; cad_oak_l -> P for oak_l), dC = T_P_rig dP T_rig_P. Before, CONTROL_FRAME was
   the OAK-era `oak_l` and a "pose" mode moved the deltas to P on the arm (X d X^-1); both
   former values ("oak_l", "pose") are accepted as deprecated aliases of "control" (a warning):
   they now drive the same frame.
@@ -85,10 +87,12 @@ DEPRECATED_CONTROL_FRAMES = {
 }
 
 
-def resolve_control_frame(value: str) -> str:
-    """"control" for "control" and the deprecated aliases (with a warning); else ValueError."""
+def resolve_control_frame(value: str, warn: bool = True) -> str:
+    """"control" for "control" and the deprecated aliases (with a logged warning unless the caller
+    already warned, `warn=False`); else ValueError."""
     if value in DEPRECATED_CONTROL_FRAMES:
-        logging.getLogger(__name__).warning(
+        if warn:
+            logging.getLogger(__name__).warning(
             f"control_frame {value!r} is deprecated ({DEPRECATED_CONTROL_FRAMES[value]}): using 'control'")
         return "control"
     if value not in CONTROL_FRAMES:
@@ -165,6 +169,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         self.stored_placements = dict(stored_placements or {})
         self.reach_source = None
         self.control_frame = resolve_control_frame(control_frame)
+        self._T_P_rig = np.linalg.inv(emb.T_rig_P)           # the rig's pose frame in P (rig.P_in_pose_frame)
         with contextlib.redirect_stdout(io.StringIO()):
             from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES, Kinematics
             self._kin = Kinematics(position_weight=IK_POSITION_WEIGHT,
@@ -251,7 +256,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         self._next_tick = self.t_sim
         self._T_Bw = np.linalg.inv(pl.T_world_base)       # world -> robot base (the server's frame)
         self.T_wC0 = self._T_world_control()
-        self.T_wP0 = self.T_wC0                              # the anchor (control frame = P)
+        self.T_wP0 = self.T_wC0 @ self._T_P_rig              # the anchor, in the rig's pose frame
         self.T_ideal = self._T_target()                     # integrated command, no rejection
         self.start_penetration = self.max_pen > MAX_TABLE_PENETRATION
         if third_person:
@@ -303,7 +308,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         p6 = self.pose_action(a[:6])
         dP = body_delta(self.pose_action(self.cmd_pose), p6)
         self.cmd_pose = a[:6].copy()
-        dC = dP                                             # the control frame IS P
+        dC = self._T_P_rig @ dP @ self.emb.T_rig_P            # rig pose frame delta -> P (identity: dcam_left)
         self.T_ideal = self.T_ideal @ dC
         resp = self.srv.SendCartesianDelta(delta_request(dC), None)
         if not resp.success:
@@ -329,7 +334,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         # tracking: pose frame vs the policy's command (as floating), control frame vs the
         # integrator target (dynamics), integrator vs the ideal command (kinematics)
         T_wC = self._T_world_control()
-        T_wP = T_wC
+        T_wP = T_wC @ self._T_P_rig                          # the rig's pose frame
         T_wP_cmd = world_from_action(self.T_wP0, p6)
         self.pos_err.append(float(np.linalg.norm(T_wP[:3, 3] - T_wP_cmd[:3, 3])))
         self.rot_err.append(_rot_deg(T_wP_cmd[:3, :3], T_wP[:3, :3]))

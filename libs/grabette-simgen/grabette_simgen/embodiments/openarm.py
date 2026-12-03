@@ -9,13 +9,16 @@ axes): the table, objects, look, light rig and distractors of a seed are then bi
 the floating eval's. The ROBOT moves instead: its base (root body + pedestal proxy) is put
 where the retargeting `Placement` says (`place`), before build_scene (edit_spec).
 
-Frames (#42 S1). The arm's CONTROL_FRAME IS the dataset pose frame P: the kinematics serves P
-(`names.control_frame`, the virtual `r_control` = the model's r_dcam_left composed with the
-calibrated offset of openarm_gripette_model.control_frame, applied there and only there). So a
-dataset pose of P is the arm's control pose as is: no transform here (before #42 the control
-frame was the OAK-era `oak_l` site and this module re-applied X = T_oakl_P, found by matching
-the wrist cameras). On MuJoCo (no virtual frame), `control_in_world` composes the r_dcam_left
-site with that same offset. The Grabette and the Gripette share the dcam_left -> camera
+Frames (#42 S1). The arm's CONTROL_FRAME is P: the kinematics serves P (`names.control_frame`,
+the virtual `r_control` = the model's r_dcam_left composed with the calibrated offset of
+openarm_gripette_model.control_frame, applied there and only there; before #42 it was the
+OAK-era `oak_l` site and this module re-applied X = T_oakl_P, found by matching the wrist
+cameras). A dataset pose is in its RIG's pose frame, converted to P by the one per-rig constant
+rig.P_in_pose_frame (identity for dcam_left, whose pose frame is P; N2's cad_oak_l -> P for
+oak_l; unknown or assumed rigs refused): T_L_P = T_L_rigpose . self.T_rig_P. On MuJoCo (no
+virtual frame), `control_in_world` composes the r_dcam_left site with the kinematics' offset.
+Placements (named and searched) keep their pre-#42 anchor, the CAD oak_l
+(openarm_placements.anchor_in_control): placement only, the arm is commanded in P. The Grabette and the Gripette share the dcam_left -> camera
 geometry: the arm's wrist camera at a pose of P is the floating Grabette's at that pose to
 0.03 mm (the CAD eye-height difference between the two Gripette/Grabette Orbbec eyes;
 tests/test_openarm_eval.py), so the images match.
@@ -45,11 +48,11 @@ from openarm_gripette_model import names as arm_names
 
 from .. import names
 from ..frames import pose_from_root
-from ..rig import Rig, default_rig
+from ..rig import P_in_pose_frame, Rig, default_rig
 from ..sampling import SceneSample
 from .floating import CAMERA_MODULE_MESH, FPS, HIDDEN_GEOM_GROUP, IMG_SIZE, TABLE_TOP_Z, WRIST_NEAR_M
 from .openarm_placements import (DEFAULT_PLACEMENT, NOMINAL_XY_PSI, PER_EPISODE,  # noqa: F401  (re-exported)
-                                 PLACEMENT_CHOICES, PLACEMENTS, TABLE_BELOW_SHOULDER)
+                                 PLACEMENT_CHOICES, PLACEMENTS, TABLE_BELOW_SHOULDER, anchor_in_control)
 
 # Nominal placements (named; the plan Task 12 real setup is "t19"): openarm_placements.py.
 # Per-episode corrections of the nominal: within +-0.05 m / +-15 deg on a 5-point grid per axis,
@@ -142,6 +145,7 @@ class OpenArmEmbodiment:
             tb, *xy_psi = PLACEMENTS[placement]
             self.table_below_shoulder = float(tb)
             self.nominal_xy_psi = tuple(float(v) for v in xy_psi)
+        self.T_rig_P = P_in_pose_frame(self.rig)          # rig pose frame -> P (refuses unknown rigs)
         self.placement: ArmPlacement | None = None          # set by place()
         self._retargeter = None
 
@@ -179,15 +183,16 @@ class OpenArmEmbodiment:
         from openarm_gripette_simu.retarget import Limits, Retargeter, world_poses
         if T_L_P0 is None:
             T_L_P0 = pose_from_root(scene.start_T_L, *self.rig.pose_correction)
-        T_L_C0 = T_L_P0                                     # the control frame IS P
+        T_L_C0 = T_L_P0 @ self.T_rig_P                      # the rig's pose frame -> P (control)
         if self.per_episode:
             self.placement = self._place_per_episode(scene, T_L_C0, reach)
             return self.placement
         kin, model, _ = _arm_tools()
         if self._retargeter is None:
             self._retargeter = Retargeter(kin, model, Limits())
-        n = T_L_C0[:3, :3].T @ np.array([0.0, 0.0, 1.0])     # table normal in the anchor frame
-        h0 = float(T_L_C0[2, 3])                             # anchor height above the table
+        T_L_A0 = T_L_C0 @ anchor_in_control()                # the placement anchor (CAD oak_l)
+        n = T_L_A0[:3, :3].T @ np.array([0.0, 0.0, 1.0])     # table normal in the anchor frame
+        h0 = float(T_L_A0[2, 3])                             # anchor height above the table
         axis = np.linspace(-1.0, 1.0, CORRECTION_GRID)
         deltas = [(float(a * CORRECTION_DXY), float(b * CORRECTION_DXY), float(c * CORRECTION_DPSI))
                   for a, b, c in itertools.product(axis, axis, axis)]
@@ -195,12 +200,13 @@ class OpenArmEmbodiment:
         nominal = self.nominal()
         with _quiet():
             delta, res, reasons = self._retargeter.choose_delta(
-                t0, R0, n, h0, nominal, deltas, MARGIN_TARGET, (CORRECTION_DXY, CORRECTION_DPSI))
+                t0, R0, n, h0, nominal, deltas, MARGIN_TARGET, (CORRECTION_DXY, CORRECTION_DPSI),
+                anchor_to_control=np.linalg.inv(anchor_in_control()))
         if delta is None:
             self.placement = ArmPlacement(None, None, None, None, dict(reasons))
             return self.placement
-        T_B_C0 = world_poses(t0, R0, n, h0, nominal.shifted(*delta))[0]
-        T_wB = self.T_world_L(scene) @ T_L_C0 @ np.linalg.inv(T_B_C0)
+        T_B_A0 = world_poses(t0, R0, n, h0, nominal.shifted(*delta))[0]
+        T_wB = self.T_world_L(scene) @ T_L_A0 @ np.linalg.inv(T_B_A0)
         self.placement = ArmPlacement(tuple(delta), np.asarray(res.q[0], dtype=float), T_wB, res, {})
         return self.placement
 

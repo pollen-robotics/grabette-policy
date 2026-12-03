@@ -164,11 +164,12 @@ def driver_kinematics_kw(overrides_deg: dict | None = None) -> dict:
 
 
 def control_trajectory(plan, rig, step_s: float = STEP_S) -> np.ndarray:
-    """(N,4,4) the arm control frame in L along `plan`, every step_s from t = 0 (the scene's
-    start pose) to its end: plan root -> the rig's pose frame P, which IS the arm's control
-    frame (the kinematics serves P on CONTROL_FRAME since #42 N2: no transform here)."""
+    """(N,4,4) the arm control frame P in L along `plan`, every step_s from t = 0 (the scene's
+    start pose) to its end: plan root -> the rig's pose frame -> P (rig.P_in_pose_frame, the
+    one per-rig constant; unknown rigs refused). The kinematics serves P on CONTROL_FRAME."""
+    from .rig import P_in_pose_frame
     T = np.array([plan.sample(t)[0] for t in np.arange(0.0, plan.duration + 1e-9, step_s)])
-    return pose_from_root(T, *rig.pose_correction)
+    return pose_from_root(T, *rig.pose_correction) @ P_in_pose_frame(rig)
 
 
 def finger_trajectory(plan, step_s: float = STEP_S) -> np.ndarray:
@@ -266,13 +267,16 @@ class ReachSearch:
     # --- geometry ---------------------------------------------------------------
     def base_in_L(self, C0: np.ndarray, cand) -> np.ndarray:
         """(4,4) robot base in L for an episode whose frame-0 control frame is C0 (in L) and a
-        candidate (table depth below the shoulder, x, y, psi_deg): retarget.world_poses' anchor."""
+        candidate (table depth below the shoulder, x, y, psi_deg): retarget.world_poses of the placement
+        anchor C0 . openarm_placements.anchor_in_control (the pre-#42 CAD oak_l; S1 keeps placements)."""
         from openarm_gripette_simu.retarget import Placement, world_poses
+        from .embodiments.openarm_placements import anchor_in_control
         tb, x, y, psi = cand
-        n = C0[:3, :3].T @ np.array([0.0, 0.0, 1.0])          # table normal in the anchor frame
-        T_B_C0 = world_poses(np.zeros((1, 3)), np.eye(3)[None], n, float(C0[2, 3]),
+        A0 = C0 @ anchor_in_control()                          # the placement anchor (CAD oak_l)
+        n = A0[:3, :3].T @ np.array([0.0, 0.0, 1.0])          # table normal in the anchor frame
+        T_B_A0 = world_poses(np.zeros((1, 3)), np.eye(3)[None], n, float(A0[2, 3]),
                              Placement(self.shoulder_z - tb, x, y, psi))[0]
-        return C0 @ np.linalg.inv(T_B_C0)
+        return A0 @ np.linalg.inv(T_B_A0)
 
     def _in_shell(self, W_L: np.ndarray, B: np.ndarray) -> bool:
         """The episode's wrist centres W_L (N,3, in L) all within the shell around the shoulder."""
@@ -491,7 +495,7 @@ def searcher() -> SearchProcess:
 
 def episode_reach(plan, rig, gate: bool = False) -> ArmReach:
     """Placement search of a planned episode (the floating Grabette's plan, rig = its recording
-    rig): its control frame trajectory through the rig's pose frame and the arm's X; gate: with
+    rig): its control frame trajectory through the rig's pose frame (rig.P_in_pose_frame); gate: with
     the collision gate (spec arm_collision_gate), on the plan's finger angles."""
     return searcher().search(control_trajectory(plan, rig), finger_trajectory(plan), gate=gate)
 

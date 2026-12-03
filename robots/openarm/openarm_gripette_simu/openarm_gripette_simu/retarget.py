@@ -324,17 +324,22 @@ class Retargeter:
                          for qi, T in zip(q, Ts)))
 
     def choose_delta(self, t_rel, R_rel, n, h0, placement: Placement, deltas, margin_target: float,
-                     bounds: tuple[float, float]):
+                     bounds: tuple[float, float], anchor_to_control: np.ndarray | None = None):
         """Per-episode correction: the nominal placement if it is feasible with an
         adequate joint margin, else `select_delta` over the candidate grid.
 
+        anchor_to_control (4,4): the control frame in the frame the placement anchors (t_rel,
+        R_rel, n, h0 describe that anchor); the IK targets are world_poses(...) . it. None: the
+        anchor IS the control frame.
+
         Returns (delta | None, ChainResult | None, failure-reason Counter)."""
+        A = np.eye(4) if anchor_to_control is None else np.asarray(anchor_to_control, dtype=float)
         zero = (0.0, 0.0, 0.0)
-        r0 = self.chain(world_poses(t_rel, R_rel, n, h0, placement), placement.table_z)
+        r0 = self.chain(world_poses(t_rel, R_rel, n, h0, placement) @ A, placement.table_z)
         if r0.ok and r0.min_joint_margin >= margin_target - MARGIN_EPS:
             return zero, r0, Counter()
         cands = [(zero, r0)] + [
-            (d, self.chain(world_poses(t_rel, R_rel, n, h0, placement.shifted(*d)), placement.table_z))
+            (d, self.chain(world_poses(t_rel, R_rel, n, h0, placement.shifted(*d)) @ A, placement.table_z))
             for d in deltas if tuple(d) != zero]
         return select_delta(cands, margin_target, bounds)
 

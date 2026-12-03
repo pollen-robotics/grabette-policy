@@ -89,6 +89,16 @@ HIDDEN_GEOM_GROUP = 5
 WRIST_NEAR_M = 0.005
 
 
+def _pose_frame_tag_or_none(rig: Rig) -> str | None:
+    """The rig's pose-frame tag (rig.pose_frame_tag), None when it is unknown or only assumed: the
+    writer then leaves the dataset untagged (never guessed)."""
+    from ..rig import pose_frame_tag
+    try:
+        return pose_frame_tag(rig)
+    except ValueError:
+        return None
+
+
 class FloatingGripette:
     name = "floating"
     fps = FPS                    # control / record rate (replay checks the dataset's against it)
@@ -238,6 +248,7 @@ class FloatingGripette:
             # T_*_root are the scene root's (URDF dcam_left) poses; the writer moves them
             # into the dataset pose frame by this correction (frames.pose_from_root)
             meta={"embodiment": self.name, "substeps": substeps, "pose_frame": self.rig.pose_frame,
+                  "pose_frame_tag": _pose_frame_tag_or_none(self.rig),
                   "pose_origin_offset_m": self.rig.pose_origin_offset_m,
                   "pose_origin_rotvec_deg": self.rig.pose_origin_rotvec_deg},
         )
