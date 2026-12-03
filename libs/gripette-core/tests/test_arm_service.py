@@ -32,11 +32,15 @@ from gripette_core.rotation import rotation_matrix_to_6d  # noqa: E402
 
 def _openarm_spec():
     m = pytest.importorskip("openarm_gripette_model")
+    from openarm_gripette_model import names
+    # Side-prefixed OpenArm names (issue #42), frames included.
     return ArmSpec(
         model_dir=str(m.OPENARM_RIGHT_DIR),
-        joint_names=("r_arm_pitch", "r_arm_roll", "r_arm_yaw", "r_elbow",
-                     "r_wrist_yaw", "r_wrist_roll", "r_wrist_pitch"),
-        masked_dofs=("proximal", "distal", "r_wrist_roll_mimic"),
+        joint_names=names.arm_joints("r"),
+        masked_dofs=(*names.gripper_joints("r"), names.wrist_roll_mimic("r")),
+        camera_frame=names.camera_frame("r"),
+        gripper_frame=names.gripper_frame("r"),
+        control_frame=names.control_frame("r"),
     ), np.array([0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0])
 
 

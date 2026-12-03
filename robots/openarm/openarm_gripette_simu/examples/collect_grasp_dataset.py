@@ -73,7 +73,7 @@ from openarm_gripette_simu import (
 )
 from openarm_gripette_simu.kinematics import CONTROL_FRAME, OAKL_FRAME, Kinematics
 from openarm_gripette_simu.pedestal import PedestalClearance, PEDESTAL_MARGIN
-from openarm_gripette_simu.simulation import _load_model
+from openarm_gripette_simu.simulation import GRABETTE_SCENE_CAM, _load_model
 
 # LeRobot dataset writer + axis-angle helper (same imports as Stage 0).
 from lerobot.configs import RGBEncoderConfig
@@ -462,7 +462,8 @@ def run_episode(scene_xml: Path, wp: EpisodeWaypoints, use_viewer: bool = False,
     assert episode_type in ("normal", "release", "hover", "recover"), episode_type
     if episode_type == "recover":
         assert recover_rng is not None, "recover episodes need recover_rng"
-    sim = Simulation(scene_xml=scene_xml)
+    # Free-floating Grabette scene: its own camera name (not the arm's).
+    sim = Simulation(scene_xml=scene_xml, camera_name=GRABETTE_SCENE_CAM)
     if dr_cfg is not None:
         randomize_scene(sim.model, dr_rng, dr_cfg)
     viewer = sim.launch_passive_viewer() if use_viewer else None
@@ -872,7 +873,7 @@ def main():
             material_rgb_jitter=args.dr_material_rgb_jitter,
             material_names=("wood",),
             camera_pos_jitter_m=args.dr_camera_pos_jitter_m,
-            camera_names=("gripette_cam",),
+            camera_names=(GRABETTE_SCENE_CAM,),
         )
         logger.info(
             f"Visual DR ENABLED (headlight×{args.dr_light_intensity_lo}-"

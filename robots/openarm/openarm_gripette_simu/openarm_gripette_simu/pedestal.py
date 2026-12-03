@@ -13,20 +13,22 @@ perturbs physics).
 import mujoco
 import numpy as np
 
-from .kinematics import ARM_JOINT_NAMES
+from openarm_gripette_model import names
 
-# The column proxy geom (a non-physical box wrapping the hfsb6_6060 extrusion;
+from .kinematics import ARM_JOINT_NAMES, SIDE, WRIST_ROLL, WRIST_ROLL_MIMIC
+
+# The column proxy geom (a non-physical box wrapping the base's 6060 extrusion;
 # defined in scenes/table_grasp.xml).
 PEDESTAL_BOX_GEOM = "pedestal_box"
 # Clearance to keep from the column (metres).
 PEDESTAL_MARGIN = 0.02
-# Links that can actually reach the column (the upper arm outward). The two base
-# links never approach (>=65mm), per the link-proximity sweep, so they're excluded.
-PEDESTAL_ACTIVE_BODIES = (
-    "dm_j4340_2_step", "dm_j4310_1_2_step", "j6_a_3_step", "j7_e_2_step",
-    "dm_j4310_1_2_step_2", "j8_a_2_step",
-    "feetech_sts3215__configuration_default", "distal_soft_tip",
-)
+# Links that can actually reach the column (the upper arm outward). The base,
+# link1 and link2 never approach (>=65mm), per the link-proximity sweep, so
+# they're excluded.
+PEDESTAL_ACTIVE_BODIES = tuple(names.link(SIDE, b) for b in (
+    "link3", "link4", "link5", "link6_roll_branch", "link6", "link7",
+    "cross_bar", "distal_part",
+))
 
 
 class PedestalClearance:
@@ -52,8 +54,8 @@ class PedestalClearance:
         self._qadr = [model.jnt_qposadr[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, n)]
                       for n in ARM_JOINT_NAMES]
         self._mimic_qadr = model.jnt_qposadr[
-            mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "r_wrist_roll_mimic")]
-        self._wrist_roll_idx = ARM_JOINT_NAMES.index("r_wrist_roll")
+            mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, WRIST_ROLL_MIMIC)]
+        self._wrist_roll_idx = ARM_JOINT_NAMES.index(WRIST_ROLL)
 
     def clearance(self, arm_joints) -> float:
         """Signed min distance (m) from any guarded arm link to the pedestal box

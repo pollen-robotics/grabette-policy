@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Post-process onshape-to-robot MuJoCo output for the OpenArm Gripette model.
 
-Run this after every `onshape-to-robot-mujoco openarm_right` generation.
+Run this after every `onshape-to-robot-mujoco openarm_right` generation (and,
+while the Onshape document still exports the old names, after
+`rename_openarm.py`).
 
 Patches to robot.xml:
   1. Remove meshdir="assets" from <compiler> and prefix mesh filenames with "assets/"
@@ -23,7 +25,11 @@ Usage:
 """
 
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from openarm_gripette_model import names  # noqa: E402
 
 MODEL_DIR = Path(__file__).parent / "openarm_gripette_model" / "openarm_right"
 ROBOT_XML = MODEL_DIR / "robot.xml"
@@ -32,7 +38,7 @@ SCENE_XML = MODEL_DIR / "scene.xml"
 CAMERA_ELEMENT = (
     '                    <!-- Gripette camera (180° pitch correction from site frame to MuJoCo camera convention) -->\n'
     '                    <!-- fovy=130° for wide pinhole render, fisheye distortion applied in post -->\n'
-    '                    <camera name="gripette_cam" pos="0.0687999 0.0662004 0.0260816"'
+    f'                    <camera name="{names.gripette_camera("r")}" pos="0.0687999 0.0662004 0.0260816"'
     ' quat="0.500002 0.499998 0.499998 -0.500002" fovy="130"/>'
 )
 
@@ -61,13 +67,14 @@ def patch_robot_xml():
     text = re.sub(r'<position kp="50"', '<position kp="500"', text)
 
     # 4. Gripette camera
-    if "gripette_cam" not in text:
-        pat = r'(<!-- Frame camera -->\n\s*<site group="3" name="camera"[^/]*/>\n)'
+    if f'name="{names.gripette_camera("r")}"' not in text:
+        cam = re.escape(names.camera_frame("r"))
+        pat = rf'(<!-- Frame {cam} -->\n\s*<site group="3" name="{cam}"[^/]*/>\n)'
         m = re.search(pat, text)
         if m:
             text = text[:m.end()] + CAMERA_ELEMENT + "\n" + text[m.end():]
         else:
-            print("WARNING: camera site not found — skipping gripette_cam insertion")
+            print("WARNING: camera site not found — skipping camera insertion")
 
     if text != original:
         ROBOT_XML.write_text(text)

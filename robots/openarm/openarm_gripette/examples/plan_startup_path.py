@@ -54,7 +54,8 @@ import mujoco
 import numpy as np
 from scipy.spatial import cKDTree
 from openarm_gripette_model import OPENARM_RIGHT_DIR
-from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
+from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES, WRIST_ROLL, WRIST_ROLL_MIMIC
+from openarm_gripette_model import names
 
 PROFILE_HALF_WIDTH = 0.03  # the vertical profile is 60x60 mm, centred on x = 0
 TABLE_DEPTH, TABLE_HALF_WIDTH = 1.0, 1.0  # assumed: deep and wide (worst case)
@@ -117,12 +118,12 @@ class ClearanceCheck:
         self.qadr = [self.m.joint(n).qposadr[0] for n in ARM_JOINT_NAMES]
         # Shoulder axis height above the model origin (bottom of the profile).
         mujoco.mj_kinematics(self.m, self.d)
-        self.shoulder_z = self.d.xanchor[self.m.joint("r_arm_pitch").id][2]
-        self.mimic = self.m.joint("r_wrist_roll_mimic").qposadr[0]
+        self.shoulder_z = self.d.xanchor[self.m.joint(ARM_JOINT_NAMES[0]).id][2]
+        self.mimic = self.m.joint(WRIST_ROLL_MIMIC).qposadr[0]
         # Vertices of every collision mesh that moves with the arm (the profile
         # is the root body). One per 5 mm voxel: ~560k vertices otherwise, and
         # the margins checked are centimetres.
-        root = self.m.body("hfsb6_6060_750_1_step").id
+        root = self.m.body(names.link("r", "base")).id
         self.geoms = []
         for g in range(self.m.ngeom):
             if (self.m.geom_bodyid[g] in (0, root) or self.m.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH
@@ -134,7 +135,7 @@ class ClearanceCheck:
             self.geoms.append((g, verts[keep]))
         # Gripper: the wrist pitch link and everything it carries. Shoulder: the
         # profile and the links up to the upper arm (moved by pitch, roll, yaw).
-        wrist = self.m.joint("r_wrist_pitch").bodyid[0]
+        wrist = self.m.joint(ARM_JOINT_NAMES[6]).bodyid[0]
         gripper = [b for b in range(self.m.nbody) if self._carried_by(b, wrist)]
         shoulder = [root] + [self.m.joint(n).bodyid[0] for n in ARM_JOINT_NAMES[:3]]
         self.gripper = [(g, surface_points(self.m, g)) for g, _ in self.geoms
@@ -162,8 +163,8 @@ class ClearanceCheck:
 
     def _set(self, q_rad):
         self.d.qpos[self.qadr] = q_rad
-        # r_wrist_roll_mimic = -r_wrist_roll (a MuJoCo equality, not applied by mj_kinematics).
-        self.d.qpos[self.mimic] = -q_rad[ARM_JOINT_NAMES.index("r_wrist_roll")]
+        # wrist-roll mimic = -wrist roll (a MuJoCo equality, not applied by mj_kinematics).
+        self.d.qpos[self.mimic] = -q_rad[ARM_JOINT_NAMES.index(WRIST_ROLL)]
         mujoco.mj_kinematics(self.m, self.d)
 
     def shoulder_distance(self, q_rad):

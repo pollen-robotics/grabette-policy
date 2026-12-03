@@ -16,8 +16,8 @@
     </default>
   </default>
   <worldbody>
-    <!-- Link hfsb6_6060_750_1_step -->
-    <body name="hfsb6_6060_750_1_step" pos="0 0 0" quat="1 0 0 0" childclass="openarm_gripette_right">
+    <!-- Link r_base -->
+    <body name="r_base" pos="0 0 0" quat="1 0 0 0" childclass="openarm_gripette_right">
       <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
       <!-- Part j1_b_2_step -->
       <geom type="mesh" class="visual" pos="1e-12 3e-12 -0.008" quat="1 0 0 -0" mesh="j1_b_2_step" material="j1_b_2_step_material"/>
@@ -31,9 +31,9 @@
       <!-- Part j1_a_1_step -->
       <geom type="mesh" class="visual" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="j1_a_1_step" material="j1_a_1_step_material"/>
       <geom type="mesh" class="collision" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="j1_a_1_step" material="j1_a_1_step_material"/>
-      <!-- Link dm_j8009p_2_step_1 -->
-      <body name="dm_j8009p_2_step_1" pos="-0 -0.0925 0.689" quat="0.707107 0.707107 -0 -0">
-        <!-- Joint from hfsb6_6060_750_1_step to dm_j8009p_2_step_1 -->
+      <!-- Link r_link1 -->
+      <body name="r_link1" pos="-0 -0.0925 0.689" quat="0.707107 0.707107 -0 -0">
+        <!-- Joint from r_base to r_link1 -->
         <joint axis="0 0 1" name="r_arm_pitch" type="hinge" range="-1.3962634015954636 3.490658503988659"/>
         <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
         <!-- Part dm_j8009p_2_step_1 -->
@@ -48,9 +48,9 @@
         <!-- Part j1_c_1_step -->
         <geom type="mesh" class="visual" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_c_1_step" material="j1_c_1_step_material"/>
         <geom type="mesh" class="collision" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_c_1_step" material="j1_c_1_step_material"/>
-        <!-- Link j2_b_2_step -->
-        <body name="j2_b_2_step" pos="-0.0301 -0 0.06" quat="0 0.707107 -0 -0.707107">
-          <!-- Joint from dm_j8009p_2_step_1 to j2_b_2_step -->
+        <!-- Link r_link2 -->
+        <body name="r_link2" pos="-0.0301 -0 0.06" quat="0 0.707107 -0 -0.707107">
+          <!-- Joint from r_link1 to r_link2 -->
           <joint axis="0 0 1" name="r_arm_roll" type="hinge" range="-1.7453292519943278 1.7453292519943313"/>
           <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
           <!-- Part j2_a_1_step -->
@@ -62,9 +62,9 @@
           <!-- Part j2_b_2_step -->
           <geom type="mesh" class="visual" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_b_2_step" material="j2_b_2_step_material"/>
           <geom type="mesh" class="collision" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_b_2_step" material="j2_b_2_step_material"/>
-          <!-- Link dm_j4340_2_step -->
-          <body name="dm_j4340_2_step" pos="-0 0.06625 -0.0301" quat="0.5 -0.5 0.5 0.5">
-            <!-- Joint from j2_b_2_step to dm_j4340_2_step -->
+          <!-- Link r_link3 -->
+          <body name="r_link3" pos="-0 0.06625 -0.0301" quat="0.5 -0.5 0.5 0.5">
+            <!-- Joint from r_link2 to r_link3 -->
             <joint axis="0 0 1" name="r_arm_yaw" type="hinge" range="-1.5707963267948957 1.5707963267948974"/>
             <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
             <!-- Part dm_j4340p_2_step -->
@@ -82,9 +82,9 @@
             <!-- Part j4_b_2_step -->
             <geom type="mesh" class="visual" pos="1e-12 -0.1525 0.63075" quat="0 -1 0 0" mesh="j4_b_2_step" material="j4_b_2_step_material"/>
             <geom type="mesh" class="collision" pos="1e-12 -0.1525 0.63075" quat="0 -1 0 0" mesh="j4_b_2_step" material="j4_b_2_step_material"/>
-            <!-- Link dm_j4310_1_2_step -->
-            <body name="dm_j4310_1_2_step" pos="0 0.03155 0.15375" quat="0.707107 -0.707107 0 0">
-              <!-- Joint from dm_j4340_2_step to dm_j4310_1_2_step -->
+            <!-- Link r_link4 -->
+            <body name="r_link4" pos="0 0.03155 0.15375" quat="0.707107 -0.707107 0 0">
+              <!-- Joint from r_link3 to r_link4 -->
               <joint axis="0 0 1" name="r_elbow" type="hinge" range="0.0 2.443460952792061"/>
               <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
               <!-- Part j4_d_2_step -->
@@ -99,9 +99,9 @@
               <!-- Part j4_e_2_step -->
               <geom type="mesh" class="visual" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_e_2_step" material="j4_e_2_step_material"/>
               <geom type="mesh" class="collision" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_e_2_step" material="j4_e_2_step_material"/>
-              <!-- Link j6_a_3_step -->
-              <body name="j6_a_3_step" pos="-0 -0.0955 -0.0315" quat="0.707107 0.707107 -0 -0">
-                <!-- Joint from dm_j4310_1_2_step to j6_a_3_step -->
+              <!-- Link r_link5 -->
+              <body name="r_link5" pos="-0 -0.0955 -0.0315" quat="0.707107 0.707107 -0 -0">
+                <!-- Joint from r_link4 to r_link5 -->
                 <joint axis="0 0 1" name="r_wrist_yaw" type="hinge" range="-1.570796326794886 1.5707963267949072"/>
                 <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
                 <!-- Part j6_d_3_step -->
@@ -122,9 +122,9 @@
                 <!-- Part j6_c_right_2_step -->
                 <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 -1 0 0" mesh="j6_c_right_2_step" material="j6_c_right_2_step_material"/>
                 <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 -1 0 0" mesh="j6_c_right_2_step" material="j6_c_right_2_step_material"/>
-                <!-- Link j7_e_2_step -->
-                <body name="j7_e_2_step" pos="0.0172 -0 0.0455" quat="0.49946 0.500539 -0.49946 -0.500539">
-                  <!-- Joint from j6_a_3_step to j7_e_2_step -->
+                <!-- Link r_link6_roll_branch -->
+                <body name="r_link6_roll_branch" pos="0.0172 -0 0.0455" quat="0.49946 0.500539 -0.49946 -0.500539">
+                  <!-- Joint from r_link5 to r_link6_roll_branch -->
                   <!-- HAND EDIT (2026-11-05), not from Onshape: axis flipped (+ range negated/swapped),
                        same for r_wrist_roll_mimic, so +joint_6 turns the model like the REAL arm. -->
                   <joint axis="0 0 -1" name="r_wrist_roll" type="hinge" range="-0.7875563787900914 0.7832396212099086"/>
@@ -133,9 +133,9 @@
                   <geom type="mesh" class="visual" pos="0.15255 0.336 0.0172" quat="0.5 0.5 0.5 -0.5" mesh="j7_e_2_step" material="j7_e_2_step_material"/>
                   <geom type="mesh" class="collision" pos="0.15255 0.336 0.0172" quat="0.5 0.5 0.5 -0.5" mesh="j7_e_2_step" material="j7_e_2_step_material"/>
                 </body>
-                <!-- Link dm_j4310_1_2_step_2 -->
-                <body name="dm_j4310_1_2_step_2" pos="0.0343 -0 0.1205" quat="0.49946 0.500539 0.49946 0.500539">
-                  <!-- Joint from j6_a_3_step to dm_j4310_1_2_step_2 -->
+                <!-- Link r_link6 -->
+                <body name="r_link6" pos="0.0343 -0 0.1205" quat="0.49946 0.500539 0.49946 0.500539">
+                  <!-- Joint from r_link5 to r_link6 -->
                   <joint axis="0 0 -1" name="r_wrist_roll_mimic" type="hinge"/>
                   <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
                   <!-- Part fl6700zz_2_step -->
@@ -159,9 +159,9 @@
                   <!-- Part j7_b_2_step_2 -->
                   <geom type="mesh" class="visual" pos="-0.15245 0.261 -0.0343" quat="0.5 0.5 0.5 -0.5" mesh="j7_b_2_step_2" material="j7_b_2_step_2_material"/>
                   <geom type="mesh" class="collision" pos="-0.15245 0.261 -0.0343" quat="0.5 0.5 0.5 -0.5" mesh="j7_b_2_step_2" material="j7_b_2_step_2_material"/>
-                  <!-- Link j8_a_2_step -->
-                  <body name="j8_a_2_step" pos="0.0205 0 -0.0343" quat="0.00221726 0.707103 0.00221726 0.707103">
-                    <!-- Joint from dm_j4310_1_2_step_2 to j8_a_2_step -->
+                  <!-- Link r_link7 -->
+                  <body name="r_link7" pos="0.0205 0 -0.0343" quat="0.00221726 0.707103 0.00221726 0.707103">
+                    <!-- Joint from r_link6 to r_link7 -->
                     <joint axis="0 0 1" name="r_wrist_pitch" type="hinge" range="-1.5645249569847266 1.5770676966050665"/>
                     <inertial pos="0.0168653 -0.0836013 -0.0169536" mass="0.227294" fullinertia="0.000379489 0.000539617 0.000403409 -7.53636e-05 2.59208e-05 -3.44239e-05"/>
                     <!-- Part 611_00020_1 -->
@@ -302,22 +302,22 @@
                     <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_11 -->
                     <geom type="mesh" class="visual" pos="-0.01715 -0.07946 -0.0490995" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
                     <geom type="mesh" class="collision" pos="-0.01715 -0.07946 -0.0490995" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
-                    <!-- Frame camera -->
-                    <site group="3" name="camera" pos="0.0933847 -0.0789583 -0.0275486" quat="0.579228 0.40558 -0.579228 0.40558"/>
-                    <!-- Frame gripper_base -->
-                    <site group="3" name="gripper_base" pos="-0 -0.0495 -0.0205" quat="0.5 -0.5 -0.5 -0.5"/>
-                    <!-- Frame oak_l -->
-                    <site group="3" name="oak_l" pos="0.0530246 -0.078833 -0.0240486" quat="0.5 0.5 -0.5 0.5"/>
-                    <!-- Frame oak_r -->
-                    <site group="3" name="oak_r" pos="0.0530246 -0.078833 -0.00404864" quat="0.5 0.5 -0.5 0.5"/>
-                    <!-- Frame gripper_center -->
-                    <site group="3" name="gripper_center" pos="-0 -0.138087 -0.0240485" quat="0.5 -0.5 0.5 -0.5"/>
-                    <!-- Frame thumb_tip -->
-                    <site group="3" name="thumb_tip" pos="-0 -0.159661 -0.0777992" quat="0.655166 0.266002 -0.266002 0.655166"/>
-                    <!-- Link feetech_sts3215__configuration_default -->
-                    <body name="feetech_sts3215__configuration_default" pos="-0.01905 -0.1045 0.0133" quat="0.5 0.5 0.5 0.5">
-                      <!-- Joint from j8_a_2_step to feetech_sts3215__configuration_default -->
-                      <joint axis="0 0 1" name="proximal" type="hinge" range="0.0 1.5707963267948966"/>
+                    <!-- Frame r_camera -->
+                    <site group="3" name="r_camera" pos="0.0933847 -0.0789583 -0.0275486" quat="0.579228 0.40558 -0.579228 0.40558"/>
+                    <!-- Frame r_gripper_base -->
+                    <site group="3" name="r_gripper_base" pos="-0 -0.0495 -0.0205" quat="0.5 -0.5 -0.5 -0.5"/>
+                    <!-- Frame r_dcam_left -->
+                    <site group="3" name="r_dcam_left" pos="0.0530246 -0.078833 -0.0240486" quat="0.5 0.5 -0.5 0.5"/>
+                    <!-- Frame r_dcam_right -->
+                    <site group="3" name="r_dcam_right" pos="0.0530246 -0.078833 -0.00404864" quat="0.5 0.5 -0.5 0.5"/>
+                    <!-- Frame r_gripper_center -->
+                    <site group="3" name="r_gripper_center" pos="-0 -0.138087 -0.0240485" quat="0.5 -0.5 0.5 -0.5"/>
+                    <!-- Frame r_thumb_tip -->
+                    <site group="3" name="r_thumb_tip" pos="-0 -0.159661 -0.0777992" quat="0.655166 0.266002 -0.266002 0.655166"/>
+                    <!-- Link r_cross_bar -->
+                    <body name="r_cross_bar" pos="-0.01905 -0.1045 0.0133" quat="0.5 0.5 0.5 0.5">
+                      <!-- Joint from r_link7 to r_cross_bar -->
+                      <joint axis="0 0 1" name="r_proximal" type="hinge" range="0.0 1.5707963267948966"/>
                       <inertial pos="-0.0253697 0.0243883 0.0242046" mass="0.0769363" fullinertia="3.19064e-05 3.84967e-05 2.83826e-05 7.34138e-06 -4.06564e-06 3.31711e-06"/>
                       <!-- Part proximal_top_r -->
                       <geom type="mesh" class="visual" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 0 -0 0.707107" mesh="proximal_top_r" material="proximal_top_r_material"/>
@@ -385,10 +385,10 @@
                       <!-- Part feetech_sts3215__configuration_default_2 -->
                       <geom type="mesh" class="visual" pos="-0.0157873 0.0201676 0.00935" quat="0.686103 -0.686103 0.171065 -0.171065" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
                       <geom type="mesh" class="collision" pos="-0.0157873 0.0201676 0.00935" quat="0.686103 -0.686103 0.171065 -0.171065" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
-                      <!-- Link distal_soft_tip -->
-                      <body name="distal_soft_tip" pos="-0.0383025 0.0321391 -0.0001" quat="0.970296 0 0 -0.241922">
-                        <!-- Joint from feetech_sts3215__configuration_default to distal_soft_tip -->
-                        <joint axis="0 0 1" name="distal" type="hinge" range="0.0 1.5707963267948968"/>
+                      <!-- Link r_distal_part -->
+                      <body name="r_distal_part" pos="-0.0383025 0.0321391 -0.0001" quat="0.970296 0 0 -0.241922">
+                        <!-- Joint from r_cross_bar to r_distal_part -->
+                        <joint axis="0 0 1" name="r_distal" type="hinge" range="0.0 1.5707963267948968"/>
                         <inertial pos="-0.0238598 -0.000329979 0.0190584" mass="0.0238623" fullinertia="7.50665e-06 1.03037e-05 6.05691e-06 -2.56698e-07 -2.063e-09 -3.57e-10"/>
                         <!-- Part feetech_screw_m3x6__configuration_default_11 -->
                         <geom type="mesh" class="visual" pos="-0.0197189 0.050251 -0.00215" quat="0.364187 0.364187 0.606109 0.606109" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
@@ -429,8 +429,8 @@
                         <!-- Part distal_r -->
                         <geom type="mesh" class="visual" pos="0.039924 -0.0269999 0.04325" quat="0.515038 0 0 0.857167" mesh="distal_r" material="distal_r_material"/>
                         <geom type="mesh" class="collision" pos="0.039924 -0.0269999 0.04325" quat="0.515038 0 0 0.857167" mesh="distal_r" material="distal_r_material"/>
-                        <!-- Frame finger_tip -->
-                        <site group="3" name="finger_tip" pos="-0.0613312 -0.00504543 0.01905" quat="0.153876 -0.153876 -0.690161 0.690161"/>
+                        <!-- Frame r_finger_tip -->
+                        <site group="3" name="r_finger_tip" pos="-0.0613312 -0.00504543 0.01905" quat="0.153876 -0.153876 -0.690161 0.690161"/>
                       </body>
                     </body>
                   </body>
@@ -588,8 +588,8 @@
     <position class="openarm_gripette_right" name="r_wrist_yaw" joint="r_wrist_yaw" inheritrange="1"/>
     <position class="openarm_gripette_right" name="r_wrist_roll" joint="r_wrist_roll" inheritrange="1"/>
     <position class="openarm_gripette_right" name="r_wrist_pitch" joint="r_wrist_pitch" inheritrange="1"/>
-    <position class="openarm_gripette_right" name="proximal" joint="proximal" inheritrange="1" kp="120"/>
-    <position class="openarm_gripette_right" name="distal" joint="distal" inheritrange="1" kp="120"/>
+    <position class="openarm_gripette_right" name="r_proximal" joint="r_proximal" inheritrange="1" kp="120"/>
+    <position class="openarm_gripette_right" name="r_distal" joint="r_distal" inheritrange="1" kp="120"/>
   </actuator>
   <equality>
     <joint joint1="r_wrist_roll_mimic" joint2="r_wrist_roll" polycoef="0 -1.0 0 0 0"/>

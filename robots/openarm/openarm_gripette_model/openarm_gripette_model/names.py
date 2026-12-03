@@ -1,0 +1,164 @@
+"""THE registry of OpenArm joint, frame and link names (issue #42).
+
+Convention: every name carries the side prefix (`r_` / `l_`), so a bimanual
+model is exactly the union of the two single-arm models. Code never spells an
+OpenArm name literally: it asks this module (a guard test enforces it).
+
+Only the right arm exists today; `l` returns the names the left model must
+use, it does not mean a left model ships.
+
+The real driver's own names (`joint_1`..`joint_7`, motor ids) are NOT here:
+they belong to the driver and are mapped onto `arm_joints(side)` in
+openarm_gripette/grpc_server_real.py.
+"""
+
+SIDES = ("r", "l")
+
+# Arm joints in MuJoCo / ArmSpec order: this order is the wire contract of the
+# arm servicers (joint vectors are positional).
+_ARM_JOINTS = ("arm_pitch", "arm_roll", "arm_yaw", "elbow",
+               "wrist_yaw", "wrist_roll", "wrist_pitch")
+# Present in the current model only: the URDF's wrist roll drives a side
+# branch, and the chain hangs off this joint (mimic = -wrist_roll). Expected to
+# disappear with the Onshape wrist-roll fix.
+_WRIST_ROLL_MIMIC = "wrist_roll_mimic"
+# Gripette finger joints (actuated).
+_GRIPPER_JOINTS = ("proximal", "distal")
+# Gripette frames (URDF frame links / MJCF sites), each attached by a fixed
+# joint named `<frame>_frame` in the URDF.
+_FRAMES = ("camera", "gripper_base", "dcam_left", "dcam_right",
+           "gripper_center", "thumb_tip", "finger_tip")
+# Bodies, root to tip. `link6_roll_branch` is the wrist-roll side branch of the
+# current model (see _WRIST_ROLL_MIMIC). The Gripette is fused into `link7`
+# (no separate `gripette` link in this export).
+_LINKS = ("base", "link1", "link2", "link3", "link4", "link5",
+          "link6_roll_branch", "link6", "link7", "cross_bar", "distal_part")
+
+
+def _check(side: str) -> str:
+    if side not in SIDES:
+        raise ValueError(f"side must be one of {SIDES}, got {side!r}")
+    return side
+
+
+def _p(side, base):
+    return f"{_check(side)}_{base}"
+
+
+def arm_joints(side: str) -> tuple[str, ...]:
+    """The 7 actuated arm joints, in ArmSpec / MuJoCo order."""
+    return tuple(_p(side, b) for b in _ARM_JOINTS)
+
+
+def wrist_roll(side: str) -> str:
+    """The wrist roll joint (real driver joint_6)."""
+    return _p(side, "wrist_roll")
+
+
+def wrist_roll_mimic(side: str) -> str:
+    """The joint mirroring the wrist roll (mimic = -wrist_roll)."""
+    return _p(side, _WRIST_ROLL_MIMIC)
+
+
+def gripper_joints(side: str) -> tuple[str, ...]:
+    """The Gripette's two actuated finger joints: (proximal, distal)."""
+    return tuple(_p(side, b) for b in _GRIPPER_JOINTS)
+
+
+def joints(side: str) -> tuple[str, ...]:
+    """Every movable joint: arm, wrist-roll mimic, fingers."""
+    return (*arm_joints(side), wrist_roll_mimic(side), *gripper_joints(side))
+
+
+def frames(side: str) -> tuple[str, ...]:
+    """Gripette frames (URDF frame links, MJCF sites)."""
+    return tuple(_p(side, b) for b in _FRAMES)
+
+
+def frame_joints(side: str) -> tuple[str, ...]:
+    """URDF fixed joints attaching each frame: `<frame>_frame`."""
+    return tuple(f"{f}_frame" for f in frames(side))
+
+
+def links(side: str) -> tuple[str, ...]:
+    """Model bodies (URDF links with geometry, MJCF bodies)."""
+    return tuple(_p(side, b) for b in _LINKS)
+
+
+def cameras(side: str) -> tuple[str, ...]:
+    """MuJoCo <camera> elements of the arm: the rendered Gripette camera.
+    Not in robot.xml: injected at load time at the `camera` frame (see
+    gripette_sim.simulation._load_model), so Onshape does not produce it."""
+    return (_p(side, "gripette_cam"),)
+
+
+def gripette_camera(side: str) -> str:
+    """The rendered Gripette camera (the policy's image source in sim)."""
+    return _p(side, "gripette_cam")
+
+
+# Role accessors, so callers name what they mean, not a spelling.
+def camera_frame(side: str) -> str:
+    """Calibrated Gripette camera frame (IK always tasks this one)."""
+    return _p(side, "camera")
+
+
+def control_frame(side: str) -> str:
+    """THE control frame (SLAM / policy / IK target): the left depth camera."""
+    return _p(side, "dcam_left")
+
+
+def gripper_frame(side: str) -> str:
+    """Palm point between the fingers."""
+    return _p(side, "gripper_center")
+
+
+def tip_frames(side: str) -> tuple[str, str]:
+    """(finger_tip, thumb_tip)."""
+    return _p(side, "finger_tip"), _p(side, "thumb_tip")
+
+
+def link(side: str, base: str) -> str:
+    """One link by its functional name, e.g. link("r", "link7")."""
+    if base not in _LINKS:
+        raise ValueError(f"unknown link {base!r}; known: {_LINKS}")
+    return _p(side, base)
+
+
+# Old (pre-#42) right-arm name -> new name. Used by the rename script and the
+# snapshot regression test only; no runtime caller needs an alias (no
+# dataset, checkpoint or external client stores these names).
+RIGHT_ALIASES = {
+    # finger joints (+ their MuJoCo actuators)
+    "proximal": "r_proximal",
+    "distal": "r_distal",
+    # frames and the fixed joints that attach them
+    "camera": "r_camera",
+    "gripper_base": "r_gripper_base",
+    "oak_l": "r_dcam_left",
+    "oak_r": "r_dcam_right",
+    "gripper_center": "r_gripper_center",
+    "thumb_tip": "r_thumb_tip",
+    "finger_tip": "r_finger_tip",
+    "camera_frame": "r_camera_frame",
+    "gripper_base_frame": "r_gripper_base_frame",
+    "oak_l_frame": "r_dcam_left_frame",
+    "oak_r_frame": "r_dcam_right_frame",
+    "gripper_center_frame": "r_gripper_center_frame",
+    "thumb_tip_frame": "r_thumb_tip_frame",
+    "finger_tip_frame": "r_finger_tip_frame",
+    # sim camera, injected at load (not an Onshape name)
+    "gripette_cam": "r_gripette_cam",
+    # links (onshape-to-robot CAD part names -> functional names)
+    "hfsb6_6060_750_1_step": "r_base",
+    "dm_j8009p_2_step_1": "r_link1",
+    "j2_b_2_step": "r_link2",
+    "dm_j4340_2_step": "r_link3",
+    "dm_j4310_1_2_step": "r_link4",
+    "j6_a_3_step": "r_link5",
+    "j7_e_2_step": "r_link6_roll_branch",
+    "dm_j4310_1_2_step_2": "r_link6",
+    "j8_a_2_step": "r_link7",
+    "feetech_sts3215__configuration_default": "r_cross_bar",
+    "distal_soft_tip": "r_distal_part",
+}

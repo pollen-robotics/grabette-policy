@@ -42,6 +42,7 @@ from grabette_trajectory import CUBE_START_Z, GRASP_OFFSET_BODY  # noqa: E402
 from check_grabette_reachable import ARM_IK_SEED  # noqa: E402
 from openarm_gripette_simu import Simulation
 from openarm_gripette_simu.kinematics import Kinematics, CONTROL_FRAME
+from openarm_gripette_simu.simulation import GRABETTE_SCENE_CAM, GRIPPER_JOINT_NAMES
 from lerobot.datasets import LeRobotDataset
 
 SCENE = Path(__file__).parent.parent / "scenes" / "grabette_grasp.xml"
@@ -78,8 +79,8 @@ def replay_on_arm(ds, n_show, speed):
     sim = Simulation(scene_xml=str(ARM_SCENE))
     viewer = sim.launch_passive_viewer()
     kin = Kinematics(orientation_weight=10.0)
-    prox_id = sim.model.actuator("proximal").id
-    dist_id = sim.model.actuator("distal").id
+    prox_id = sim.model.actuator(GRIPPER_JOINT_NAMES[0]).id
+    dist_id = sim.model.actuator(GRIPPER_JOINT_NAMES[1]).id
     cube_qadr = sim.model.jnt_qposadr[
         mujoco.mj_name2id(sim.model, mujoco.mjtObj.mjOBJ_JOINT, "red_cube_joint")]
     dt = 1.0 / (ds.fps * speed)
@@ -173,10 +174,11 @@ def main():
 
     viewer = m = d = None
     if do_3d:
-        sim = Simulation(scene_xml=str(SCENE))
+        sim = Simulation(scene_xml=str(SCENE), camera_name=GRABETTE_SCENE_CAM)
         viewer = sim.launch_passive_viewer()
         m, d = sim.model, sim.data
         fj = m.joint("grabette_freejoint").qposadr[0]
+        # Free-floating GRABETTE scene: its own, unprefixed joint names.
         pj = m.joint("proximal").qposadr[0]
         dj = m.joint("distal").qposadr[0]
 

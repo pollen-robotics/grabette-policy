@@ -15,11 +15,13 @@ from openarm_gripette_model import OPENARM_RIGHT_XML
 from openarm_gripette_simu.kinematics import (
     ARM_JOINT_NAMES,
     CONTROL_FRAME,
+    WRIST_ROLL,
+    WRIST_ROLL_MIMIC,
     ROLL_IK_LIMIT,
     Kinematics,
 )
 
-ROLL_IDX = ARM_JOINT_NAMES.index("r_wrist_roll")
+ROLL_IDX = ARM_JOINT_NAMES.index(WRIST_ROLL)
 
 
 def _rot_err_deg(A: np.ndarray, B: np.ndarray) -> float:
@@ -63,7 +65,7 @@ def _mujoco_site_pose(model, data, q, site):
     data.qpos[:] = 0.0
     for name, val in zip(ARM_JOINT_NAMES, q):
         data.joint(name).qpos[0] = val
-    data.joint("r_wrist_roll_mimic").qpos[0] = -q[ROLL_IDX]
+    data.joint(WRIST_ROLL_MIMIC).qpos[0] = -q[ROLL_IDX]
     mujoco.mj_kinematics(model, data)
     T = np.eye(4)
     T[:3, :3] = data.site(site).xmat.reshape(3, 3)
@@ -151,4 +153,4 @@ def test_ik_keeps_mimic_coupled(kin):
     T = kin.forward(np.array([0.2, 0.0, 0.1, 1.0, 0.1, 0.4, 0.2]), frame=CONTROL_FRAME)
     q = kin.inverse(T, current_joint_positions=np.array([0.2, 0.0, 0.1, 1.0, 0.1, 0.3, 0.2]),
                     frame=CONTROL_FRAME)
-    assert kin.robot.get_joint("r_wrist_roll_mimic") == pytest.approx(-q[ROLL_IDX], abs=1e-6)
+    assert kin.robot.get_joint(WRIST_ROLL_MIMIC) == pytest.approx(-q[ROLL_IDX], abs=1e-6)

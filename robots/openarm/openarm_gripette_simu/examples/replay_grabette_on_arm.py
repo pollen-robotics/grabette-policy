@@ -53,6 +53,7 @@ from grabette_trajectory import (  # noqa: E402
 )
 from openarm_gripette_simu import IKFeasibilityChecker, Simulation  # noqa: E402
 from openarm_gripette_simu.kinematics import CONTROL_FRAME, Kinematics  # noqa: E402
+from openarm_gripette_simu.simulation import GRIPPER_JOINT_NAMES  # noqa: E402
 
 SCENE = Path(__file__).parent.parent / "scenes" / "table_grasp.xml"
 
@@ -218,8 +219,8 @@ def run_trial(rng: np.random.Generator, checker: IKFeasibilityChecker,
     kin = Kinematics()
     viewer = sim.launch_passive_viewer() if use_viewer else None
 
-    prox_id = sim.model.actuator("proximal").id
-    dist_id = sim.model.actuator("distal").id
+    prox_id = sim.model.actuator(GRIPPER_JOINT_NAMES[0]).id
+    dist_id = sim.model.actuator(GRIPPER_JOINT_NAMES[1]).id
     cube_jnt_id = mujoco.mj_name2id(sim.model, mujoco.mjtObj.mjOBJ_JOINT, "red_cube_joint")
     cube_qadr = sim.model.jnt_qposadr[cube_jnt_id]
 

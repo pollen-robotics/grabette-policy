@@ -64,11 +64,22 @@ def test_the_rebot_declares_no_mimic_joints():
     """The OpenArm's wrist roll drives one; the reBot's six are independent.
     Declared per arm rather than hardcoded, which is what lets both share the
     wrapper."""
+    from openarm_gripette_model import names
     from openarm_gripette_simu.simulation import Simulation as OpenArm
     from rebot_gripette_simu.simulation import Simulation as ReBot
 
     assert ReBot.MIMIC_JOINTS == {}
-    assert OpenArm.MIMIC_JOINTS == {"r_wrist_roll": "r_wrist_roll_mimic"}
+    assert OpenArm.MIMIC_JOINTS == {names.wrist_roll("r"): names.wrist_roll_mimic("r")}
+
+
+def test_the_rebot_keeps_the_unprefixed_gripette_names():
+    """gripette-sim's name parameters (issue #42) default to the unprefixed
+    spelling, which is the reBot's: its binding must not change."""
+    from gripette_sim.simulation import CAMERA_SITE, GRIPPER_JOINT_NAMES
+    from rebot_gripette_simu.simulation import Simulation as ReBot
+
+    assert ReBot.GRIPPER_JOINT_NAMES == GRIPPER_JOINT_NAMES == ["proximal", "distal"]
+    assert ReBot.CAMERA_SITE == CAMERA_SITE == "camera"
 
 
 def test_a_simulation_without_joint_names_refuses_to_build():

@@ -2,8 +2,8 @@
 <!-- Generated using onshape-to-robot -->
 <!-- Onshape https://cad.onshape.com/documents/8728c7fdb0e0b3c78180e1fb/w/25c822efb72989a8d89a69ff/e/c77dbd6d3fbd22e2e0636f89 -->
 <robot name="openarm_gripette_right">
-  <!-- Link hfsb6_6060_750_1_step -->
-  <link name="hfsb6_6060_750_1_step">
+  <!-- Link r_base -->
+  <link name="r_base">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -74,8 +74,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link dm_j8009p_2_step_1 -->
-  <link name="dm_j8009p_2_step_1">
+  <!-- Link r_link1 -->
+  <link name="r_link1">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -146,8 +146,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link j2_b_2_step -->
-  <link name="j2_b_2_step">
+  <!-- Link r_link2 -->
+  <link name="r_link2">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -202,8 +202,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link dm_j4340_2_step -->
-  <link name="dm_j4340_2_step">
+  <!-- Link r_link3 -->
+  <link name="r_link3">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -290,8 +290,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link dm_j4310_1_2_step -->
-  <link name="dm_j4310_1_2_step">
+  <!-- Link r_link4 -->
+  <link name="r_link4">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -362,8 +362,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link j6_a_3_step -->
-  <link name="j6_a_3_step">
+  <!-- Link r_link5 -->
+  <link name="r_link5">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -466,8 +466,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link j7_e_2_step -->
-  <link name="j7_e_2_step">
+  <!-- Link r_link6_roll_branch -->
+  <link name="r_link6_roll_branch">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -490,19 +490,19 @@
       </geometry>
     </collision>
   </link>
-  <!-- Joint from j6_a_3_step to j7_e_2_step -->
+  <!-- Joint from r_link5 to r_link6_roll_branch -->
   <joint name="r_wrist_roll" type="revolute">
     <origin xyz="0.0172 -0 0.0455" rpy="1.5708 0.00215838 -1.5708"/>
-    <parent link="j6_a_3_step"/>
-    <child link="j7_e_2_step"/>
+    <parent link="r_link5"/>
+    <child link="r_link6_roll_branch"/>
     <!-- HAND EDIT (2026-11-05), not from Onshape: axis flipped (+ limits negated/swapped),
          same for r_wrist_roll_mimic, so +joint_6 turns the model like the REAL arm. Redo
          in Onshape before the next export. Guarded by test_wrist_roll_matches_real_arm. -->
     <axis xyz="0 0 -1"/>
     <limit effort="10" velocity="10" lower="-0.787556" upper="0.78324"/>
   </joint>
-  <!-- Link dm_j4310_1_2_step_2 -->
-  <link name="dm_j4310_1_2_step_2">
+  <!-- Link r_link6 -->
+  <link name="r_link6">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="1e-09"/>
@@ -621,8 +621,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link j8_a_2_step -->
-  <link name="j8_a_2_step">
+  <!-- Link r_link7 -->
+  <link name="r_link7">
     <inertial>
       <origin xyz="0.0168653 -0.0836013 -0.0169536" rpy="0 0 0"/>
       <mass value="0.227294"/>
@@ -1365,8 +1365,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Frame camera (dummy link + fixed joint) -->
-  <link name="camera">
+  <!-- Frame r_camera (dummy link + fixed joint) -->
+  <link name="r_camera">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -1374,14 +1374,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="camera_frame" type="fixed">
+  <joint name="r_camera_frame" type="fixed">
     <origin xyz="0.0933847 -0.0789583 -0.0275486" rpy="1.22173 -1.5708 0"/>
-    <parent link="j8_a_2_step"/>
-    <child link="camera"/>
+    <parent link="r_link7"/>
+    <child link="r_camera"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame gripper_base (dummy link + fixed joint) -->
-  <link name="gripper_base">
+  <!-- Frame r_gripper_base (dummy link + fixed joint) -->
+  <link name="r_gripper_base">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -1389,14 +1389,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="gripper_base_frame" type="fixed">
+  <joint name="r_gripper_base_frame" type="fixed">
     <origin xyz="-0 -0.0495 -0.0205" rpy="-1.5708 -1.5708 0"/>
-    <parent link="j8_a_2_step"/>
-    <child link="gripper_base"/>
+    <parent link="r_link7"/>
+    <child link="r_gripper_base"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame oak_l (dummy link + fixed joint) -->
-  <link name="oak_l">
+  <!-- Frame r_dcam_left (dummy link + fixed joint) -->
+  <link name="r_dcam_left">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -1404,14 +1404,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="oak_l_frame" type="fixed">
+  <joint name="r_dcam_left_frame" type="fixed">
     <origin xyz="0.0530246 -0.078833 -0.0240486" rpy="1.5708 -1.5708 0"/>
-    <parent link="j8_a_2_step"/>
-    <child link="oak_l"/>
+    <parent link="r_link7"/>
+    <child link="r_dcam_left"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame oak_r (dummy link + fixed joint) -->
-  <link name="oak_r">
+  <!-- Frame r_dcam_right (dummy link + fixed joint) -->
+  <link name="r_dcam_right">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -1419,14 +1419,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="oak_r_frame" type="fixed">
+  <joint name="r_dcam_right_frame" type="fixed">
     <origin xyz="0.0530246 -0.078833 -0.00404864" rpy="1.5708 -1.5708 0"/>
-    <parent link="j8_a_2_step"/>
-    <child link="oak_r"/>
+    <parent link="r_link7"/>
+    <child link="r_dcam_right"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame gripper_center (dummy link + fixed joint) -->
-  <link name="gripper_center">
+  <!-- Frame r_gripper_center (dummy link + fixed joint) -->
+  <link name="r_gripper_center">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -1434,14 +1434,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="gripper_center_frame" type="fixed">
+  <joint name="r_gripper_center_frame" type="fixed">
     <origin xyz="-0 -0.138087 -0.0240485" rpy="-1.5708 0 -1.5708"/>
-    <parent link="j8_a_2_step"/>
-    <child link="gripper_center"/>
+    <parent link="r_link7"/>
+    <child link="r_gripper_center"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame thumb_tip (dummy link + fixed joint) -->
-  <link name="thumb_tip">
+  <!-- Frame r_thumb_tip (dummy link + fixed joint) -->
+  <link name="r_thumb_tip">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -1449,14 +1449,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="thumb_tip_frame" type="fixed">
+  <joint name="r_thumb_tip_frame" type="fixed">
     <origin xyz="-0 -0.159661 -0.0777992" rpy="0 -0.771348 1.5708"/>
-    <parent link="j8_a_2_step"/>
-    <child link="thumb_tip"/>
+    <parent link="r_link7"/>
+    <child link="r_thumb_tip"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Link feetech_sts3215__configuration_default -->
-  <link name="feetech_sts3215__configuration_default">
+  <!-- Link r_cross_bar -->
+  <link name="r_cross_bar">
     <inertial>
       <origin xyz="-0.0253697 0.0243883 0.0242046" rpy="0 0 0"/>
       <mass value="0.0769363"/>
@@ -1815,8 +1815,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link distal_soft_tip -->
-  <link name="distal_soft_tip">
+  <!-- Link r_distal_part -->
+  <link name="r_distal_part">
     <inertial>
       <origin xyz="-0.0238598 -0.000329979 0.0190584" rpy="0 0 0"/>
       <mass value="0.0238623"/>
@@ -2031,8 +2031,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Frame finger_tip (dummy link + fixed joint) -->
-  <link name="finger_tip">
+  <!-- Frame r_finger_tip (dummy link + fixed joint) -->
+  <link name="r_finger_tip">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -2040,83 +2040,83 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="finger_tip_frame" type="fixed">
+  <joint name="r_finger_tip_frame" type="fixed">
     <origin xyz="-0.0613312 -0.00504543 0.01905" rpy="-1.5708 -0 2.70286"/>
-    <parent link="distal_soft_tip"/>
-    <child link="finger_tip"/>
+    <parent link="r_distal_part"/>
+    <child link="r_finger_tip"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Joint from feetech_sts3215__configuration_default to distal_soft_tip -->
-  <joint name="distal" type="revolute">
+  <!-- Joint from r_cross_bar to r_distal_part -->
+  <joint name="r_distal" type="revolute">
     <origin xyz="-0.0383025 0.0321391 -0.0001" rpy="-0 0 -0.488692"/>
-    <parent link="feetech_sts3215__configuration_default"/>
-    <child link="distal_soft_tip"/>
+    <parent link="r_cross_bar"/>
+    <child link="r_distal_part"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="0" upper="1.5708"/>
   </joint>
-  <!-- Joint from j8_a_2_step to feetech_sts3215__configuration_default -->
-  <joint name="proximal" type="revolute">
+  <!-- Joint from r_link7 to r_cross_bar -->
+  <joint name="r_proximal" type="revolute">
     <origin xyz="-0.01905 -0.1045 0.0133" rpy="1.5708 -0 1.5708"/>
-    <parent link="j8_a_2_step"/>
-    <child link="feetech_sts3215__configuration_default"/>
+    <parent link="r_link7"/>
+    <child link="r_cross_bar"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="0" upper="1.5708"/>
   </joint>
-  <!-- Joint from dm_j4310_1_2_step_2 to j8_a_2_step -->
+  <!-- Joint from r_link6 to r_link7 -->
   <joint name="r_wrist_pitch" type="revolute">
     <origin xyz="0.0205 0 -0.0343" rpy="1.5708 -1.56452 1.5708"/>
-    <parent link="dm_j4310_1_2_step_2"/>
-    <child link="j8_a_2_step"/>
+    <parent link="r_link6"/>
+    <child link="r_link7"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-1.56452" upper="1.57707"/>
   </joint>
-  <!-- Joint from j6_a_3_step to dm_j4310_1_2_step_2 -->
+  <!-- Joint from r_link5 to r_link6 -->
   <joint name="r_wrist_roll_mimic" type="revolute">
     <origin xyz="0.0343 -0 0.1205" rpy="1.5708 -0.00215838 1.5708"/>
-    <parent link="j6_a_3_step"/>
-    <child link="dm_j4310_1_2_step_2"/>
+    <parent link="r_link5"/>
+    <child link="r_link6"/>
     <!-- HAND EDIT (2026-11-05): flipped with r_wrist_roll, see there. -->
     <axis xyz="0 0 -1"/>
     <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
     <mimic joint="r_wrist_roll" multiplier="-1.0"/>
   </joint>
-  <!-- Joint from dm_j4310_1_2_step to j6_a_3_step -->
+  <!-- Joint from r_link4 to r_link5 -->
   <joint name="r_wrist_yaw" type="revolute">
     <origin xyz="-0 -0.0955 -0.0315" rpy="1.5708 0 -0"/>
-    <parent link="dm_j4310_1_2_step"/>
-    <child link="j6_a_3_step"/>
+    <parent link="r_link4"/>
+    <child link="r_link5"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-1.5708" upper="1.5708"/>
   </joint>
-  <!-- Joint from dm_j4340_2_step to dm_j4310_1_2_step -->
+  <!-- Joint from r_link3 to r_link4 -->
   <joint name="r_elbow" type="revolute">
     <origin xyz="0 0.03155 0.15375" rpy="-1.5708 0 0"/>
-    <parent link="dm_j4340_2_step"/>
-    <child link="dm_j4310_1_2_step"/>
+    <parent link="r_link3"/>
+    <child link="r_link4"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="0" upper="2.44346"/>
   </joint>
-  <!-- Joint from j2_b_2_step to dm_j4340_2_step -->
+  <!-- Joint from r_link2 to r_link3 -->
   <joint name="r_arm_yaw" type="revolute">
     <origin xyz="-0 0.06625 -0.0301" rpy="-1.5708 1.5708 0"/>
-    <parent link="j2_b_2_step"/>
-    <child link="dm_j4340_2_step"/>
+    <parent link="r_link2"/>
+    <child link="r_link3"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-1.5708" upper="1.5708"/>
   </joint>
-  <!-- Joint from dm_j8009p_2_step_1 to j2_b_2_step -->
+  <!-- Joint from r_link1 to r_link2 -->
   <joint name="r_arm_roll" type="revolute">
     <origin xyz="-0.0301 -0 0.06" rpy="-3.14159 1.5708 0"/>
-    <parent link="dm_j8009p_2_step_1"/>
-    <child link="j2_b_2_step"/>
+    <parent link="r_link1"/>
+    <child link="r_link2"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-1.74533" upper="1.74533"/>
   </joint>
-  <!-- Joint from hfsb6_6060_750_1_step to dm_j8009p_2_step_1 -->
+  <!-- Joint from r_base to r_link1 -->
   <joint name="r_arm_pitch" type="revolute">
     <origin xyz="-0 -0.0925 0.689" rpy="1.5708 0 -0"/>
-    <parent link="hfsb6_6060_750_1_step"/>
-    <child link="dm_j8009p_2_step_1"/>
+    <parent link="r_base"/>
+    <child link="r_link1"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-1.39626" upper="3.49066"/>
   </joint>

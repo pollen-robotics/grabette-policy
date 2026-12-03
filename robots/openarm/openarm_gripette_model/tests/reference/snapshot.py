@@ -158,7 +158,9 @@ def _repo_fk_ik(arm_q_sets, rng):
 # ---------------------------------------------------------------- scene
 
 def _load_eval_scene():
-    from gripette_sim.simulation import _load_model  # the repo's own loader
+    # The repo's own loader, as the OpenArm package exports it (before #42 it
+    # re-exported gripette_sim's unchanged; after, with the camera site bound).
+    from openarm_gripette_simu.simulation import _load_model
     return _load_model(EVAL_SCENE)
 
 

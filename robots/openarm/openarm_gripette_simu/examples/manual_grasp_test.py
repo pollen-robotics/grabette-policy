@@ -68,6 +68,7 @@ from grabette_trajectory import (  # noqa: E402
     smoothstep,
 )
 from openarm_gripette_simu import Simulation
+from openarm_gripette_simu.simulation import GRABETTE_SCENE_CAM
 
 
 # Phase step counts (sim timestep is 0.001 s -> 1 step = 1 ms).
@@ -203,7 +204,8 @@ def run_trial(scene_xml: Path, rng: np.random.Generator, use_viewer: bool = Fals
     Returns:
         (success, cube_xy_start, home_xyz, home_debug, final_cube_z, distance_traveled)
     """
-    sim = Simulation(scene_xml=scene_xml)
+    # Free-floating Grabette scene: its own camera name (not the arm's).
+    sim = Simulation(scene_xml=scene_xml, camera_name=GRABETTE_SCENE_CAM)
     viewer_handle = sim.launch_passive_viewer() if use_viewer else None
 
     # Resolve ids once
