@@ -14,6 +14,7 @@ import numpy as np
 import mujoco
 
 from .kinematics import Kinematics, CONTROL_FRAME
+from .pose_frames import CURRENT_POSE_FRAME, finger_axis, grasp_offset
 from .pedestal import PedestalClearance, PEDESTAL_MARGIN
 from .rotation import delta_6d_to_matrix, rotation_matrix_to_6d, rotation_6d_to_matrix
 from .proto import arm_pb2, arm_pb2_grpc
@@ -56,19 +57,19 @@ TABLE_Y_MAX = 0.285
 JOINT_JUMP_LIMIT = 0.5
 
 # --- Grasp-point undershoot diagnostic ----------------------------------------
-# GRASP_OFFSET_OAKL is where the cube sits in the oak_l (control) frame when
-# correctly grasped — the cube position in the gripper-root frame at the recorded
-# grasp pose. MUST match grabette_trajectory.GRASP_OFFSET_BODY (the free-floating
-# capture used oak_l == grabette_root). Used to log how far a COMMANDED oak_l pose
-# would place the cube from where it actually is — the systematic-undershoot probe.
-GRASP_OFFSET_OAKL = np.array([0.0027, 0.05123, 0.090])
-# Gripper finger-pointing axis in the oak_l frame: oak_l-local +Z, which points
-# straight DOWN at a vertical "top grasp" (matches grabette_trajectory's
-# GRIPPER_DOWN_QUAT / grip_quat convention — verified to reproduce the dataset's
-# sampled tilt exactly). Its angle from world straight-down is the grasp TILT:
-# ~0deg = top grasp; the dataset sampled ~10-35deg. Used to log whether the policy
-# reproduces the trained tilt variation or collapses to top grasps.
-TILT_AXIS_OAKL = np.array([0.0, 0.0, 1.0])
+# GRASP_OFFSET_CONTROL is where the cube sits in the CONTROL frame when
+# correctly grasped. The control frame the arm serves is P (N2), and so is
+# the free-floating scene root, so this is grabette_trajectory.GRASP_OFFSET_BODY:
+# both read openarm_gripette_simu.pose_frames (one place, frame-aware). Used to
+# log how far a COMMANDED control pose would place the cube from where it
+# actually is: the systematic-undershoot probe.
+GRASP_OFFSET_CONTROL = grasp_offset(CURRENT_POSE_FRAME)
+# Gripper finger-pointing axis in the control frame (the OAK-era root's +Z,
+# straight DOWN at a vertical "top grasp", matching grabette_trajectory's
+# GRIPPER_DOWN_QUAT / grip_quat convention). Its angle from world straight-down
+# is the grasp TILT: ~0deg = top grasp; the dataset sampled ~10-35deg. Used to
+# log whether the policy reproduces the trained tilt or collapses to top grasps.
+TILT_AXIS_CONTROL = finger_axis(CURRENT_POSE_FRAME)
 
 # Success = cube LIFTED by at least this (meters), matching the grasp-and-lift
 # task the dataset is collected/trained on. MUST equal
@@ -164,25 +165,25 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
     def _update_grasp_diag(self, T_target, arm_joints):
         """Track the closest a COMMANDED oak_l pose comes to actually grasping the
         cube: compare where the command says the cube should be (oak_l target
-        applied to GRASP_OFFSET_OAKL) to the real cube. Records the snapshot at the
+        applied to GRASP_OFFSET_CONTROL) to the real cube. Records the snapshot at the
         episode's closest approach (logged in GetSuccessStatus). Cheap; called per
         command under the lock."""
         if not self._has_cube():
             return
         cube = self._sim.data.body("red_cube").xpos.copy()
-        exp_cmd = T_target[:3, :3] @ GRASP_OFFSET_OAKL + T_target[:3, 3]
+        exp_cmd = T_target[:3, :3] @ GRASP_OFFSET_CONTROL + T_target[:3, 3]
         gap = float(np.linalg.norm(exp_cmd - cube))
         if gap < self._diag_min_gap:
             self._diag_min_gap = gap
             # Where the ACHIEVED arm pose puts the grasp point (separates a
             # policy/perception shortfall from an IK/tracking shortfall).
             T_ach = self._kin.forward(arm_joints, frame=CONTROL_FRAME)
-            exp_ach = T_ach[:3, :3] @ GRASP_OFFSET_OAKL + T_ach[:3, 3]
+            exp_ach = T_ach[:3, :3] @ GRASP_OFFSET_CONTROL + T_ach[:3, 3]
 
             # Grasp orientation: tilt of the approach axis from world straight-down
             # (0 = top grasp; dataset ~10-35deg) + its azimuth (heading).
             def _tilt_azim(R):
-                v = R @ TILT_AXIS_OAKL
+                v = R @ TILT_AXIS_CONTROL
                 v = v / (np.linalg.norm(v) + 1e-12)
                 tilt = np.degrees(np.arccos(np.clip(-v[2], -1.0, 1.0)))
                 azim = np.degrees(np.arctan2(v[1], v[0]))

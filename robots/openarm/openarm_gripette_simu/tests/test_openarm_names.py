@@ -322,6 +322,10 @@ ALLOWLIST = {
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "finger_tip"): 1,
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "proximal"): 1,
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "distal"): 1,
+    # test_pose_frames: the Grabette scene's own site name, and an UNKNOWN
+    # pose-frame label that must be refused ("oak_l" is not a pose frame).
+    ("robots/openarm/openarm_gripette_simu/tests/test_pose_frames.py", "gripper_center"): 1,
+    ("robots/openarm/openarm_gripette_simu/tests/test_pose_frames.py", "oak_l"): 1,
     # The Grabette scene test pins the scene's own names (N2).
     **{("robots/openarm/openarm_gripette_simu/tests/test_grabette_scene.py", n): 1
        for n in ("gripette_cam", "proximal", "distal", "finger_tip", "thumb_tip")},

@@ -38,10 +38,12 @@ import mujoco
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).parent))
-from grabette_trajectory import CUBE_START_Z, GRASP_OFFSET_BODY  # noqa: E402
+from grabette_trajectory import CUBE_START_Z  # noqa: E402
 from check_grabette_reachable import ARM_IK_SEED  # noqa: E402
 from openarm_gripette_simu import Simulation
 from openarm_gripette_simu.kinematics import Kinematics, CONTROL_FRAME
+from openarm_gripette_simu.pose_frames import (
+    POSE_FRAMES, dataset_pose_frame, grasp_offset, to_current_frame)
 from openarm_gripette_simu.simulation import GRABETTE_SCENE_CAM, GRIPPER_JOINT_NAMES
 from lerobot.datasets import LeRobotDataset
 
@@ -64,15 +66,16 @@ def to_bgr(img):
     return cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
 
 
-def _pose_T(action):
-    """4x4 oak_l target from an 8-D action [x,y,z, ax,ay,az, prox, dist]."""
+def _pose_T(action, frame):
+    """4x4 CONTROL-frame (P) target from an 8-D action [x,y,z, ax,ay,az, prox,
+    dist] recorded in pose frame `frame` (an OAK-era dataset is converted)."""
     T = np.eye(4)
     T[:3, :3] = Rotation.from_rotvec(action[3:6]).as_matrix()
     T[:3, 3] = action[:3]
-    return T
+    return to_current_frame(T, frame)
 
 
-def replay_on_arm(ds, n_show, speed):
+def replay_on_arm(ds, n_show, speed, frame):
     """Replay the recorded oak_l trajectory on the full arm (per-frame IK +
     physics), placing the cube at the trajectory-implied grasp point so the grasp
     actually happens, and reporting per-episode lift success."""
@@ -95,16 +98,16 @@ def replay_on_arm(ds, n_show, speed):
         acts = np.stack([np.asarray(f["action"], dtype=float) for f in frames])
 
         # Place the cube where the trajectory implies it: at the most-closed
-        # frame, the gripper pocket (GRASP_OFFSET_BODY in the oak_l frame) is on
-        # the cube. Keep it on the table (z = CUBE_START_Z).
+        # frame, the gripper pocket (the grasp offset IN THE DATASET'S pose
+        # frame) is on the cube. Keep it on the table (z = CUBE_START_Z).
         g = int(np.argmin(acts[:, 6]))            # most-negative proximal = most closed
         Rg = Rotation.from_rotvec(acts[g, 3:6]).as_matrix()
-        cube_xy = (Rg @ GRASP_OFFSET_BODY + acts[g, :3])[:2]
+        cube_xy = (Rg @ grasp_offset(frame) + acts[g, :3])[:2]
         sim.data.qpos[cube_qadr:cube_qadr + 3] = (cube_xy[0], cube_xy[1], CUBE_START_Z)
         sim.data.qpos[cube_qadr + 3:cube_qadr + 7] = (1.0, 0.0, 0.0, 0.0)
 
         # Home the arm at the first recorded pose.
-        arm_q = kin.inverse(_pose_T(acts[0]), current_joint_positions=ARM_IK_SEED.copy(),
+        arm_q = kin.inverse(_pose_T(acts[0], frame), current_joint_positions=ARM_IK_SEED.copy(),
                             n_iter=200, frame=CONTROL_FRAME)
         sim.reset_arm(arm_q)
         sim.data.qvel[:] = 0
@@ -114,7 +117,7 @@ def replay_on_arm(ds, n_show, speed):
 
         quit_now = False
         for fr, a in zip(frames, acts):
-            arm_q = kin.inverse(_pose_T(a), current_joint_positions=arm_q,
+            arm_q = kin.inverse(_pose_T(a, frame), current_joint_positions=arm_q,
                                 n_iter=50, frame=CONTROL_FRAME)
             sim.set_arm_commands(arm_q)
             sim.data.ctrl[prox_id] = PROXIMAL_CMD_SIGN * a[6]   # arm proximal sign
@@ -148,9 +151,16 @@ def main():
     ap.add_argument("--arm", action="store_true",
                     help="Replay the recorded oak_l poses on the FULL ARM (IK + physics) "
                          "instead of the free-floating gripper; reports grasp success.")
+    ap.add_argument("--pose_frame", choices=POSE_FRAMES, default=None,
+                    help="Frame of the recorded poses, for datasets without "
+                         "meta/pose_frame.json (recorded before task N2: cad_oak_l). "
+                         "Must agree with the tag when the dataset has one.")
     args = ap.parse_args()
 
     ds = LeRobotDataset(args.repo_id, root=args.output_root)
+    # Never guessed: tagged by collect_grasp_dataset since N2, else explicit.
+    frame = dataset_pose_frame(ds.root, args.pose_frame)
+    print(f"pose frame: {frame}")
     dt = 1.0 / (ds.fps * args.speed)
     n_show = min(args.episodes, ds.num_episodes)
     adim = len(np.asarray(ds[0]["action"]))
@@ -169,7 +179,7 @@ def main():
         if not do_3d:
             print(f"  --arm needs the raw 8-D dataset (got {adim}-D); aborting.")
             return
-        replay_on_arm(ds, n_show, args.speed)
+        replay_on_arm(ds, n_show, args.speed, frame)
         return
 
     viewer = m = d = None
@@ -197,8 +207,10 @@ def main():
         rec = to_bgr(s["observation.images.cam0"])
         if do_3d:
             a = np.asarray(s["action"], dtype=float)
-            pos, rotvec, prox, dist = a[:3], a[3:6], a[6], a[7]
-            qx, qy, qz, qw = Rotation.from_rotvec(rotvec).as_quat()
+            # The scene is rooted at P: an OAK-era pose is converted first.
+            T = _pose_T(a, frame)
+            pos, prox, dist = T[:3, 3], a[6], a[7]
+            qx, qy, qz, qw = Rotation.from_matrix(T[:3, :3]).as_quat()
             d.qpos[fj:fj + 3] = pos
             d.qpos[fj + 3:fj + 7] = [qw, qx, qy, qz]     # MuJoCo (w,x,y,z)
             d.qpos[pj], d.qpos[dj] = prox, dist

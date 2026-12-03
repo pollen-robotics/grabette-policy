@@ -53,6 +53,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from openarm_gripette_simu.pose_frames import (
+    CURRENT_POSE_FRAME, grasp_offset, gripper_down_quat)
 
 
 # --- Cube placement (shared with both call sites).
@@ -197,14 +199,15 @@ GRASP_ROT_NOISE_DEG = 3.0     # +/- a few degrees on the final grasp orientation
 
 # --- Body-frame offset from grabette_root to the cube center when grasping ---
 # (cube sits in the open V-pocket between the open proximal/distal fingers)
-# grabette_right (oak_l body frame): cube center expressed in the oak_l/mocap
-# frame at grasp. The z-component is the DEPTH along the fingers: gripper_center
-# (palm) ~0.059, finger_tip ~0.121. The original 0.11582 placed the cube right at
-# the tips (grasped "barely, at the very tip"); reduced to 0.090 so the cube sits
-# mid-V (settles ~0.075 after the close-slide) for a more secure grasp. Grasp
-# success stayed 10/10 across 0.075-0.116 in testing.
-# NOTE: arm_servicer.GRASP_OFFSET_OAKL (the grasp-diag probe) MUST mirror this.
-GRASP_OFFSET_BODY = np.array([0.0027, 0.05123, 0.090])
+# Cube center expressed in the scene ROOT frame (= the mocap / recorded pose)
+# at grasp. Tuned in the OAK-era frame as (0.0027, 0.05123, 0.090): z = DEPTH
+# along the fingers (palm ~0.059, tip ~0.121); 0.090 puts the cube mid-V
+# (settles ~0.075 after the close-slide), 10/10 grasps over 0.075-0.116.
+# Since N2 the scene root is the control pose P, so the SAME physical point is
+# used re-expressed in P (~(0.0149, 0.0554, 0.1024)); the frame-aware values
+# live in ONE place, openarm_gripette_simu.pose_frames (the arm's grasp-diag
+# probe and replay_dataset read it too).
+GRASP_OFFSET_BODY = grasp_offset(CURRENT_POSE_FRAME)
 
 
 # --- Gripper joint commands (rad), grabette_right ranges proximal/distal [0, pi/2] ---
@@ -218,7 +221,10 @@ DISTAL_CLOSED = 0.966
 # --- Canonical "fingers fully down" mocap quaternion (MuJoCo w,x,y,z).
 # grabette_right is welded at oak_l; 180 deg about world +X points the gripper
 # straight down (matches the scene's default mocap orientation).
-GRIPPER_DOWN_QUAT = np.array([0.0, 1.0, 0.0, 0.0])
+# Since N2 the scene root is P, rotated ~1.6 deg from the OAK-era root: the
+# root orientation that keeps the GRIPPER physically where the trajectory was
+# tuned (OAK-era (0, 1, 0, 0)) comes from pose_frames.
+GRIPPER_DOWN_QUAT = gripper_down_quat(CURRENT_POSE_FRAME)
 
 # Goal-frame yaw correction. The free-floating trajectory is authored in a frame
 # yawed ~90deg from the OpenArm's control frame (oak_l) — see _goal_yaw_search.py,

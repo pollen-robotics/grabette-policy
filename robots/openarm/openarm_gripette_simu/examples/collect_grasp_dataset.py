@@ -73,6 +73,7 @@ from openarm_gripette_simu import (
 )
 from openarm_gripette_simu.kinematics import CONTROL_FRAME, OAKL_FRAME, Kinematics
 from openarm_gripette_simu.pedestal import PedestalClearance, PEDESTAL_MARGIN
+from openarm_gripette_simu.pose_frames import write_pose_frame
 from openarm_gripette_simu.simulation import GRABETTE_SCENE_CAM, _load_model
 
 # LeRobot dataset writer + axis-angle helper (same imports as Stage 0).
@@ -1006,6 +1007,9 @@ def main():
         logger.warning(f"Hit attempt cap ({max_attempts}); saved {n_saved}/{args.episodes}. "
                        f"Raise the IK yield or the cap.")
     dataset.finalize()
+    # Tag the frame the recorded poses are in (the scene root, P since N2), so
+    # replay tools never have to guess it (openarm_gripette_simu.pose_frames).
+    logger.info(f"Pose frame tag: {write_pose_frame(dataset.root)}")
 
     if args.push_to_hub:
         logger.info(f"Pushing dataset to the Hub: {args.repo_id} (private={args.private})...")

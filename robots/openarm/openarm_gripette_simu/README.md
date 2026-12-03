@@ -224,7 +224,11 @@ Grasp-pose sampling (tunables in `examples/grabette_trajectory.py`):
   grasps; top-down is both hardest to reach and near the wrist-roll singularity.
 - `GRASP_AZIMUTH_RANGE_DEG = (10, 30)` — grasp yaw. Positive is the right arm's
   natural side; negative wraps the elbow into the pedestal.
-- `GRASP_OFFSET_BODY` z (0.090) — how deep the can sits in the V (smaller = deeper).
+- `GRASP_OFFSET_BODY` — where the can sits in the V, in the scene-root frame.
+  Defined once in `openarm_gripette_simu/pose_frames.py`: tuned in the OAK-era
+  root (z 0.090 = depth, smaller = deeper) and re-expressed in P, the root since
+  N2. Datasets carry their pose frame in `meta/pose_frame.json`; older ones are
+  replayed with `--pose_frame cad_oak_l`.
 
 Episode-type mix (CLI fractions): `--release_fraction` (start closed→open),
 `--recover_fraction` (deliberate near-miss → reposition → re-grasp); the remainder
