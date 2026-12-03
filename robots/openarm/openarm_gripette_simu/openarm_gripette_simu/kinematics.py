@@ -14,16 +14,20 @@ import numpy as np
 from gripette_core.kinematics import ArmSpec
 from gripette_core.kinematics import Kinematics as _Kinematics
 from openarm_gripette_model import OPENARM_RIGHT_DIR
-from openarm_gripette_model import names
+from openarm_gripette_model import control_frame, names
 
 SIDE = "r"
 
 # Gripette frames, OpenArm spelling. OAKL_FRAME keeps its historical name: it
 # is the SLAM / control frame (the left depth camera, `r_dcam_left`).
+# Kinematics applies CONTROL_OFFSET on top of it (see OPENARM_SPEC), so
+# forward()/inverse() on CONTROL_FRAME mean the data pose frame P.
 CAMERA_FRAME = names.camera_frame(SIDE)
 GRIPPER_FRAME = names.gripper_frame(SIDE)
 OAKL_FRAME = names.control_frame(SIDE)
 CONTROL_FRAME = OAKL_FRAME
+# T_dcamleft_P: the ONE calibrated offset (openarm_gripette_model.control_frame).
+CONTROL_OFFSET = tuple(tuple(row) for row in control_frame.offset_matrix(SIDE))
 
 # The 7 arm joints in MuJoCo ordering (excludes the gripper joints).
 # A list, not the spec's tuple: callers index and iterate it, and one of them
@@ -51,6 +55,7 @@ OPENARM_SPEC = ArmSpec(
     camera_frame=CAMERA_FRAME,
     gripper_frame=GRIPPER_FRAME,
     control_frame=CONTROL_FRAME,
+    control_offset=CONTROL_OFFSET,
 )
 
 

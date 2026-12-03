@@ -32,9 +32,11 @@ from gripette_core.rotation import rotation_matrix_to_6d  # noqa: E402
 
 def _openarm_spec():
     m = pytest.importorskip("openarm_gripette_model")
-    from openarm_gripette_model import names
-    # Side-prefixed OpenArm names (issue #42), frames included.
+    from openarm_gripette_model import control_frame, names
+    # Side-prefixed OpenArm names (issue #42), frames included, and the
+    # control offset P the OpenArm's real server uses (task N2).
     return ArmSpec(
+        control_offset=control_frame.offset_matrix("r"),
         model_dir=str(m.OPENARM_RIGHT_DIR),
         joint_names=names.arm_joints("r"),
         masked_dofs=names.gripper_joints("r"),

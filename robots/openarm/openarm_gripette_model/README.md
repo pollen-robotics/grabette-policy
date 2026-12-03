@@ -28,6 +28,8 @@ uv run python postprocess_mujoco.py            # REQUIRED after every generation
 
 - **robot.xml** — removes any body that carries its own free joint other than the root (onshape-to-robot turns an empty mate group into a free body); sets `contype`/`conaffinity` on the collision geom class (no self-collision between adjacent links); raises armature (0.005 → 0.1) and arm actuator gains (kp 50 → 500), finger actuators kp 120; adds `<side>_gripette_cam` at each side's camera site (site rotated 180° about x, `fovy=130`, identical to what `gripette_sim` injects at load). `meshdir="assets"` is kept: the sim loader makes it absolute.
 - **scene.xml** — adds `offwidth="1296" offheight="972"` to `<global>` for offscreen rendering.
+
+The control frame is NOT a model frame: it is `<side>_dcam_left` (the Orbbec left eye) plus the calibrated offset in `openarm_gripette_model/control_frame.py` (right: rig hand-eye 2026-11-28; left: identity, not calibrated), applied by the kinematics (`ArmSpec.control_offset`).
 > A re-export can silently regress collision classes, gains, axes, and joint ranges. After regenerating, verify the model in the sim (a `cartesian_square` run + a grasp episode) before trusting it — don't assume the export is drop-in.
 
 ## Attribution

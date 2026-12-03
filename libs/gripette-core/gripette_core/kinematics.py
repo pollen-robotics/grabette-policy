@@ -65,6 +65,13 @@ class ArmSpec:
         camera_frame, gripper_frame, control_frame: the model's spelling of
             the Gripette camera, palm (gripper_center) and SLAM/control
             (oak_l) frames. Default to the unprefixed module constants.
+        control_offset: optional fixed 4x4 transform (nested sequences,
+            metres) T_controlframe_P from the model frame `control_frame` to
+            the actual control pose P (a calibration that is not in the CAD,
+            e.g. the OpenArm's data pose frame on its depth camera). When
+            set, forward()/inverse() on `control_frame` mean P: forward
+            returns T_world_frame @ offset, inverse takes a P target. None =
+            identity (the reBot: its control frame is a model frame).
     """
     model_dir: str
     joint_names: tuple[str, ...]
@@ -74,6 +81,7 @@ class ArmSpec:
     camera_frame: str = CAMERA_FRAME
     gripper_frame: str = GRIPPER_FRAME
     control_frame: str = CONTROL_FRAME
+    control_offset: tuple | None = None
 
 
 class Kinematics:
@@ -139,7 +147,15 @@ class Kinematics:
         # so targets given in other frames can be converted to a camera target.
         T_grip = self.robot.get_T_world_frame(spec.gripper_frame)
         self._T_grip_to_cam = np.linalg.inv(T_grip) @ T_cam
+        # The control pose P = control_frame @ control_offset (identity if
+        # unset), so a control target converts to a camera target through P.
+        # None stays None (not eye(4)) so an arm without an offset computes
+        # exactly what it did before the offset existed.
+        self._control_offset = (None if spec.control_offset is None
+                                else np.array(spec.control_offset, dtype=float))
         T_oakl = self.robot.get_T_world_frame(spec.control_frame)
+        if self._control_offset is not None:
+            T_oakl = T_oakl @ self._control_offset
         self._T_oakl_to_cam = np.linalg.inv(T_oakl) @ T_cam
 
     def forward(self, joint_positions: np.ndarray, frame: str | None = None) -> np.ndarray:
@@ -149,7 +165,8 @@ class Kinematics:
             joint_positions: array of arm joint angles (rad), one per
                 `spec.joint_names`, in that order.
             frame: frame name to compute FK for (default: the spec's
-                control frame).
+                control frame). The control frame returns the control pose
+                P, i.e. with `spec.control_offset` applied.
 
         Returns:
             4x4 homogeneous transform (world -> frame).
@@ -158,7 +175,10 @@ class Kinematics:
             frame = self.spec.control_frame
         self._set_arm_joints(joint_positions)
         self.robot.update_kinematics()
-        return self.robot.get_T_world_frame(frame).copy()
+        T = self.robot.get_T_world_frame(frame).copy()
+        if frame == self.spec.control_frame and self._control_offset is not None:
+            T = T @ self._control_offset
+        return T
 
     def inverse(
         self,
@@ -175,7 +195,8 @@ class Kinematics:
                 `spec.joint_names`. If None, uses the robot's current state.
             n_iter: number of solver iterations.
             frame: which frame to target: the spec's camera, gripper or
-                   control frame (default: control). Non-camera targets are
+                   control frame (default: control; a control target is the
+                   pose P, see `spec.control_offset`). Non-camera targets are
                    converted to camera targets internally. Any other name
                    raises ValueError: it used to be solved silently as a
                    CAMERA target (wrong IK for a stale spelling).
