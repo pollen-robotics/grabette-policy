@@ -1,0 +1,10 @@
+wrist link5 / link7, URDF ranges (roll, pitch): 4095 cells; hull min -9.0 mm, max 19.4 mm, hull < 0 in 910 (22 %), < 10 mm in 3351 (82 %); exact mesh min 0.00 mm at [-45. -90.] deg, max 19.71 mm, exact <= 0 in 2, < 5 mm in 1710
+  inside the driver clips |roll| <= 40, |pitch| <= 80 deg: 3240 cells; hull min -6.0 mm, max 19.4 mm, hull < 0 in 567 (18 %), < 10 mm in 2564 (79 %); exact mesh min 4.25 mm at [-15. -64.] deg, max 19.71 mm, exact <= 0 in 0, < 5 mm in 1020
+J7_E part of link5 / link7, URDF ranges (roll, pitch): 4095 cells; hull min 0.0 mm, max 30.0 mm, hull < 0 in 0 (0 %), < 10 mm in 11 (0 %); exact mesh min 25.70 mm at [23. 90.] deg, max 30.44 mm, exact <= 0 in 0, < 5 mm in 0
+  inside the driver clips |roll| <= 40, |pitch| <= 80 deg: 3240 cells; hull min 28.4 mm, max 30.0 mm, hull < 0 in 0 (0 %), < 10 mm in 0 (0 %); exact mesh min 28.51 mm at [-39.  42.] deg, max 29.47 mm, exact <= 0 in 0, < 5 mm in 0
+J7_E part of link5 / link6, URDF ranges (roll, pitch): 4095 cells; hull min 20.1 mm, max 30.0 mm, hull < 0 in 0 (0 %), < 10 mm in 0 (0 %); exact mesh min 20.14 mm at [-45. -90.] deg, max 29.72 mm, exact <= 0 in 0, < 5 mm in 0
+  inside the driver clips |roll| <= 40, |pitch| <= 80 deg: 3240 cells; hull min 20.8 mm, max 30.0 mm, hull < 0 in 0 (0 %), < 10 mm in 0 (0 %); exact mesh min 20.79 mm at [-39. -80.] deg, max 29.72 mm, exact <= 0 in 0, < 5 mm in 0
+base base_link / shoulder link1, URDF arm pitch: 141 cells; hull min -3.4 mm, max -3.3 mm, hull < 0 in 141 (100 %), < 10 mm in 141 (100 %); exact mesh min 0.00 mm at [-80.] deg, max 0.00 mm, exact <= 0 in 141, < 5 mm in 141
+Gripette link7 / distal finger distal_part, (proximal, distal) ranges: 2116 cells; hull min -44.9 mm, max 29.4 mm, hull < 0 in 590 (28 %), < 10 mm in 955 (45 %); exact mesh min 0.00 mm at [56. 88.] deg, max 29.60 mm, exact <= 0 in 527, < 5 mm in 614
+
+[exited with code 0]

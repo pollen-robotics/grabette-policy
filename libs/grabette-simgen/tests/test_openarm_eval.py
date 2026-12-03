@@ -11,7 +11,10 @@ from scipy.spatial.transform import Rotation
 import grabette_simgen
 from grabette_simgen import simeval
 from grabette_simgen.embodiments import get_embodiment
-from grabette_simgen.embodiments.openarm import ArmPlacement, control_from_pose_frame
+from openarm_gripette_model import names as arm_names
+
+from grabette_simgen import names as sg_names
+from grabette_simgen.embodiments.openarm import ArmPlacement
 from grabette_simgen.frames import _T_pose_root, pose_from_root, pose_to_T
 from grabette_simgen.grounding import load_grounding
 from grabette_simgen.runner import sample_episode
@@ -21,6 +24,14 @@ from grabette_simgen.spec import load_task
 RED_CUBE = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
 PILOT_GP = Path("/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/pilot_v12_500_graspproj_chunkrel")
 F = np.diag([1.0, -1.0, -1.0])
+ROBOT_ROOT = arm_names.BASE_LINK
+# The arm's gripper in P BEFORE #42 (032dd50: oak_l site . X, the task grounding's rig), from the
+# S1 before-snapshot (scripts/model_update/before/geom.npz "arm/<frame>"): (t mm, rotvec deg).
+BEFORE_ARM_IN_P = {
+    sg_names.CAMERA_SITE: ([9.1884, -34.475, 10.7794], [-18.8352, 0.4347, 0.9656]),
+    sg_names.GRIPPER_CENTER: ([11.8986, 57.7366, 71.7617], [71.0614, -69.2856, 68.9307]),
+    sg_names.THUMB_TIP: ([-41.6164, 56.4769, 93.878], [0.7537, 46.3955, 1.2908]),
+}
 
 
 @functools.lru_cache(maxsize=1)
@@ -42,34 +53,75 @@ def _rot_deg(A, B):
 
 
 def test_pose_frame_on_the_arm():
-    """X = T_oakl_P: the arm's gripper (camera, gripper_center, finger tips) seen from X is the
-    Grabette's seen from the dataset pose frame P (same rigid gripper), and X is the measured
-    value of the report: t (-12.05, -5.98, -11.45) mm, rotvec (-1.16, -0.59, -0.87) deg."""
+    """#42 S1: the arm's control frame IS the dataset pose frame P (no simgen-side transform).
+    The arm's gripper seen from its control frame (`control_in_world`: r_dcam_left . the
+    kinematics' offset) is the floating Grabette's seen from P: camera, gripper_center,
+    thumb_tip within 0.05 mm / 0.01 deg (the Grabette / Gripette CAD agree to 0.03 mm, the
+    Orbbec eye-height difference). finger_tip is not compared: the arm's distal part changed in
+    the 2026-12-03 Gripette export (4 deg distal mount, N2), the Grabette's did not. And placo's
+    control frame (kinematics.forward) = MuJoCo's control_in_world."""
+    from grabette_simgen import names
+    from grabette_simgen.embodiments.openarm import _arm_tools, control_in_world
     _, g, arm, _ = _ctx()
-    X = control_from_pose_frame(g.rig)
-    np.testing.assert_allclose(X[:3, 3] * 1e3, [-12.05, -5.98, -11.45], atol=0.01)
-    np.testing.assert_allclose(np.degrees(Rotation.from_matrix(X[:3, :3]).as_rotvec()), [-1.16, -0.59, -0.87],
-                               atol=0.01)
-    from grabette_simgen.embodiments.openarm import _arm_tools
-    _, m, _ = _arm_tools()
+    assert not hasattr(arm, "X")                                    # no second offset anywhere
+    kin, m, _ = _arm_tools()
     d = mujoco.MjData(m)
     mujoco.mj_kinematics(m, d)
     site = lambda n: _T(d.site_xmat[m.site(n).id].reshape(3, 3), d.site_xpos[m.site(n).id])  # noqa: E731
-    T_wX = site("oak_l") @ X
+    T_wC = control_in_world(m, d)
     fm = mujoco.MjModel.from_xml_path(str(g.rig.scene_xml))
     fd = mujoco.MjData(fm)
     mujoco.mj_forward(fm, fd)
-    root = fm.body("grabette_root").id
+    root = fm.body(names.ROOT_BODY).id
     T_wP = _T(fd.xmat[root].reshape(3, 3), fd.xpos[root]) @ np.linalg.inv(_T_pose_root(*g.rig.pose_correction))
     fsite = lambda n: _T(fd.site_xmat[fm.site(n).id].reshape(3, 3), fd.site_xpos[fm.site(n).id])  # noqa: E731
-    c = fm.camera("gripette_cam").id
-    pairs = {"camera": (site("camera"), _T(fd.cam_xmat[c].reshape(3, 3) @ F, fd.cam_xpos[c]))}
-    for n in ("gripper_center", "thumb_tip", "finger_tip"):
+    c = fm.camera(names.WRIST_CAMERA).id
+    pairs = {"camera": (site(names.CAMERA_SITE), _T(fd.cam_xmat[c].reshape(3, 3) @ F, fd.cam_xpos[c]))}
+    for n in (names.GRIPPER_CENTER, names.THUMB_TIP):
         pairs[n] = (site(n), fsite(n))
     for n, (Ta, Tf) in pairs.items():
-        A, B = np.linalg.inv(T_wX) @ Ta, np.linalg.inv(T_wP) @ Tf
-        assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 2e-4, n          # finger_tip: 0.1 mm export rounding
+        A, B = np.linalg.inv(T_wC) @ Ta, np.linalg.inv(T_wP) @ Tf
+        assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 5e-5, n
         assert _rot_deg(A[:3, :3], B[:3, :3]) < 0.01, n
+    # placo vs MuJoCo on the control frame, at q = 0 and one bent pose (base frame = world here)
+    for q in (np.zeros(7), np.array([0.3, 0.2, -0.4, 1.2, 0.5, -0.3, 0.6])):
+        from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
+        for n, v in zip(ARM_JOINT_NAMES, q):
+            d.qpos[m.joint(n).qposadr[0]] = v
+        mujoco.mj_kinematics(m, d)
+        base = m.body(ROBOT_ROOT).id
+        T_BC = np.linalg.inv(_T(d.xmat[base].reshape(3, 3), d.xpos[base])) @ control_in_world(m, d)
+        Tk = kin.forward(q)
+        assert np.linalg.norm(Tk[:3, 3] - T_BC[:3, 3]) < 2e-5 and _rot_deg(Tk[:3, :3], T_BC[:3, :3]) < 0.01
+
+
+def test_control_frame_option(caplog):
+    """#42 S1 ruling: --control-frame "control"; the pre-#42 values are deprecated aliases with a
+    warning (they drive the same frame now); anything else is refused."""
+    from grabette_simgen.simeval_openarm import resolve_control_frame
+    assert resolve_control_frame("control") == "control" and not caplog.records
+    for old in ("oak_l", "pose"):
+        assert resolve_control_frame(old) == "control"
+    assert sum("deprecated" in r.getMessage() for r in caplog.records) == 2
+    with pytest.raises(ValueError):
+        resolve_control_frame("camera")
+
+
+def test_dataset_pose_lands_where_it_did():
+    """#42 S1 gate: a dataset pose of P puts the arm's wrist camera, gripper_center and
+    thumb_tip at the same physical place as before the model update (032dd50: oak_l site . X,
+    X found by matching the wrist cameras), pinned here from the S1 before-snapshot
+    (scripts/model_update/before/geom.npz "arm/*", poses in P): within 0.05 mm / 0.01 deg."""
+    from grabette_simgen.embodiments.openarm import _arm_tools, control_in_world
+    _, m, _ = _arm_tools()
+    d = mujoco.MjData(m)
+    mujoco.mj_kinematics(m, d)
+    T_Pw = np.linalg.inv(control_in_world(m, d))
+    for n, (t_mm, rv_deg) in BEFORE_ARM_IN_P.items():
+        s = m.site(n).id
+        A = T_Pw @ _T(d.site_xmat[s].reshape(3, 3), d.site_xpos[s])
+        assert np.linalg.norm(A[:3, 3] * 1e3 - t_mm) < 0.05, n
+        assert _rot_deg(A[:3, :3], Rotation.from_rotvec(np.radians(rv_deg)).as_matrix()) < 0.01, n
 
 
 def test_placement_round_trip():
@@ -85,7 +137,7 @@ def test_placement_round_trip():
         pl = arm.place(scene)
         assert pl.feasible
         T_wP_start = arm.T_world_L(scene) @ pose_from_root(scene.start_T_L, *arm.rig.pose_correction)
-        T_wP = pl.T_world_base @ kin.forward(pl.q0) @ arm.X
+        T_wP = pl.T_world_base @ kin.forward(pl.q0)          # control frame = P
         assert np.linalg.norm(T_wP[:3, 3] - T_wP_start[:3, 3]) < 1e-3
         assert _rot_deg(T_wP[:3, :3], T_wP_start[:3, :3]) < 0.5
         np.testing.assert_allclose(pl.T_world_base[:3, 2], [0, 0, 1], atol=1e-9)
@@ -138,9 +190,9 @@ def test_same_scene_as_floating():
         np.testing.assert_allclose(la[k], lf[k], atol=1e-12)
 
     def cam_in_P(env, T_wP):
-        d, cid = env.sim.data, env.sim.model.camera("gripette_cam").id
+        d, cid = env.sim.data, env.sim.model.camera(sg_names.WRIST_CAMERA).id
         return np.linalg.inv(T_wP) @ _T(d.cam_xmat[cid].reshape(3, 3), d.cam_xpos[cid])
-    A = cam_in_P(ea, ea._T_world_control() @ ea.X)
+    A = cam_in_P(ea, ea._T_world_control())
     B = cam_in_P(ef, simeval.pose_from_root(ef._T_world_root(), ef.off, ef.rv))
     assert np.linalg.norm(A[:3, 3] - B[:3, 3]) < 1e-6 and _rot_deg(A[:3, :3], B[:3, :3]) < 1e-5
     # the start: the arm's anchor within 1 mm / 1 deg of the floating one (both settle)
@@ -190,12 +242,13 @@ class _KinematicArm:
 
 
 @pytest.mark.skipif(not PILOT_GP.is_dir(), reason="pilot conversion absent")
-@pytest.mark.parametrize("control_frame", ["oak_l", "pose"])
+@pytest.mark.parametrize("control_frame", ["control", "oak_l", "pose"])
 def test_ik_path_on_recorded_poses(control_frame):
     """A recorded episode's actions through the real server (gripette_core ArmServicer, the
     real IK settings) on a kinematic arm: the integrator target, mapped back to the dataset
     frame, is the recorded pose (re-anchored) within 1 mm / 0.2 deg (dataset pose -> control
-    frame -> dataset pose). With oak_l, the CONTROL frame follows the recorded motion instead."""
+    frame -> dataset pose). The control frame IS P since #42: the deltas go through unchanged,
+    and the deprecated pre-#42 values ("oak_l", "pose") drive that same frame."""
     from gripette_core.arm_service import ArmServicer
     from gripette_core.rotation import rotation_6d_to_matrix
     spec, g, arm, _ = _ctx()
@@ -210,17 +263,16 @@ def test_ik_path_on_recorded_poses(control_frame):
     srv._latest_target_joints = pl.q0.copy()
     srv._sync_target_from_robot()
     T0 = _T(rotation_6d_to_matrix(srv._target_r6d), srv._target_pos)
-    X, Xi = arm.X, np.linalg.inv(arm.X)
     A = acts[0][:120, :6]
     T_A0i = np.linalg.inv(pose_to_T(A[0, :3], A[0, 3:]))
     for k in range(1, len(A)):
         dP = body_delta(A[k - 1], A[k])
-        dC = dP if control_frame == "oak_l" else X @ dP @ Xi
+        dC = dP
         assert srv.SendCartesianDelta(delta_request(dC), None).success
         fake.q = srv._latest_target_joints.copy()
         T = _T(rotation_6d_to_matrix(srv._target_r6d), srv._target_pos)
         rel = T_A0i @ pose_to_T(A[k, :3], A[k, 3:])
-        want = T0 @ rel if control_frame == "oak_l" else T0 @ X @ rel @ Xi
+        want = T0 @ rel
         assert np.linalg.norm(T[:3, 3] - want[:3, 3]) < 1e-3, k
         assert _rot_deg(T[:3, :3], want[:3, :3]) < 0.2, k
 
@@ -251,7 +303,7 @@ def test_failure_classification(monkeypatch):
         return {"seed": seed, "success": ok, "reason": reason, "time_s": 5.0, "wall_s": 1.0,
                 "table_contact": {"frames": 0, "max_depth_mm": 0.0, "first_s": None},
                 "track_pos_mm": {"p50": 1, "p95": 2, "max": 3}, "track_rot_deg": {"p50": 1, "p95": 2, "max": 3},
-                "arm": {"control_frame": "oak_l", "flags": flags,
+                "arm": {"control_frame": "control", "flags": flags,
                         "placement": {"feasible": reason != "start_infeasible", "corrected": corrected},
                         "ctrl_track_pos_mm": {"p50": 1, "p95": 2}, "ctrl_track_rot_deg": {"p50": 1, "p95": 2},
                         "cmd_divergence": {"max_mm": 0.0}, "pedestal_min_clearance_mm": 20.0}}
@@ -279,20 +331,20 @@ def test_collision_gate_in_eval(monkeypatch):
     hold = np.concatenate([env.cmd_pose, [0.0, 0.0]])
     _, done, info = env.step(hold)
     assert not done and info["reason"] is None
-    near = {"self": Gap(0.004, "self", ("j6_a_3_step", "j8_a_2_step")), "table": Gap(0.008, "table", ("x", "y"))}
+    near = {"self": Gap(0.004, "self", (arm_names.link("r", "link5"), arm_names.link("r", "link7"))), "table": Gap(0.008, "table", ("x", "y"))}
     monkeypatch.setattr(env._gate, "gaps", lambda q, f: near)
     _, done, info = env.step(hold)
     st = env.stats()["arm"]["gate"]
     assert not done and info["reason"] is None and "gate" in env.arm_flags()
     assert st["violation_frames"] == {"self": 1, "table": 1} and st["min_gap_mm"] == pytest.approx(4.0)
     assert st["collision"] is None
-    monkeypatch.setattr(env._gate, "gaps", lambda q, f: {"body": Gap(-0.002, "body", ("hfsb6_6060_750_1_step", "j2_b_2_step"))})
+    monkeypatch.setattr(env._gate, "gaps", lambda q, f: {"body": Gap(-0.002, "body", (arm_names.BASE_LINK, arm_names.link("r", "link2")))})
     _, done, info = env.step(hold)              # the hulls overlap but the meshes do not: no collision
     assert not done and info["reason"] is None and env.stats()["arm"]["gate"]["collision"] is None
     monkeypatch.setattr(env._gate, "mesh_distance", lambda pair: 0.0)
     _, done, info = env.step(hold)
     assert done and info["reason"] == "arm_collision" and "arm_collision" in env.arm_flags()
-    assert env.stats()["arm"]["gate"]["collision"]["pair"] == ["hfsb6_6060_750_1_step", "j2_b_2_step"]
+    assert env.stats()["arm"]["gate"]["collision"]["pair"] == [arm_names.BASE_LINK, arm_names.link("r", "link2")]
     env.close()
 
 
@@ -314,7 +366,7 @@ def test_cli_eval_openarm(tmp_path):
                                   "--embodiment", "openarm", "--out", str(out)])
     assert r.exit_code == 0, r.output
     s = json.loads((out / "summary.json").read_text())
-    assert s["episodes"] == 1 and s["arm"]["control_frame"] == "oak_l" and s["arm"]["placed_seeds"] == 1
+    assert s["episodes"] == 1 and s["arm"]["control_frame"] == "control" and s["arm"]["placed_seeds"] == 1
     assert s["arm"]["nominal_placement"] == "per_episode"
     ep = json.loads(next((out / "episodes").glob("*.json")).read_text())
     assert {"rejects", "cmd_divergence", "ctrl_track_pos_mm", "flags"} <= set(ep["arm"])

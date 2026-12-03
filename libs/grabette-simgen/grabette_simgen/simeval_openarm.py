@@ -12,10 +12,11 @@ through the REAL ROBOT's control path:
   SendCartesianDelta per 30 Hz frame, rotation as grabette_chunkrel.rotvec_to_r6d. A rejected
   delta is lost (the client's cursor has moved on, as in evaluate.py); a "frozen" reply ends
   the episode (evaluate.py aborts it): reason `arm_frozen`.
-* the frame the delta drives: `control_frame="oak_l"` (default) = the real stack, which
-  applies the dataset-frame deltas to its CONTROL_FRAME `oak_l` unchanged; `"pose"` = the
-  same deltas moved to the pose frame P on the arm (X d X^-1, X = T_oakl_P), i.e. the
-  arm moves the frame the data was recorded in.
+* the frame the delta drives: the real stack's CONTROL_FRAME, which IS the dataset pose frame
+  P since #42 (the kinematics serves P; `control_frame="control"`). Before, CONTROL_FRAME was
+  the OAK-era `oak_l` and a "pose" mode moved the deltas to P on the arm (X d X^-1); both
+  former values ("oak_l", "pose") are accepted as deprecated aliases of "control" (a warning):
+  they now drive the same frame.
 * server: gripette_core.arm_service.ArmServicer itself (the class grpc_server_real runs), with
   grpc_server_real's defaults: Placo IK of OPENARM_SPEC (wrist roll limited to ROLL_IK_LIMIT)
   with position / orientation weights 100 / 10, 500 iterations seeded from the last commanded
@@ -50,7 +51,9 @@ import mujoco
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from . import names
 from .embodiments.floating import FPS, IMG_SIZE
+from .embodiments.openarm import ROBOT_ROOT_BODY, control_in_world
 from .frames import pose_from_root, pose_to_T
 from .predicates import evaluate_success
 from .runner import (GRIP_NOISE_RAD, LEAD_TRIM_S, LIFT_CHECK_H, MAX_TABLE_PENETRATION, MAX_TRACK_ROT_DEG,
@@ -72,7 +75,26 @@ DRIVER_JOINTS = ("joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6
 UNREACHABLE_MM, UNREACHABLE_DEG = 10.0, 5.0
 GATE_GAP_CAP = 0.02           # m: gaps measured up to this (the gate refuses below its margin)
 IK_LIMIT_EPS = 1e-3          # rad: a commanded joint this close to its IK limit is "at the limit"
-FINGERS = ["proximal", "distal"]
+FINGERS = list(names.GRIPPER_JOINTS)
+# --control-frame: the real stack's control frame (= P since #42); the pre-#42 values are
+# deprecated aliases that now drive the same frame (warned once per env)
+CONTROL_FRAMES = ("control",)
+DEPRECATED_CONTROL_FRAMES = {
+    "oak_l": "the pre-#42 control frame name; the control frame is P now",
+    "pose": "'pose' moved the deltas to P on the arm; the control frame IS P now",
+}
+
+
+def resolve_control_frame(value: str) -> str:
+    """"control" for "control" and the deprecated aliases (with a warning); else ValueError."""
+    if value in DEPRECATED_CONTROL_FRAMES:
+        logging.getLogger(__name__).warning(
+            f"control_frame {value!r} is deprecated ({DEPRECATED_CONTROL_FRAMES[value]}): using 'control'")
+        return "control"
+    if value not in CONTROL_FRAMES:
+        raise ValueError(f"control_frame must be one of {CONTROL_FRAMES + tuple(DEPRECATED_CONTROL_FRAMES)}, "
+                         f"got {value!r}")
+    return value
 # arm flags that make a failed episode "kinematic" (OpenArmEvalEnv.arm_flags)
 KINEMATIC_FLAGS = {"frozen", "rejected", "unreachable", "driver_clip", "arm_contact", "pedestal", "arm_collision"}
 
@@ -132,21 +154,17 @@ class OpenArmEvalEnv(SimEvalEnv):
     """The OpenArm + Gripette in a generated scene, stepped one action per frame (30 Hz)."""
 
     def __init__(self, spec, emb, grounding, contract, render: bool = True, start: str = "rest",
-                 control_frame: str = "oak_l", stored_placements: dict | None = None):
+                 control_frame: str = "control", stored_placements: dict | None = None):
         """start: as SimEvalEnv ("rest": the scene's start pose; "record": the generated
-        record's frame 0, from the plan). control_frame: "oak_l" (the real stack) or "pose"
-        (the deltas drive the dataset pose frame on the arm). stored_placements: {seed:
+        record's frame 0, from the plan). control_frame: "control" (the real stack's control
+        frame = P; "oak_l" / "pose": deprecated aliases, see the module doc). stored_placements: {seed:
         ArmReach json} (a replayed dataset's meta/simgen.json "arm_placement"): per_episode
         uses these instead of searching again (placo IK differs in the last bits between
         processes, which can change the search's answer)."""
         super().__init__(spec, emb, grounding, contract, render=render, start=start)
         self.stored_placements = dict(stored_placements or {})
         self.reach_source = None
-        if control_frame not in ("oak_l", "pose"):
-            raise ValueError(f"control_frame must be 'oak_l' or 'pose', got {control_frame!r}")
-        self.control_frame = control_frame
-        self.X = emb.X                                    # T_C_P
-        self._Xinv = np.linalg.inv(self.X)
+        self.control_frame = resolve_control_frame(control_frame)
         with contextlib.redirect_stdout(io.StringIO()):
             from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES, Kinematics
             self._kin = Kinematics(position_weight=IK_POSITION_WEIGHT,
@@ -189,7 +207,7 @@ class OpenArmEvalEnv(SimEvalEnv):
             self.invalid_start = UNREACHABLE_ARM if reach is not None and not reach.feasible else "start_infeasible"
             return None
         model, idx = build_scene(self.spec, self.emb, scene, rand)
-        cam = model.camera("gripette_cam").id                # the floating jitter, same place
+        cam = model.camera(names.WRIST_CAMERA).id            # the floating jitter, same place
         model.cam_pos[cam] += (self._R_jit - np.eye(3)) @ np.asarray(rand.camera_jitter, float)
         sim = self.emb.make_sim(model, look=rand.look)
         self.emb.reset(sim, scene)
@@ -204,8 +222,7 @@ class OpenArmEvalEnv(SimEvalEnv):
             m.actuator_forcelimited[i] = 1
             m.actuator_forcerange[i] = [-EVAL_GRIP_CAP_NM, EVAL_GRIP_CAP_NM]
         self._verts = _gripper_mesh_verts(m, idx.gripper_bodies)
-        self._site = m.site("oak_l").id
-        robot = self._descendants(m, m.body("hfsb6_6060_750_1_step").id)
+        robot = self._descendants(m, m.body(ROBOT_ROOT_BODY).id)
         self._arm_geoms = {g for g in range(m.ngeom) if m.geom_bodyid[g] in robot - set(idx.gripper_bodies)}
         self._robot_geoms = {g for g in range(m.ngeom) if m.geom_bodyid[g] in robot}
         from openarm_gripette_simu.pedestal import PedestalClearance
@@ -234,7 +251,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         self._next_tick = self.t_sim
         self._T_Bw = np.linalg.inv(pl.T_world_base)       # world -> robot base (the server's frame)
         self.T_wC0 = self._T_world_control()
-        self.T_wP0 = self.T_wC0 @ self.X                     # the anchor
+        self.T_wP0 = self.T_wC0                              # the anchor (control frame = P)
         self.T_ideal = self._T_target()                     # integrated command, no rejection
         self.start_penetration = self.max_pen > MAX_TABLE_PENETRATION
         if third_person:
@@ -286,7 +303,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         p6 = self.pose_action(a[:6])
         dP = body_delta(self.pose_action(self.cmd_pose), p6)
         self.cmd_pose = a[:6].copy()
-        dC = dP if self.control_frame == "oak_l" else self.X @ dP @ self._Xinv
+        dC = dP                                             # the control frame IS P
         self.T_ideal = self.T_ideal @ dC
         resp = self.srv.SendCartesianDelta(delta_request(dC), None)
         if not resp.success:
@@ -312,7 +329,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         # tracking: pose frame vs the policy's command (as floating), control frame vs the
         # integrator target (dynamics), integrator vs the ideal command (kinematics)
         T_wC = self._T_world_control()
-        T_wP = T_wC @ self.X
+        T_wP = T_wC
         T_wP_cmd = world_from_action(self.T_wP0, p6)
         self.pos_err.append(float(np.linalg.norm(T_wP[:3, 3] - T_wP_cmd[:3, 3])))
         self.rot_err.append(_rot_deg(T_wP_cmd[:3, :3], T_wP[:3, :3]))
@@ -441,8 +458,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         return out
 
     def _T_world_control(self) -> np.ndarray:
-        d = self.sim.data
-        return _T(d.site_xmat[self._site].reshape(3, 3), d.site_xpos[self._site])
+        return control_in_world(self.sim.model, self.sim.data)
 
     def _T_target(self) -> np.ndarray:
         from gripette_core.rotation import rotation_6d_to_matrix

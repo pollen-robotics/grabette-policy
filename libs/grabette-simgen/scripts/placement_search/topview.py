@@ -26,6 +26,7 @@ def main():
     from grabette_simgen.grounding import load_grounding
     from grabette_simgen.runner import sample_episode
     from grabette_simgen.spec import load_task
+    from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
     from openarm_gripette_simu.retarget import load_retarget_model
     spec = load_task(TASK)
     g = load_grounding(TASK, spec)
@@ -36,7 +37,7 @@ def main():
     mujoco.mj_kinematics(m, d)
     gb = m.geom("pedestal_box").id
     box_c, box_h = d.geom_xpos[gb].copy(), m.geom_size[gb].copy()      # base frame (root at the origin)
-    sh = d.xanchor[m.joint("r_arm_pitch").id].copy()
+    sh = d.xanchor[m.joint(ARM_JOINT_NAMES[0]).id].copy()
     z = np.load(traj)
     seeds = [int(k) for k in z.files]
     objs = {"cube": [], "tray": []}

@@ -41,13 +41,11 @@ def shell(rt, n=200000, seed=0):
     from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
     rng = np.random.default_rng(seed)
     qadr = [m.jnt_qposadr[m.joint(nm).id] for nm in ARM_JOINT_NAMES]
-    mimic = m.jnt_qposadr[m.joint("r_wrist_roll_mimic").id]
-    site = m.site("oak_l").id
-    j1, j7 = m.joint("r_arm_pitch").id, m.joint("r_wrist_pitch").id
+    from grabette_simgen.embodiments.openarm import control_in_world
+    j1, j7 = m.joint(ARM_JOINT_NAMES[0]).id, m.joint(ARM_JOINT_NAMES[-1]).id   # shoulder / wrist pitch
     mujoco.mj_kinematics(m, d)
     sh = d.xanchor[j1].copy()
-    T = np.eye(4)
-    T[:3, :3], T[:3, 3] = d.site_xmat[site].reshape(3, 3), d.site_xpos[site]
+    T = control_in_world(m, d)                       # the control frame P (no mimic since #42)
     p7 = (np.linalg.inv(T) @ np.r_[d.xanchor[j7], 1.0])[:3]
     ds = []
     for _ in range(n // 100):
@@ -55,7 +53,6 @@ def shell(rt, n=200000, seed=0):
             q = rng.uniform(rt.q_lo, rt.q_hi)
             for a, v in zip(qadr, q):
                 d.qpos[a] = v
-            d.qpos[mimic] = -q[5]
             mujoco.mj_kinematics(m, d)
             ds.append(np.linalg.norm(d.xanchor[j7] - d.xanchor[j1]))
     sh_chk = d.xanchor[j1]

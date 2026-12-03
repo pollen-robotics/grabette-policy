@@ -41,7 +41,8 @@ def main():
     n = mujoco.MjModel.from_xml_path(new_robot)
     e = mujoco.MjData(n)
     mujoco.mj_kinematics(n, e)
-    g2, s = n.body("r_grip").id, n.site("r_dcam_left").id
+    from grabette_simgen import names
+    g2, s = n.body(names.GRIP).id, n.site(names.DCAM_LEFT).id
     T_grip_Dnew = np.linalg.inv(T_of(e.xmat[g2], e.xpos[g2])) @ T_of(e.site_xmat[s], e.site_xpos[s])
     Delta = T_Dold_grip @ T_grip_Dnew
     print("Delta t (mm, old dcam_left axes):", np.round(Delta[:3, 3] * 1e3, 5),

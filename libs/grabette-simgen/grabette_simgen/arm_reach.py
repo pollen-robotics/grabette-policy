@@ -8,7 +8,7 @@ episodes the arm can do; the OpenArm eval places the arm per episode the same wa
 (`simgen eval --embodiment openarm --placement per_episode`).
 
 What is checked (reused by import, unchanged): `Retargeter.chain` along the episode's control
-frame (oak_l) trajectory, 10 Hz from the plan start, on the driver-aware IK of Task 23
+frame (P, the data pose frame) trajectory, 10 Hz from the plan start, on the driver-aware IK of Task 23
 (kinematics.driver_ik_limits: RIGHT_DEFAULT_JOINTS_LIMITS shrunk by 3 deg, r_arm_roll >= -6 deg,
 wrist roll within ROLL_IK_LIMIT 37 deg; the real server's IK weights 100 / 10): pose within
 10 mm / 5 deg at every step, joint step <= 0.30 rad per 0.1 s, pedestal clearance >= 20 mm,
@@ -53,8 +53,12 @@ from dataclasses import dataclass, replace
 import mujoco
 import numpy as np
 
+from openarm_gripette_model import names
+
 from .embodiments.openarm_placements import PLACEMENTS
 from .frames import pose_from_root
+
+ARM_PITCH = names.arm_joints("r")[0]      # the shoulder pitch joint (its anchor: the table height)
 
 # Task 23's box: (start, stop, step) of the table depth below the shoulder pitch axis (m), the
 # anchor x, y (m) and heading psi (deg) in the robot base frame.
@@ -159,11 +163,12 @@ def driver_kinematics_kw(overrides_deg: dict | None = None) -> dict:
             "position_weight": IK_POSITION_WEIGHT, "orientation_weight": IK_ORIENTATION_WEIGHT}
 
 
-def control_trajectory(plan, rig, X: np.ndarray, step_s: float = STEP_S) -> np.ndarray:
-    """(N,4,4) the arm control frame (oak_l) in L along `plan`, every step_s from t = 0 (the
-    scene's start pose) to its end: plan root -> rig pose frame P -> control frame (X = T_C_P)."""
+def control_trajectory(plan, rig, step_s: float = STEP_S) -> np.ndarray:
+    """(N,4,4) the arm control frame in L along `plan`, every step_s from t = 0 (the scene's
+    start pose) to its end: plan root -> the rig's pose frame P, which IS the arm's control
+    frame (the kinematics serves P on CONTROL_FRAME since #42 N2: no transform here)."""
     T = np.array([plan.sample(t)[0] for t in np.arange(0.0, plan.duration + 1e-9, step_s)])
-    return pose_from_root(T, *rig.pose_correction) @ np.linalg.inv(X)
+    return pose_from_root(T, *rig.pose_correction)
 
 
 def finger_trajectory(plan, step_s: float = STEP_S) -> np.ndarray:
@@ -189,7 +194,7 @@ class ReachSearch:
         m = self.rt.model
         d = mujoco.MjData(m)
         mujoco.mj_kinematics(m, d)
-        self.shoulder = d.xanchor[m.joint("r_arm_pitch").id].copy()     # base frame
+        self.shoulder = d.xanchor[m.joint(ARM_PITCH).id].copy()          # base frame
         self.shoulder_z = float(self.shoulder[2])
         self._shell()
         self.grid = [tuple(float(v) for v in c) for c in itertools.product(*(_axis(*a) for a in BOX))]
@@ -241,22 +246,21 @@ class ReachSearch:
     def _shell(self) -> None:
         """Wrist centre (r_wrist_pitch anchor) in the control frame, and its distance range from
         the shoulder pitch anchor over sampled joint configurations in the IK limits."""
-        from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES, CONTROL_FRAME
+        from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
+        from .embodiments.openarm import control_in_world
         m, rt = self.rt.model, self.rt
         d = mujoco.MjData(m)
         qadr = [m.jnt_qposadr[m.joint(n).id] for n in ARM_JOINT_NAMES]
-        mimic = m.jnt_qposadr[m.joint("r_wrist_roll_mimic").id]
-        j1, j7, site = m.joint("r_arm_pitch").id, m.joint("r_wrist_pitch").id, m.site(CONTROL_FRAME).id
+        j1, j7 = m.joint(ARM_PITCH).id, m.joint(ARM_JOINT_NAMES[-1]).id     # shoulder, wrist pitch
         rng = np.random.default_rng(SHELL_SEED)
         dist = np.empty(SHELL_SAMPLES)
         for k, q in enumerate(rng.uniform(rt.q_lo, rt.q_hi, size=(SHELL_SAMPLES, 7))):
             d.qpos[qadr] = q
-            d.qpos[mimic] = -q[ARM_JOINT_NAMES.index("r_wrist_roll")]
             mujoco.mj_kinematics(m, d)
             dist[k] = np.linalg.norm(d.xanchor[j7] - d.xanchor[j1])
             if k == 0:
-                R, p = d.site_xmat[site].reshape(3, 3), d.site_xpos[site]
-                self.wrist_in_C = R.T @ (d.xanchor[j7] - p)
+                T_wC = control_in_world(m, d)
+                self.wrist_in_C = T_wC[:3, :3].T @ (d.xanchor[j7] - T_wC[:3, 3])
         self.shell = (float(dist.min()) - SHELL_PAD, float(dist.max()) + SHELL_PAD)
 
     # --- geometry ---------------------------------------------------------------
@@ -489,9 +493,7 @@ def episode_reach(plan, rig, gate: bool = False) -> ArmReach:
     """Placement search of a planned episode (the floating Grabette's plan, rig = its recording
     rig): its control frame trajectory through the rig's pose frame and the arm's X; gate: with
     the collision gate (spec arm_collision_gate), on the plan's finger angles."""
-    from .embodiments.openarm import control_from_pose_frame
-    return searcher().search(control_trajectory(plan, rig, control_from_pose_frame(rig)),
-                             finger_trajectory(plan), gate=gate)
+    return searcher().search(control_trajectory(plan, rig), finger_trajectory(plan), gate=gate)
 
 
 if __name__ == "__main__":

@@ -51,12 +51,13 @@ def retargeter():
 def shoulder_z() -> float:
     """Height of the shoulder pitch axis in the robot base frame."""
     import mujoco
+    from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
     from openarm_gripette_simu.retarget import load_retarget_model
     with contextlib.redirect_stdout(io.StringIO()):
         m = load_retarget_model()
     d = mujoco.MjData(m)
     mujoco.mj_kinematics(m, d)
-    return float(d.xanchor[m.joint("r_arm_pitch").id][2])
+    return float(d.xanchor[m.joint(ARM_JOINT_NAMES[0]).id][2])
 
 
 def base_in_L(C0: np.ndarray, cand, sz: float) -> np.ndarray:

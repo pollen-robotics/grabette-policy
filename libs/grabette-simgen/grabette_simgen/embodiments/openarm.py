@@ -9,13 +9,16 @@ axes): the table, objects, look, light rig and distractors of a seed are then bi
 the floating eval's. The ROBOT moves instead: its base (root body + pedestal proxy) is put
 where the retargeting `Placement` says (`place`), before build_scene (edit_spec).
 
-Frames (Task 19 report, `control_from_pose_frame`). The dataset pose frame P (the rig's
-dcam_left + hand-eye correction) and the arm's CONTROL_FRAME (the Gripette URDF's `oak_l`
-site) are both rigid on the same gripper geometry: the arm's camera site, gripper_center and
-finger tips sit at exactly the Grabette's poses relative to the old OAK `oak_l` (0.0 mm). So
-P on the arm is X = T_oakl_P, a constant transform, and the wrist camera of the arm at a pose
-of P IS the floating Grabette's camera at that pose (same images). With the default rig
-X = t (-12.05, -5.98, -11.45) mm, rotvec (-1.16, -0.59, -0.87) deg.
+Frames (#42 S1). The arm's CONTROL_FRAME IS the dataset pose frame P: the kinematics serves P
+(`names.control_frame`, the virtual `r_control` = the model's r_dcam_left composed with the
+calibrated offset of openarm_gripette_model.control_frame, applied there and only there). So a
+dataset pose of P is the arm's control pose as is: no transform here (before #42 the control
+frame was the OAK-era `oak_l` site and this module re-applied X = T_oakl_P, found by matching
+the wrist cameras). On MuJoCo (no virtual frame), `control_in_world` composes the r_dcam_left
+site with that same offset. The Grabette and the Gripette share the dcam_left -> camera
+geometry: the arm's wrist camera at a pose of P is the floating Grabette's at that pose to
+0.03 mm (the CAD eye-height difference between the two Gripette/Grabette Orbbec eyes;
+tests/test_openarm_eval.py), so the images match.
 
 Placement (openarm_gripette_simu.retarget, as convert_to_jointspace): the anchor control
 frame (frame 0) at (x, y, table_z + h0) in the robot base frame, its level frame turned by psi
@@ -38,7 +41,10 @@ import numpy as np
 from gripette_sim.camera import FisheyeCamera
 from gripette_sim.simulation import Simulation
 
-from ..frames import _T_pose_root, pose_from_root
+from openarm_gripette_model import names as arm_names
+
+from .. import names
+from ..frames import pose_from_root
 from ..rig import Rig, default_rig
 from ..sampling import SceneSample
 from .floating import CAMERA_MODULE_MESH, FPS, HIDDEN_GEOM_GROUP, IMG_SIZE, TABLE_TOP_Z, WRIST_NEAR_M
@@ -51,11 +57,18 @@ from .openarm_placements import (DEFAULT_PLACEMENT, NOMINAL_XY_PSI, PER_EPISODE,
 # real pedestal cannot be moved per episode; make this driver-aware or off by default.
 CORRECTION_DXY, CORRECTION_DPSI, CORRECTION_GRID, MARGIN_TARGET = 0.05, 15.0, 5, 0.1
 
-ROBOT_ROOT_BODY = "hfsb6_6060_750_1_step"   # the arm's root (pedestal column), at the base frame
+ROBOT_ROOT_BODY = arm_names.BASE_LINK      # the arm's root (pedestal column), at the base frame
 PEDESTAL_BOX = "pedestal_box"               # non-physical column proxy (world geom of the scene)
-GRIPPER_BODY = "j8_a_2_step"                # wrist-pitch link = the Gripette (camera, fingers)
-WRIST_MIMIC = {"r_wrist_roll": "r_wrist_roll_mimic"}
-_F_OPT = np.diag([1.0, -1.0, -1.0])         # MuJoCo camera -> optical frame
+GRIPPER_BODY = arm_names.link(names.SIDE, "link7")   # wrist-pitch link = the Gripette (camera, fingers)
+
+
+def control_in_world(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
+    """(4,4) the arm's control frame P in the world of a compiled arm model (kinematics done):
+    the r_dcam_left site composed with the kinematics' own CONTROL_OFFSET (the one calibrated
+    offset; MuJoCo has no virtual frame)."""
+    from openarm_gripette_simu.kinematics import CONTROL_OFFSET, DEPTH_CAMERA_FRAME
+    s = model.site(DEPTH_CAMERA_FRAME).id
+    return _T(data.site_xmat[s].reshape(3, 3), data.site_xpos[s]) @ np.array(CONTROL_OFFSET)
 
 
 def _quiet():
@@ -73,7 +86,7 @@ def _arm_tools():
         kin, model = Kinematics(), load_retarget_model()
     d = mujoco.MjData(model)
     mujoco.mj_kinematics(model, d)
-    shoulder = d.xanchor[model.joint("r_arm_pitch").id]
+    shoulder = d.xanchor[model.joint(arm_names.arm_joints(names.SIDE)[0]).id]   # shoulder pitch
     return kin, model, float(shoulder[2])
 
 
@@ -81,37 +94,6 @@ def _T(R, p) -> np.ndarray:
     T = np.eye(4)
     T[:3, :3], T[:3, 3] = R, p
     return T
-
-
-@functools.lru_cache(maxsize=4)
-def _camera_in(scene_xml: str, frame: str, kind: str) -> np.ndarray:
-    """(4,4) optical frame of the wrist camera in `frame`: kind "body" = a floating scene's
-    root body, "site" = an arm model's site (its `camera` site is the optical frame)."""
-    if kind == "body":
-        m = mujoco.MjModel.from_xml_path(scene_xml)
-        d = mujoco.MjData(m)
-        mujoco.mj_forward(m, d)
-        c, b = m.camera("gripette_cam").id, m.body(frame).id
-        T_wc = _T(d.cam_xmat[c].reshape(3, 3) @ _F_OPT, d.cam_xpos[c])
-        T_wf = _T(d.xmat[b].reshape(3, 3), d.xpos[b])
-    else:
-        _, m, _ = _arm_tools()
-        d = mujoco.MjData(m)
-        mujoco.mj_kinematics(m, d)
-        s, f = m.site("camera").id, m.site(frame).id
-        T_wc = _T(d.site_xmat[s].reshape(3, 3), d.site_xpos[s])
-        T_wf = _T(d.site_xmat[f].reshape(3, 3), d.site_xpos[f])
-    return np.linalg.inv(T_wf) @ T_wc
-
-
-def control_from_pose_frame(rig: Rig) -> np.ndarray:
-    """X = T_C_P: the dataset pose frame P of `rig` in the arm's CONTROL_FRAME (oak_l), by
-    matching the wrist camera (the gripper geometry around it is identical, see the module
-    doc): X = T_C_cam . T_D_cam^-1 . T_D_P, D = the floating scene root."""
-    from openarm_gripette_simu.kinematics import CONTROL_FRAME
-    T_C_cam = _camera_in("", CONTROL_FRAME, "site")
-    T_D_cam = _camera_in(str(rig.scene_xml), "grabette_root", "body")
-    return T_C_cam @ np.linalg.inv(T_D_cam) @ np.linalg.inv(_T_pose_root(*rig.pose_correction))
 
 
 @dataclass
@@ -160,7 +142,6 @@ class OpenArmEmbodiment:
             tb, *xy_psi = PLACEMENTS[placement]
             self.table_below_shoulder = float(tb)
             self.nominal_xy_psi = tuple(float(v) for v in xy_psi)
-        self.X = control_from_pose_frame(self.rig)          # T_C_P
         self.placement: ArmPlacement | None = None          # set by place()
         self._retargeter = None
 
@@ -198,7 +179,7 @@ class OpenArmEmbodiment:
         from openarm_gripette_simu.retarget import Limits, Retargeter, world_poses
         if T_L_P0 is None:
             T_L_P0 = pose_from_root(scene.start_T_L, *self.rig.pose_correction)
-        T_L_C0 = T_L_P0 @ np.linalg.inv(self.X)
+        T_L_C0 = T_L_P0                                     # the control frame IS P
         if self.per_episode:
             self.placement = self._place_per_episode(scene, T_L_C0, reach)
             return self.placement
@@ -268,10 +249,11 @@ class OpenArmEmbodiment:
 
     def make_sim(self, model: mujoco.MjModel, look: dict | None = None) -> Simulation:
         """As FloatingGripette.make_sim (rig intrinsics, near plane, full-frame fisheye with
-        the look's gain and blur), with the arm's 7 joints and its wrist-roll mimic."""
+        the look's gain and blur), with the arm's 7 joints and the registry's finger / camera names."""
         from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
         model.vis.map.znear = WRIST_NEAR_M / model.stat.extent
-        sim = Simulation.from_model(model, arm_joint_names=list(ARM_JOINT_NAMES), mimic_joints=WRIST_MIMIC)
+        sim = Simulation.from_model(model, arm_joint_names=list(ARM_JOINT_NAMES),
+                                    gripper_joint_names=list(names.GRIPPER_JOINTS), camera_name=names.WRIST_CAMERA)
         fish = FisheyeCamera(calib=self.rig.intrinsics)
         if (fish.pinhole_width, fish.pinhole_height) != (sim._fisheye.pinhole_width,
                                                          sim._fisheye.pinhole_height):
@@ -288,14 +270,14 @@ class OpenArmEmbodiment:
 
     def camera_jitter_rotation(self) -> np.ndarray:
         """R such that R @ j, in the arm camera's parent body, is the floating scene's jitter j
-        (given in ITS camera parent body, grip_r): randomize.apply_to_model adds the same
+        (given in ITS camera parent body, the Grabette grip): randomize.apply_to_model adds the same
         vector to cam_pos in both, so the arm's must be rotated to land the camera at the same
         place on the gripper. From the nominal (unmounted) camera orientations."""
         flt = mujoco.MjModel.from_xml_path(str(self.rig.scene_xml))
         R = []
         for m in (_arm_tools()[1], flt):
             r = np.zeros(9)
-            mujoco.mju_quat2Mat(r, m.cam_quat[m.camera("gripette_cam").id])
+            mujoco.mju_quat2Mat(r, m.cam_quat[m.camera(names.WRIST_CAMERA).id])
             R.append(r.reshape(3, 3))
         return R[0] @ R[1].T
 

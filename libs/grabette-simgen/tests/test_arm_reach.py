@@ -11,7 +11,6 @@ import grabette_simgen
 from grabette_simgen import arm_reach, simeval
 from grabette_simgen.arm_reach import ArmReach, control_trajectory, searcher
 from grabette_simgen.embodiments import get_embodiment
-from grabette_simgen.embodiments.openarm import control_from_pose_frame
 from grabette_simgen.grounding import load_grounding
 from grabette_simgen.runner import UNREACHABLE_ARM, plan_episode, run_episode, sample_episode
 from grabette_simgen.spec import load_task
@@ -29,7 +28,7 @@ def _ctx():
 def _traj(seed: int) -> np.ndarray:
     spec, g = _ctx()
     scene, _, style = sample_episode(spec, g, seed, g.rig)
-    return control_trajectory(plan_episode(spec, scene, style, g.rig.scene_xml), g.rig, control_from_pose_frame(g.rig))
+    return control_trajectory(plan_episode(spec, scene, style, g.rig.scene_xml), g.rig)
 
 
 def test_spec_switch():
@@ -50,7 +49,7 @@ def _traj_f(seed: int):
     spec, g = _ctx()
     scene, _, style = sample_episode(spec, g, seed, g.rig)
     plan = plan_episode(spec, scene, style, g.rig.scene_xml)
-    return control_trajectory(plan, g.rig, control_from_pose_frame(g.rig)), finger_trajectory(plan)
+    return control_trajectory(plan, g.rig), finger_trajectory(plan)
 
 
 def _same(a: ArmReach, b: ArmReach) -> bool:
@@ -271,7 +270,7 @@ def test_eval_per_episode_placement(monkeypatch):
         {k: wj[k] for k in ("placement", "T_L_base", "min_joint_margin")}
     np.testing.assert_allclose(pl.T_world_base, arm.T_world_L(scene) @ want.T_L_base, atol=1e-12)
     kin, _, _ = _arm_tools()
-    T_wP = pl.T_world_base @ kin.forward(pl.q0) @ arm.X           # the start joints reach the start
+    T_wP = pl.T_world_base @ kin.forward(pl.q0)                   # the start joints reach the start (control frame = P)
     T_wP0 = arm.T_world_L(scene) @ pose_from_root(scene.start_T_L, *g.rig.pose_correction)
     assert np.linalg.norm(T_wP[:3, 3] - T_wP0[:3, 3]) < 0.01
     assert env.stats()["arm"]["placement"]["per_episode"]["feasible"]

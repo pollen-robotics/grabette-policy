@@ -26,7 +26,6 @@ CAP = 0.02
 def main():
     import grabette_simgen
     from grabette_simgen.arm_reach import ReachSearch, SearchProcess, control_trajectory, finger_trajectory
-    from grabette_simgen.embodiments.openarm import control_from_pose_frame
     from grabette_simgen.grounding import load_grounding
     from grabette_simgen.runner import plan_episode, sample_episode
     from grabette_simgen.spec import load_task
@@ -37,7 +36,8 @@ def main():
     gr = load_grounding(task, spec)
     res = json.loads(Path(sys.argv[1]).read_text())["results"]
     from openarm_gripette_simu.collision_gate import EXCLUDED_PAIRS
-    no_wrist = tuple(p for p in EXCLUDED_PAIRS if set(p) != {"j6_a_3_step", "j8_a_2_step"})
+    from openarm_gripette_model import names
+    no_wrist = tuple(p for p in EXCLUDED_PAIRS if set(p) != {names.link("r", "link5"), names.link("r", "link7")})
     gauges = {"no exclusion": ArmCollisionGate(detect=CAP, exclude=()),
               "gate exclusions except the wrist pair": ArmCollisionGate(detect=CAP, exclude=no_wrist),
               "gate exclusions": ArmCollisionGate(detect=CAP)}
@@ -49,7 +49,7 @@ def main():
             continue
         scene, _, style = sample_episode(spec, gr, int(seed), gr.rig)
         plan = plan_episode(spec, scene, style, gr.rig.scene_xml)
-        C = control_trajectory(plan, gr.rig, control_from_pose_frame(gr.rig))
+        C = control_trajectory(plan, gr.rig)
         tb = r["placement"]["table_below_shoulder"]
         ch = sp.chain_at_base(C, np.array(r["T_L_base"]), tb)
         for name, g in gauges.items():

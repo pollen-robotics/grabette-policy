@@ -54,15 +54,24 @@ def _same_poses(a, b, atol):
 
 
 def test_camera_in_pose_frame_is_the_arm_camera():
-    """Y = T_P_cam of the sim: the floating scene's camera in P = the arm's `camera` site seen
-    from X = control_from_pose_frame (the eval's P on the arm), and = the ChArUco hand-eye value
-    the rig correction was fitted from (rotvec [-18.83, 0.43, 0.97] deg, t [9.2, -34.5, 10.8] mm)."""
-    from grabette_simgen.embodiments.openarm import _camera_in, control_from_pose_frame
-    from openarm_gripette_simu.kinematics import CONTROL_FRAME
-    rig = _ctx()[1].rig
+    """Y = T_P_cam of the sim: the floating scene's camera in P = the arm's camera site in the
+    arm's control frame (P since #42: the kinematics' offset on r_dcam_left) to 0.05 mm /
+    0.01 deg (Grabette vs Gripette CAD: the two Orbbec eye heights differ by 0.026 mm), and = the
+    ChArUco hand-eye value the rig correction was fitted from (rotvec [-18.83, 0.43, 0.97] deg,
+    t [9.2, -34.5, 10.8] mm): the model update moved neither."""
+    import mujoco
+    from grabette_simgen import names
+    from grabette_simgen.embodiments.openarm import _arm_tools, control_in_world
+    m = _arm_tools()[1]
+    d = mujoco.MjData(m)
+    mujoco.mj_kinematics(m, d)
+    s = m.site(names.CAMERA_SITE).id
+    T_wcam = np.eye(4)
+    T_wcam[:3, :3], T_wcam[:3, 3] = d.site_xmat[s].reshape(3, 3), d.site_xpos[s]
     Y = _Y()
-    np.testing.assert_allclose(np.linalg.inv(control_from_pose_frame(rig)) @ _camera_in("", CONTROL_FRAME, "site"),
-                               Y, atol=1e-9)
+    arm = np.linalg.inv(control_in_world(m, d)) @ T_wcam
+    np.testing.assert_allclose(arm[:3, 3], Y[:3, 3], atol=5e-5)
+    assert np.degrees(Rotation.from_matrix(arm[:3, :3].T @ Y[:3, :3]).magnitude()) < 0.01
     np.testing.assert_allclose(np.degrees(Rotation.from_matrix(Y[:3, :3]).as_rotvec()), [-18.83, 0.43, 0.97],
                                atol=0.01)
     np.testing.assert_allclose(Y[:3, 3] * 1e3, [9.2, -34.5, 10.8], atol=0.05)

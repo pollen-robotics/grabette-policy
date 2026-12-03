@@ -52,7 +52,6 @@ def exact(m, d, models, b1, b2):
 
 def probe_configs(path):
     from grabette_simgen.arm_reach import SearchProcess, control_trajectory
-    from grabette_simgen.embodiments.openarm import control_from_pose_frame
     from grabette_simgen.grounding import load_grounding
     from grabette_simgen.runner import plan_episode, sample_episode
     from grabette_simgen.spec import load_task
@@ -69,7 +68,7 @@ def probe_configs(path):
         if not r["feasible"]:
             continue
         scene, _, style = sample_episode(spec, gr, int(seed), gr.rig)
-        C = control_trajectory(plan_episode(spec, scene, style, gr.rig.scene_xml), gr.rig, control_from_pose_frame(gr.rig))
+        C = control_trajectory(plan_episode(spec, scene, style, gr.rig.scene_xml), gr.rig)
         ch = sp.chain_at_base(C, np.array(r["T_L_base"]), r["placement"]["table_below_shoulder"])
         out += [(int(seed), q) for q in ch.q]
     sp.close()

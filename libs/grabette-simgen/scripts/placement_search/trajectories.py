@@ -19,12 +19,11 @@ from common import STRIDE, TASK
 
 
 def _setup():
-    from grabette_simgen.embodiments.openarm import OpenArmEmbodiment
     from grabette_simgen.grounding import load_grounding
     from grabette_simgen.spec import load_task
     spec = load_task(TASK)
     g = load_grounding(TASK, spec)
-    return spec, g, np.linalg.inv(OpenArmEmbodiment(g.rig).X)
+    return spec, g, np.eye(4)          # T_P_C: identity since #42 (the control frame IS P)
 
 
 def _record_start(spec, g, seed):

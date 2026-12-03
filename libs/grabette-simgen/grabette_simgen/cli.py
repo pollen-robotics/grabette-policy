@@ -497,10 +497,11 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
               show_default=True,
               help="floating: the Grabette on a mocap weld; openarm: the OpenArm + Gripette driven "
                    "through the real robot's control path (simeval_openarm.py).")
-@click.option("--control-frame", "control_frame", type=click.Choice(["oak_l", "pose"]), default="oak_l",
-              show_default=True,
-              help="openarm only: the frame the pose deltas drive. oak_l = the real stack (its "
-                   "CONTROL_FRAME); pose = the dataset pose frame on the arm.")
+@click.option("--control-frame", "control_frame", type=click.Choice(["control", "oak_l", "pose"]),
+              default="control", show_default=True,
+              help="openarm only: the frame the pose deltas drive: control = the real stack's "
+                   "CONTROL_FRAME, which is the dataset pose frame P since #42. oak_l / pose: "
+                   "deprecated aliases of control (the pre-#42 values; same frame now).")
 @click.option("--placement", type=click.Choice(list(PLACEMENT_CHOICES)), default=None,
               help=f"openarm only: the robot placement (embodiments/openarm_placements.py) "
                    f"[default: {DEFAULT_PLACEMENT}]. per_episode = per seed, where its planned episode is "
@@ -536,7 +537,11 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
     emb = get_embodiment(embodiment, **_rig_kw(grounding),
                          **({"placement": placement} if embodiment == "openarm" else {}))
     if embodiment == "openarm":
-        from .simeval_openarm import OpenArmEvalEnv, recorded_placements
+        from .simeval_openarm import DEPRECATED_CONTROL_FRAMES, OpenArmEvalEnv, recorded_placements, resolve_control_frame
+        if control_frame in DEPRECATED_CONTROL_FRAMES:
+            click.echo(f"warning: --control-frame {control_frame} is deprecated "
+                       f"({DEPRECATED_CONTROL_FRAMES[control_frame]}): using control")
+        control_frame = resolve_control_frame(control_frame)
         stored = {}
         if replay_root is not None and placement == PER_EPISODE:
             # the generation's per-episode placements (spec arm_reachable), reused as recorded

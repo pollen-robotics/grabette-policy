@@ -39,13 +39,12 @@ def _init(gate: bool, relax: bool) -> None:
 
 def job(seed: int):
     from grabette_simgen.arm_reach import control_trajectory, finger_trajectory
-    from grabette_simgen.embodiments.openarm import control_from_pose_frame
     from grabette_simgen.runner import plan_episode, sample_episode
     spec, g = _W["ctx"]
     scene, _, style = sample_episode(spec, g, seed, g.rig)
     plan = plan_episode(spec, scene, style, g.rig.scene_xml)
     t = time.perf_counter()
-    r = _W["sp"].search(control_trajectory(plan, g.rig, control_from_pose_frame(g.rig)), finger_trajectory(plan),
+    r = _W["sp"].search(control_trajectory(plan, g.rig), finger_trajectory(plan),
                         gate=_W["gate"])
     return seed, dict(r.to_json(), time_s=r.time_s, wall_s=time.perf_counter() - t)
 

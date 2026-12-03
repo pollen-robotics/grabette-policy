@@ -6,11 +6,14 @@ depends on are gridded over their URDF ranges, and the pair's own distance is me
           gate collides; capped at CAP),
   exact = min over the same geom pairs of coal's BVH distance between the original triangle meshes
           (computed for the geom pairs whose hulls are within CAP: farther hulls are farther meshes).
-Pairs:
-  1. wrist yoke j6_a_3_step / Gripette j8_a_2_step: r_wrist_roll x r_wrist_pitch (also reported
-     inside the driver clips, RIGHT_DEFAULT_JOINTS_LIMITS joint_6 / joint_7);
-  2. base hfsb6_6060_750_1_step / shoulder pitch link dm_j8009p_2_step_1: r_arm_pitch;
-  3. Gripette j8_a_2_step / distal finger distal_soft_tip: proximal x distal (open to closed).
+Pairs (pre-#42 names in brackets):
+  1. wrist yoke link5 [j6_a_3_step] / Gripette link7 [j8_a_2_step]: wrist roll x wrist pitch
+     (also reported inside the driver clips, RIGHT_DEFAULT_JOINTS_LIMITS joint_6 / joint_7);
+     1b (S1): the same, link5's J7_E part only (its own body before the 2026-12-03 export, checked
+     by the gate then; now inside the excluded link5), vs link7 and vs link6;
+  2. base base_link [hfsb6_6060_750_1_step] / shoulder pitch link link1 [dm_j8009p_2_step_1]:
+     arm pitch;
+  3. Gripette link7 / distal finger distal_part [distal_soft_tip]: proximal x distal.
 
 usage: wrist_pair.py [STEP_DEG]
 """
@@ -31,13 +34,15 @@ import mujoco  # noqa: E402
 CAP = 0.03
 
 
-def pair_distance(gate, models, b1: int, b2: int, q, fingers) -> tuple[float, float]:
+def pair_distance(gate, models, b1: int, b2: int, q, fingers, mesh1: str | None = None) -> tuple[float, float]:
     """(hull, exact) distance (m) of links b1, b2 at arm joints q and finger joints `fingers`;
     hull capped at CAP, exact NaN when every hull pair is beyond CAP. Negative hull = overlap;
-    exact 0 = touching / interpenetrating meshes."""
+    exact 0 = touching / interpenetrating meshes. mesh1: only b1's geoms on that mesh (one CAD
+    part of a link)."""
     gate.gap(q, fingers)                          # poses the model (mj_kinematics)
     m, d = gate.model, gate.data
-    g1s = [g for g in models if m.geom_bodyid[g] == b1]
+    g1s = [g for g in models if m.geom_bodyid[g] == b1
+           and (mesh1 is None or m.mesh(m.geom_dataid[g]).name == mesh1)]
     g2s = [g for g in models if m.geom_bodyid[g] == b2]
     hull, exact = CAP, np.nan
     for g1 in g1s:
@@ -51,13 +56,13 @@ def pair_distance(gate, models, b1: int, b2: int, q, fingers) -> tuple[float, fl
     return hull, exact
 
 
-def grid(gate, models, b1, b2, axes, setter):
+def grid(gate, models, b1, b2, axes, setter, mesh1=None):
     """axes: [(name, lo, hi, step rad)]; setter(values) -> (q, fingers). Returns (cfg deg, H mm, E mm)."""
     vals = np.array(np.meshgrid(*[np.arange(lo, hi + 1e-9, st) for _, lo, hi, st in axes], indexing="ij")
                     ).reshape(len(axes), -1).T
     H, E = [], []
     for v in vals:
-        h, e = pair_distance(gate, models, b1, b2, *setter(v))
+        h, e = pair_distance(gate, models, b1, b2, *setter(v), mesh1=mesh1)
         H.append(h)
         E.append(e)
     return np.degrees(vals), np.array(H) * 1000, np.array(E) * 1000
@@ -75,50 +80,59 @@ def summary(name, cfg, H, E, mask=None) -> str:
             f"({100 * np.mean(H < 10):.0f} %); {ex}")
 
 
+J7_E_MESH = "j7_e_2_step"        # the former wrist-roll side branch, a CAD part of link5 since #42
+
+
 def main():
     step = np.radians(float(sys.argv[1]) if len(sys.argv) > 1 else 2.0)
     with contextlib.redirect_stdout(io.StringIO()):
         from openarm_gripette.config_openarm7_follower import RIGHT_DEFAULT_JOINTS_LIMITS as LIM
+        from openarm_gripette_model import names
         from openarm_gripette_simu.collision_gate import ArmCollisionGate
         from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
     gate = ArmCollisionGate(detect=CAP, prune=False, exclude=())
     m = gate.model
     models = {g: bvh(m, g) for g in range(m.ngeom) if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH}
     rng = lambda n: tuple(m.jnt_range[m.joint(n).id])                   # noqa: E731
-    bid = lambda n: m.body(n).id                                         # noqa: E731
+    link = lambda b: m.body(names.link("r", b)).id                       # noqa: E731
+    pitch_j, roll_j, wpitch_j = ARM_JOINT_NAMES[0], names.wrist_roll("r"), ARM_JOINT_NAMES[6]
+    prox_j, dist_j = names.gripper_joints("r")
 
     # 1. wrist yoke / Gripette (fingers do not move either link)
-    iroll, ipitch = ARM_JOINT_NAMES.index("r_wrist_roll"), ARM_JOINT_NAMES.index("r_wrist_pitch")
+    iroll, ipitch = ARM_JOINT_NAMES.index(roll_j), ARM_JOINT_NAMES.index(wpitch_j)
 
     def wrist(v):
         q = np.zeros(7)
         q[iroll], q[ipitch] = v
         return q, (0.0, 0.0)
-    cfg, H, E = grid(gate, models, bid("j6_a_3_step"), bid("j8_a_2_step"),
-                     [("r_wrist_roll", *rng("r_wrist_roll"), step), ("r_wrist_pitch", *rng("r_wrist_pitch"), step)], wrist)
-    print(summary("wrist j6_a_3_step / j8_a_2_step, URDF ranges (roll, pitch)", cfg, H, E), flush=True)
+    axes = [(roll_j, *rng(roll_j), step), (wpitch_j, *rng(wpitch_j), step)]
     drv = (LIM["joint_6"][1], LIM["joint_7"][1])
-    ins = (np.abs(cfg[:, 0]) <= drv[0] + 1e-6) & (np.abs(cfg[:, 1]) <= drv[1] + 1e-6)
-    print("  " + summary(f"inside the driver clips |roll| <= {drv[0]:.0f}, |pitch| <= {drv[1]:.0f} deg", cfg, H, E, ins),
-          flush=True)
+    for label, b1, b2, mesh1 in (("wrist link5 / link7", link("link5"), link("link7"), None),
+                                 ("J7_E part of link5 / link7", link("link5"), link("link7"), J7_E_MESH),
+                                 ("J7_E part of link5 / link6", link("link5"), link("link6"), J7_E_MESH)):
+        cfg, H, E = grid(gate, models, b1, b2, axes, wrist, mesh1)
+        print(summary(f"{label}, URDF ranges (roll, pitch)", cfg, H, E), flush=True)
+        ins = (np.abs(cfg[:, 0]) <= drv[0] + 1e-6) & (np.abs(cfg[:, 1]) <= drv[1] + 1e-6)
+        print("  " + summary(f"inside the driver clips |roll| <= {drv[0]:.0f}, |pitch| <= {drv[1]:.0f} deg",
+                             cfg, H, E, ins), flush=True)
 
     # 2. base / shoulder pitch link
-    ipit = ARM_JOINT_NAMES.index("r_arm_pitch")
+    ipit = ARM_JOINT_NAMES.index(pitch_j)
 
     def shoulder(v):
         q = np.zeros(7)
         q[ipit] = v[0]
         return q, (0.0, 0.0)
-    cfg, H, E = grid(gate, models, bid("hfsb6_6060_750_1_step"), bid("dm_j8009p_2_step_1"),
-                     [("r_arm_pitch", *rng("r_arm_pitch"), step)], shoulder)
-    print(summary("base hfsb6_6060_750_1_step / shoulder dm_j8009p_2_step_1, URDF r_arm_pitch", cfg, H, E), flush=True)
+    cfg, H, E = grid(gate, models, m.body(names.BASE_LINK).id, link("link1"),
+                     [(pitch_j, *rng(pitch_j), step)], shoulder)
+    print(summary("base base_link / shoulder link1, URDF arm pitch", cfg, H, E), flush=True)
 
     # 3. Gripette / distal finger (the arm joints do not move them relative to each other)
     def fingers(v):
         return np.zeros(7), (v[0], v[1])
-    cfg, H, E = grid(gate, models, bid("j8_a_2_step"), bid("distal_soft_tip"),
-                     [("proximal", *rng("proximal"), step), ("distal", *rng("distal"), step)], fingers)
-    print(summary("Gripette j8_a_2_step / distal finger distal_soft_tip, (proximal, distal) ranges", cfg, H, E), flush=True)
+    cfg, H, E = grid(gate, models, link("link7"), link("distal_part"),
+                     [(prox_j, *rng(prox_j), step), (dist_j, *rng(dist_j), step)], fingers)
+    print(summary("Gripette link7 / distal finger distal_part, (proximal, distal) ranges", cfg, H, E), flush=True)
 
 
 if __name__ == "__main__":
