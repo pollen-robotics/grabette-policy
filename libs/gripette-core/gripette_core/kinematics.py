@@ -176,13 +176,20 @@ class Kinematics:
             n_iter: number of solver iterations.
             frame: which frame to target: the spec's camera, gripper or
                    control frame (default: control). Non-camera targets are
-                   converted to camera targets internally.
+                   converted to camera targets internally. Any other name
+                   raises ValueError: it used to be solved silently as a
+                   CAMERA target (wrong IK for a stale spelling).
 
         Returns:
             array of arm joint angles (rad), one per `spec.joint_names`.
         """
         if frame is None:
             frame = self.spec.control_frame
+        known = (self.spec.camera_frame, self.spec.gripper_frame, self.spec.control_frame)
+        if frame not in known:
+            raise ValueError(
+                f"inverse(): frame {frame!r} is not one IK can target; use one "
+                f"of the spec's frames {known} (camera, gripper, control).")
         if current_joint_positions is not None:
             self._set_arm_joints(current_joint_positions)
             self.robot.update_kinematics()

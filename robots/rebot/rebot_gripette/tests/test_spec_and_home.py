@@ -217,6 +217,21 @@ def test_ik_round_trips(kin, sample_pose):
     assert err_mm < 1.0, f"IK round-trip error {err_mm:.2f} mm"
 
 
+def test_ik_targets_the_unprefixed_frames_and_refuses_others(kin, sample_pose):
+    """The reBot keeps gripette_core's unprefixed frame names (issue #42
+    defaults), and IK refuses a frame it cannot convert instead of silently
+    solving it as a camera target."""
+    from gripette_core.kinematics import CAMERA_FRAME, GRIPPER_FRAME
+    assert (REBOT_SPEC.camera_frame, REBOT_SPEC.gripper_frame,
+            REBOT_SPEC.control_frame) == (CAMERA_FRAME, GRIPPER_FRAME, CONTROL_FRAME)
+    for frame in (CAMERA_FRAME, GRIPPER_FRAME, CONTROL_FRAME):
+        target = kin.forward(sample_pose, frame=frame)
+        sol = kin.inverse(target, current_joint_positions=sample_pose, frame=frame)
+        assert np.linalg.norm(kin.forward(sol, frame=frame)[:3, 3] - target[:3, 3]) < 1e-3
+    with pytest.raises(ValueError, match="frame"):
+        kin.inverse(kin.forward(sample_pose), frame="finger_tip")
+
+
 def test_ik_solutions_stay_within_joint_limits(kin, sample_pose):
     """Placo is told to respect limits; confirm it does on this 6-DoF arm."""
     limits = _urdf_limits()
