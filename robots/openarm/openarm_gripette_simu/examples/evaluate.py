@@ -1369,6 +1369,7 @@ def run_episode(
     remote_k=None,
     remote_img_wh=None,
     remote_frames=2,
+    arms=None,
 ) -> dict:
     """Run a single evaluation episode. Returns dict with stats.
 
@@ -1377,7 +1378,23 @@ def run_episode(
 
     client: if set, a ficelle PolicyClient replaces local policy inference at
     CHUNK granularity (cartesian sync mode only) — see the remote branch in
-    the tick loop below. remote_k/remote_img_wh configure it (see main())."""
+    the tick loop below. remote_k/remote_img_wh configure it (see main()).
+
+    arms: for a multi-arm checkpoint, one dict per arm in the checkpoint's arm
+    order (name, arm_stub, gripper_stub, camera, grip_ref, grip_assist,
+    chunk_relative), replacing the single-arm arguments of the same names. Each
+    arm's camera is `observation.images.<name>_cam0`, the states concatenate
+    in arm order and the action splits into one block per arm. Cartesian
+    deltas with a 2D gripper state per arm, local policy only."""
+    if arms is None:
+        arms = [{"name": None, "arm_stub": arm_stub, "gripper_stub": gripper_stub,
+                 "camera": camera, "grip_ref": grip_ref, "grip_assist": grip_assist,
+                 "chunk_relative": chunk_relative}]
+    arm_stub, camera = arms[0]["arm_stub"], arms[0]["camera"]
+    rels = [arm["chunk_relative"] for arm in arms if arm["chunk_relative"] is not None]
+    for arm in arms:
+        arm.update(grip_latch=None, prev_ts=None, min_offset=float("inf"),
+                   tag=f"{arm['name']:>5} | " if arm["name"] else "")
     n_clamped = 0
     # Remote mode's local action queue (chunk from the last client.infer(),
     # drained one action per tick — mirrors the local policy's own internal
@@ -1389,9 +1406,8 @@ def run_episode(
     # commands never persist long enough for the fingers to physically get
     # there (they sit near the time-average of the oscillation). Once any
     # command crosses the threshold, hold the running max — legitimate for
-    # end-at-lift datasets where no demo reopens near the object.
-    grip_latch = None
-    latched_at_step = None
+    # end-at-lift datasets where no demo reopens near the object. Per arm
+    # (arm["grip_latch"]).
     n_rejected = 0  # arm commands refused by the server (IK-jump watchdog etc.)
     dt = 1.0 / fps
     episode_start = time.perf_counter()
@@ -1403,9 +1419,9 @@ def run_episode(
     # timestamp deltas = true camera rate + stale-duplicate detection, and
     # (b) staleness = (local_recv − frame_ts) above the episode's minimum
     # offset — how much OLDER than best-case each frame is (buffering/queuing).
-    lat_prev_ts = None
-    lat_min_offset = float("inf")
+    # Per camera (arm["prev_ts"], arm["min_offset"]); with several, the worst one.
     lat_stats = {"dts": [], "stale": 0, "staleness": [], "infer": [], "ticks": []}
+    timings = {"obs": [], "infer": [], "arm": [], "grip": [], "tick": []}
     # Wallclock-consistent execution state: t_nominal tracks how much demo
     # time has been sent to the arm; each iteration covers the elapsed real
     # time, capped at max_ticks. CAUTION — the cap only helps when the loop
@@ -1422,32 +1438,50 @@ def run_episode(
     prev_loop_start = None
     loop_periods = []
     # Local ACT only: frames are rescaled to the training size before inference.
-    image_hw = act_image_size(policy)
-    if image_hw is not None:
-        logger.info(f"ACT: camera frames rescaled to the training size {image_hw[1]}x{image_hw[0]}")
+    for arm in arms:
+        arm["image_key"] = (f"observation.images.{arm['name']}_cam0" if arm["name"]
+                            else "observation.images.cam0")
+        arm["image_hw"] = act_image_size(policy, arm["image_key"])
+        if arm["image_hw"] is not None:
+            logger.info(f"ACT: {arm['image_key']} rescaled to the training size "
+                        f"{arm['image_hw'][1]}x{arm['image_hw'][0]}")
 
     for step in range(max_steps):
         loop_start = time.perf_counter()
         if prev_loop_start is not None:
             loop_periods.append(loop_start - prev_loop_start)
         prev_loop_start = loop_start
+        t_arm = t_grip = 0.0
 
         # --- Observe ---
-        camera_image, state, frame_ts_ms = build_observation(
-            arm_stub,
-            arm_pb2,
-            camera,
-            use_relative_proprio,
-            start_pos,
-            start_rot,
-            joint_mode=joint_mode,
-            grasp_projection=grasp_projection,
-        )
+        images, states = [], []
         recv_ms = time.perf_counter() * 1000.0
-        lat_min_offset = min(lat_min_offset, recv_ms - frame_ts_ms)
-        frame_staleness = (recv_ms - frame_ts_ms) - lat_min_offset
-        frame_dts = (frame_ts_ms - lat_prev_ts) if lat_prev_ts is not None else None
-        lat_prev_ts = frame_ts_ms
+        stalenesses, all_dts = [], []
+        for arm in arms:
+            img, st, frame_ts_ms = build_observation(
+                arm["arm_stub"],
+                arm_pb2,
+                arm["camera"],
+                use_relative_proprio,
+                start_pos,
+                start_rot,
+                joint_mode=joint_mode,
+                grasp_projection=grasp_projection,
+            )
+            images.append(img)
+            states.append(st)
+            arm["state"] = st
+            recv_ms = time.perf_counter() * 1000.0
+            arm["min_offset"] = min(arm["min_offset"], recv_ms - frame_ts_ms)
+            stalenesses.append((recv_ms - frame_ts_ms) - arm["min_offset"])
+            if arm["prev_ts"] is not None:
+                all_dts.append(frame_ts_ms - arm["prev_ts"])
+            arm["prev_ts"] = frame_ts_ms
+        camera_image = images[0]
+        state = np.concatenate(states).astype(np.float32)
+        frame_staleness = max(stalenesses)
+        frame_dts = min(all_dts) if all_dts else None
+        t_obs_done = time.perf_counter()
 
         # Dump the exact observation fed to the policy (pre-normalization), for
         # offline train/deploy distribution checks (DiffusionPolicy/ood_check.py).
@@ -1455,26 +1489,26 @@ def run_episode(
         if dump_dir is not None:
             # Lowest PNG compression: default (3) costs tens of ms per full-res
             # frame, a large fraction of the 20 ms loop budget. Still lossless.
-            cv2.imwrite(str(dump_dir / f"obs_{step:05d}.png"),
-                        cv2.cvtColor(camera_image, cv2.COLOR_RGB2BGR),
-                        [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            for arm, img in zip(arms, images):
+                suffix = f"_{arm['name']}" if arm["name"] else ""
+                cv2.imwrite(str(dump_dir / f"obs_{step:05d}{suffix}.png"),
+                            cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
+                            [cv2.IMWRITE_PNG_COMPRESSION, 1])
             with open(dump_dir / "state.jsonl", "a") as f:
                 f.write(_json.dumps({"step": step, "state": [float(v) for v in state]}) + "\n")
 
         if client is None:
-            state_tensor = torch.from_numpy(state).float()
-            image_tensor = torch.from_numpy(match_image_size(camera_image, image_hw)).float() / 255.0
-            image_tensor = image_tensor.permute(2, 0, 1).contiguous()
-
             batch = {
-                "observation.state": state_tensor.unsqueeze(0).to(device),
-                "observation.images.cam0": image_tensor.unsqueeze(0).to(device),
+                "observation.state": torch.from_numpy(state).float().unsqueeze(0).to(device),
                 # VLA policies (Pi0/Pi0Fast/Pi0.5) require a language task string;
                 # their preprocessor tokenizes it into the prompt. Classic policies
                 # (Diffusion/ACT) ignore it — exactly as during training, where the
                 # dataset always carried a `task` field. Harmless to always include.
                 "task": task,
             }
+            for arm, img in zip(arms, images):
+                image_tensor = torch.from_numpy(match_image_size(img, arm["image_hw"])).float() / 255.0
+                batch[arm["image_key"]] = image_tensor.permute(2, 0, 1).contiguous().unsqueeze(0).to(device)
 
         # --- Inference + wallclock-consistent execution ---
         # The training data is 50 fps: one action = the motion of ONE 20 ms
@@ -1497,9 +1531,11 @@ def run_episode(
             # 9D joint action: [arm_q(7), proximal, distal] — absolute, no
             # composition needed; slow loops just track a slower reference.
             arm_joints = action_np[:7]
-            gripper_goal = action_np[7:9]
+            arms[0]["goal"] = action_np[7:9]
+            t0 = time.perf_counter()
             arm_stub.SendJointCommand(arm_pb2.JointCommand(joint_positions=arm_joints.tolist()))
-            delta_pos, n_ticks = None, 1
+            t_arm += time.perf_counter() - t0
+            n_ticks = 1
         else:
             now = time.perf_counter()
             if t_nominal is None:
@@ -1517,9 +1553,8 @@ def run_episode(
             # motion looks like a singularity branch flip (>15deg on one joint
             # in one command) and latches the arm frozen. p_acc/R_acc compose
             # the ACCEPTED deltas for logging only.
-            p_acc = np.zeros(3)
-            R_acc = np.eye(3)
-            gripper_goal = None
+            for arm in arms:
+                arm.update(p_acc=np.zeros(3), R_acc=np.eye(3), goal=None)
             frozen_error = None
             for _ in range(n_ticks):
                 # Latency compensation (UMI-style): when the policy is about
@@ -1535,23 +1570,25 @@ def run_episode(
                         period_ms = 1000.0 * float(np.median(loop_periods[-20:]))
                         k = int(np.clip(round(frame_staleness / max(period_ms, 1.0)),
                                         0, policy.config.n_action_steps - 1))
-                        if chunk_relative is not None and k:
+                        if k:
                             # The drops land inside the NEW chunk, so the
                             # reference resets here rather than at the main
                             # select_action below (whose queue is no longer
                             # empty by then).
-                            chunk_relative.reset()
+                            for rel in rels:
+                                rel.reset()
                         for _ in range(k):
                             with torch.no_grad():
                                 a_drop = policy.select_action(batch)  # discard stale head
-                            if chunk_relative is not None:
+                            if rels:
                                 # Motion the arm has already made. Advance the
                                 # converter's cursor over it so the next command
                                 # is measured from the last SKIPPED action — feed
                                 # it nothing and the first delta replays the whole
                                 # dropped head.
-                                chunk_relative.step(
-                                    postprocessor(a_drop).squeeze(0).cpu().numpy())
+                                a_drop = postprocessor(a_drop).squeeze(0).cpu().numpy()
+                                for rel, a_arm in zip(rels, np.split(a_drop, len(arms))):
+                                    rel.step(a_arm)
                         if log_latency and k:
                             print(f"  skip_stale: dropped {k} chunk-head action(s) "
                                   f"(staleness {frame_staleness:.0f}ms / period {period_ms:.0f}ms)",
@@ -1596,16 +1633,17 @@ def run_episode(
                             }
                         reply = client.infer(obs)
                         action_queue.extend(list(reply["actions"][:remote_k]))
-                        if chunk_relative is not None:
-                            chunk_relative.reset()  # a fresh chunk, a fresh reference
+                        for rel in rels:
+                            rel.reset()  # a fresh chunk, a fresh reference
                     a_np = action_queue.pop(0)
                 else:
-                    if chunk_relative is not None:
+                    if rels:
                         q = policy_action_queue(policy)
                         if q is not None and len(q) == 0:
                             # About to replan: the next action opens a new chunk,
                             # measured from a new reference pose.
-                            chunk_relative.reset()
+                            for rel in rels:
+                                rel.reset()
                     if commit_close is not None:
                         q = policy_action_queue(policy)
                         if q is not None and len(q) == 0:
@@ -1622,7 +1660,8 @@ def run_episode(
                                 full = policy.predict_action_chunk(batch)
                             n_exec = min(policy.config.n_action_steps, full.shape[1])
                             commit = any(
-                                float(postprocessor(full[:, i]).squeeze(0).cpu().numpy()[-2:].max())
+                                float(postprocessor(full[:, i]).squeeze(0).cpu().numpy()
+                                      .reshape(len(arms), -1)[:, -2:].max())
                                 > commit_close for i in range(n_exec))
                             keep = full.shape[1] if commit else n_exec
                             # A new deque: lerobot caps the queue at n_action_steps.
@@ -1635,39 +1674,45 @@ def run_episode(
                         a = policy.select_action(batch)
                     a = postprocessor(a)
                     a_np = a.squeeze(0).cpu().numpy()
-                if chunk_relative is not None:
-                    # Offsets-from-reference -> body-local deltas. The chunk's
-                    # reference pose cancels in the difference, which is why the
-                    # arm never needs to be told what it was.
-                    dp, dr6, gripper_goal = chunk_relative.step(a_np)
-                else:
-                    dp, dr6, gripper_goal = a_np[:3], a_np[3:9], a_np[9:]
-                dp = dp * translation_gain
-                if clamp_pos_m is not None or clamp_rot_rad is not None:
-                    dp, dr6, was = clamp_delta(dp, dr6, clamp_pos_m, clamp_rot_rad)
-                    n_clamped += int(was)
-                resp = arm_stub.SendCartesianDelta(
-                    arm_pb2.CartesianDelta(
-                        dx=float(dp[0]), dy=float(dp[1]), dz=float(dp[2]),
-                        dr6d=dr6.tolist(),
+                for arm, a_arm in zip(arms, np.split(a_np, len(arms))):
+                    if arm["chunk_relative"] is not None:
+                        # Offsets-from-reference -> body-local deltas. The chunk's
+                        # reference pose cancels in the difference, which is why the
+                        # arm never needs to be told what it was.
+                        dp, dr6, arm["goal"] = arm["chunk_relative"].step(a_arm)
+                    else:
+                        dp, dr6, arm["goal"] = a_arm[:3], a_arm[3:9], a_arm[9:]
+                    dp = dp * translation_gain
+                    if clamp_pos_m is not None or clamp_rot_rad is not None:
+                        dp, dr6, was = clamp_delta(dp, dr6, clamp_pos_m, clamp_rot_rad)
+                        n_clamped += int(was)
+                    t0 = time.perf_counter()
+                    resp = arm["arm_stub"].SendCartesianDelta(
+                        arm_pb2.CartesianDelta(
+                            dx=float(dp[0]), dy=float(dp[1]), dz=float(dp[2]),
+                            dr6d=dr6.tolist(),
+                        )
                     )
-                )
-                if not resp.success:
-                    # The real-arm server rejects unsafe commands (IK-jump
-                    # watchdog) and, once latched, freezes ALL motion until
-                    # Reset. Silently dropping these responses means running
-                    # the policy against a frozen arm — surface them loudly.
-                    n_rejected += 1
-                    if "frozen" in resp.error:
-                        frozen_error = resp.error
-                        break
-                    if n_rejected <= 5 or n_rejected % 25 == 0:
-                        print(f"ARM REJECTED delta #{n_rejected}: {resp.error}", flush=True)
-                    continue  # rejected delta was NOT applied: skip composition
-                R_i = rotation_6d_to_rotation_matrix_numpy(dr6.reshape(1, 6))[0]
-                p_acc = p_acc + R_acc @ dp
-                R_acc = R_acc @ R_i
-            infer_ms = (time.perf_counter() - t_inf) * 1000.0
+                    t_arm += time.perf_counter() - t0
+                    if not resp.success:
+                        # The real-arm server rejects unsafe commands (IK-jump
+                        # watchdog) and, once latched, freezes ALL motion until
+                        # Reset. Silently dropping these responses means running
+                        # the policy against a frozen arm — surface them loudly.
+                        n_rejected += 1
+                        if "frozen" in resp.error:
+                            frozen_error = f"{arm['tag']}{resp.error}"
+                            break
+                        if n_rejected <= 5 or n_rejected % 25 == 0:
+                            print(f"ARM REJECTED delta #{n_rejected}: {arm['tag']}{resp.error}",
+                                  flush=True)
+                        continue  # rejected delta was NOT applied: skip composition
+                    R_i = rotation_6d_to_rotation_matrix_numpy(dr6.reshape(1, 6))[0]
+                    arm["p_acc"] = arm["p_acc"] + arm["R_acc"] @ dp
+                    arm["R_acc"] = arm["R_acc"] @ R_i
+                if frozen_error is not None:
+                    break
+            infer_ms = (time.perf_counter() - t_inf - t_arm) * 1000.0
 
             if frozen_error is not None:
                 print(
@@ -1686,8 +1731,129 @@ def run_episode(
                     "n_rejected": n_rejected,
                 }
 
-            delta_pos = p_acc
-            delta_rot_6d = rotation_matrix_to_rotation_6d_numpy(R_acc.reshape(1, 3, 3))[0]
+        for arm in arms:
+            gripper_goal, state, tag = arm["goal"], arm["state"], arm["tag"]
+            grip_assist, cam = arm["grip_assist"], arm["camera"]
+            gg1 = float(gripper_goal[0])
+            gg2 = float(gripper_goal[1]) if len(gripper_goal) > 1 else 0.0
+            if grasp_projection is not None:
+                # The policy's last two outputs are (strategy, closure), not angles.
+                # Decode to angles HERE, before latch/gain/assist, so everything
+                # downstream keeps operating on angles exactly as it always has.
+                #
+                # closure = 1 means "drive fully closed along this strategy" — the
+                # object stops the fingers at the torque cap. That is the whole point:
+                # the policy no longer has to predict an object-dependent angle.
+                _sc = (gg1, gg2)
+                gg1, gg2 = grasp_projection.decode(gg1, gg2)
+                gg1, gg2, _clamped = clamp_to_command_limits(gg1, gg2)
+                if step == 0 or _sc[1] >= 0.999:
+                    print(f"proj step {step:3d} | {tag}s={_sc[0]:.3f} c={_sc[1]:.3f} -> "
+                          f"prox={math.degrees(gg1):.1f}° dist={math.degrees(gg2):.1f}°"
+                          f"{' CLAMPED' if _clamped else ''}", flush=True)
+            if grip_assist is not None:
+                # Minimal intervention: the assist only acts once the policy has
+                # settled closed WITHOUT load (see GripAssist). Outside that state
+                # the policy's gripper command passes through untouched, so the
+                # approach and any already-good grasp are never perturbed.
+                _load = cam.get_load()
+                _model_grip = (gg1, gg2)
+                gg1, gg2 = grip_assist.update((gg1, gg2), _load, step,
+                                              meas=tuple(state[-2:]))
+                if assist_log is not None:
+                    # Structured per-tick trace: everything needed to reconstruct a
+                    # grasp attempt offline (why it engaged or didn't, what it sent,
+                    # what the fingers and the load actually did).
+                    # Re-opened in append mode per tick ON PURPOSE: each line is
+                    # flushed and closed immediately, so the trace survives the run
+                    # being killed — which is how these runs usually end. The cost
+                    # (tens of microseconds) is noise next to the loop's gRPC round
+                    # trips, and this is opt-in debug output.
+                    with open(assist_log, "a") as f:
+                        f.write(_json.dumps({
+                            "step": step, "t": time.perf_counter() - episode_start,
+                            **({"arm": arm["name"]} if arm["name"] else {}),
+                            "model_grip": [round(float(v), 4) for v in _model_grip],
+                            "sent_grip": [round(float(gg1), 4), round(float(gg2), 4)],
+                            "obs_grip": [round(float(v), 4) for v in state[-2:]],
+                            "load": [round(float(v), 1) for v in _load],
+                            "state": grip_assist.state,
+                            "offset": round(grip_assist.offset, 4),
+                            "lag": round(float(grip_assist.lag), 5),
+                            "advance": round(float(grip_assist.advance), 5),
+                            "why": grip_assist.why,
+                        }) + "\n")
+            else:
+                if latch_close is not None:
+                    if arm["grip_latch"] is None and max(gg1, gg2) > latch_close:
+                        arm["grip_latch"] = [gg1, gg2]
+                        print(f"CLOSE LATCHED at step {step}{' (' + arm['name'] + ')' if arm['name'] else ''}",
+                              flush=True)
+                    if arm["grip_latch"] is not None:
+                        arm["grip_latch"] = [max(arm["grip_latch"][0], gg1),
+                                             max(arm["grip_latch"][1], gg2)]
+                        gg1, gg2 = arm["grip_latch"]
+                gg1, gg2 = apply_grip_gain(gg1, gg2, grip_gain, arm["grip_ref"])
+            t0 = time.perf_counter()
+            # Fire-and-forget, as in the async executor: a blocking round trip
+            # per gripper to the Pis over WiFi overran the tick budget.
+            arm["gripper_stub"].SendMotorCommand.future(
+                gripper_pb2.MotorCommand(
+                    motor1_goal=gg1, motor2_goal=gg2,
+                    motor1_torque_limit=grip_torque_limit,
+                    motor2_torque_limit=grip_torque_limit,
+                )
+            )
+            t_grip += time.perf_counter() - t0
+
+            if log_deltas and not joint_mode:
+                # The net motion commanded this iteration (post-clamp): the
+                # composition of the ACCEPTED per-tick deltas, plus gripper goals.
+                ang_deg = np.degrees(np.arccos(np.clip((np.trace(arm["R_acc"]) - 1.0) / 2.0, -1.0, 1.0)))
+                d_mm = arm["p_acc"] * 1000.0
+                print(
+                    f"step {step:3d} | {tag}Δpos mm: [{d_mm[0]:+6.2f} {d_mm[1]:+6.2f} {d_mm[2]:+6.2f}]"
+                    f" |Δ| {np.linalg.norm(d_mm):5.2f} | Δrot {ang_deg:5.2f}° | x{n_ticks} tick(s)"
+                    f" | grip ({gripper_goal[0]:+.3f}, "
+                    f"{gripper_goal[1] if len(gripper_goal) > 1 else 0.0:+.3f})",
+                    flush=True,
+                )
+
+            if log_gripper:
+                # state[-2:] is always the observed gripper (2D-only, relative, and
+                # joint-space states all end with [proximal, distal]).
+                obs_g = state[-2:]
+                obs_dist = obs_g[1] if len(obs_g) > 1 else 0.0
+                model_dist = gripper_goal[1] if len(gripper_goal) > 1 else 0.0
+                load1, load2 = cam.get_load()
+                # `cmd` is what was actually SENT (gg1,gg2 — post commit/latch/gain
+                # override); the model's raw goal follows in parens so an assist
+                # override is visible (cmd pinned while the model's own goal drifts).
+                assist_tag = ""
+                if grip_assist is not None:
+                    assist_tag = (f" | {grip_assist.state}+{grip_assist.offset:.3f}"
+                                  f" lag={grip_assist.lag:.4f} adv={grip_assist.advance:.4f}"
+                                  f" [{grip_assist.why}]")
+                # With the projection active, state[-2:] and the model's own output are
+                # (strategy, closure), NOT angles — labelling them prox/dist made a
+                # firm 60 deg grasp read as "prox=+0.02", which is badly misleading.
+                # Print the pair under its real names and the angles it means.
+                if grasp_projection is not None:
+                    _op, _od = grasp_projection.decode(float(obs_g[0]), float(obs_dist))
+                    obs_txt = (f" | obs: s={obs_g[0]:+.4f} c={obs_dist:+.4f}"
+                               f" (= prox {math.degrees(_op):5.1f}° dist {math.degrees(_od):5.1f}°)")
+                    model_txt = f" (model s={gripper_goal[0]:+.3f} c={model_dist:+.3f})"
+                else:
+                    obs_txt = f" | obs: prox={obs_g[0]:+.4f} dist={obs_dist:+.4f}"
+                    model_txt = f" (model {gripper_goal[0]:+.3f}/{model_dist:+.3f})"
+                print(
+                    f"step {step:3d} | {tag}gripper cmd: prox={gg1:+.4f} dist={gg2:+.4f}"
+                    f"{model_txt}"
+                    f"{assist_tag}"
+                    f"{obs_txt}"
+                    f" | load: prox={load1:+.0f} dist={load2:+.0f}",
+                    flush=True,
+                )
 
         if log_latency:
             lat_stats["infer"].append(infer_ms)
@@ -1697,134 +1863,25 @@ def run_episode(
                 lat_stats["dts"].append(frame_dts)
                 if frame_dts <= 0.0:
                     lat_stats["stale"] += 1
+            tick = {"obs": t_obs_done - loop_start, "infer": infer_ms / 1000.0, "arm": t_arm,
+                    "grip": t_grip, "tick": time.perf_counter() - loop_start}
+            for k, v in tick.items():
+                timings[k].append(v * 1000.0)
             print(
                 f"lat step {step:3d} | frame Δts {frame_dts if frame_dts is not None else 0.0:6.1f}ms"
                 f"{' STALE' if frame_dts is not None and frame_dts <= 0 else ''}"
-                f" | staleness +{frame_staleness:5.1f}ms | infer {infer_ms:5.1f}ms"
-                f" | ticks x{n_ticks} | loop target {dt * 1000:.0f}ms",
-                flush=True,
-            )
-        gg1 = float(gripper_goal[0])
-        gg2 = float(gripper_goal[1]) if len(gripper_goal) > 1 else 0.0
-        if grasp_projection is not None:
-            # The policy's last two outputs are (strategy, closure), not angles.
-            # Decode to angles HERE, before latch/gain/assist, so everything
-            # downstream keeps operating on angles exactly as it always has.
-            #
-            # closure = 1 means "drive fully closed along this strategy" — the
-            # object stops the fingers at the torque cap. That is the whole point:
-            # the policy no longer has to predict an object-dependent angle.
-            _sc = (gg1, gg2)
-            gg1, gg2 = grasp_projection.decode(gg1, gg2)
-            gg1, gg2, _clamped = clamp_to_command_limits(gg1, gg2)
-            if step == 0 or _sc[1] >= 0.999:
-                print(f"proj step {step:3d} | s={_sc[0]:.3f} c={_sc[1]:.3f} -> "
-                      f"prox={math.degrees(gg1):.1f}° dist={math.degrees(gg2):.1f}°"
-                      f"{' CLAMPED' if _clamped else ''}", flush=True)
-        if grip_assist is not None:
-            # Minimal intervention: the assist only acts once the policy has
-            # settled closed WITHOUT load (see GripAssist). Outside that state
-            # the policy's gripper command passes through untouched, so the
-            # approach and any already-good grasp are never perturbed.
-            _load = camera.get_load()
-            _model_grip = (gg1, gg2)
-            gg1, gg2 = grip_assist.update((gg1, gg2), _load, step,
-                                          meas=tuple(state[-2:]))
-            if assist_log is not None:
-                # Structured per-tick trace: everything needed to reconstruct a
-                # grasp attempt offline (why it engaged or didn't, what it sent,
-                # what the fingers and the load actually did).
-                # Re-opened in append mode per tick ON PURPOSE: each line is
-                # flushed and closed immediately, so the trace survives the run
-                # being killed — which is how these runs usually end. The cost
-                # (tens of microseconds) is noise next to the loop's gRPC round
-                # trips, and this is opt-in debug output.
-                with open(assist_log, "a") as f:
-                    f.write(_json.dumps({
-                        "step": step, "t": time.perf_counter() - episode_start,
-                        "model_grip": [round(float(v), 4) for v in _model_grip],
-                        "sent_grip": [round(float(gg1), 4), round(float(gg2), 4)],
-                        "obs_grip": [round(float(v), 4) for v in state[-2:]],
-                        "load": [round(float(v), 1) for v in _load],
-                        "state": grip_assist.state,
-                        "offset": round(grip_assist.offset, 4),
-                        "lag": round(float(grip_assist.lag), 5),
-                        "advance": round(float(grip_assist.advance), 5),
-                        "why": grip_assist.why,
-                    }) + "\n")
-        else:
-            if latch_close is not None:
-                if grip_latch is None and max(gg1, gg2) > latch_close:
-                    grip_latch = [gg1, gg2]
-                    latched_at_step = step
-                    print(f"CLOSE LATCHED at step {step}", flush=True)
-                if grip_latch is not None:
-                    grip_latch = [max(grip_latch[0], gg1), max(grip_latch[1], gg2)]
-                    gg1, gg2 = grip_latch
-            gg1, gg2 = apply_grip_gain(gg1, gg2, grip_gain, grip_ref)
-        gripper_stub.SendMotorCommand(
-            gripper_pb2.MotorCommand(
-                motor1_goal=gg1, motor2_goal=gg2,
-                motor1_torque_limit=grip_torque_limit,
-                motor2_torque_limit=grip_torque_limit,
-            )
-        )
-
-        if log_deltas and not joint_mode:
-            # The net motion commanded this iteration (post-clamp): the
-            # composition of the ACCEPTED per-tick deltas, plus gripper goals.
-            r_delta = rotation_6d_to_rotation_matrix_numpy(delta_rot_6d.reshape(1, 6))[0]
-            ang_deg = np.degrees(np.arccos(np.clip((np.trace(r_delta) - 1.0) / 2.0, -1.0, 1.0)))
-            d_mm = delta_pos * 1000.0
-            print(
-                f"step {step:3d} | Δpos mm: [{d_mm[0]:+6.2f} {d_mm[1]:+6.2f} {d_mm[2]:+6.2f}]"
-                f" |Δ| {np.linalg.norm(d_mm):5.2f} | Δrot {ang_deg:5.2f}° | x{n_ticks} tick(s)"
-                f" | grip ({gripper_goal[0]:+.3f}, "
-                f"{gripper_goal[1] if len(gripper_goal) > 1 else 0.0:+.3f})",
-                flush=True,
-            )
-
-        if log_gripper:
-            # state[-2:] is always the observed gripper (2D-only, relative, and
-            # joint-space states all end with [proximal, distal]).
-            obs_g = state[-2:]
-            obs_dist = obs_g[1] if len(obs_g) > 1 else 0.0
-            model_dist = gripper_goal[1] if len(gripper_goal) > 1 else 0.0
-            load1, load2 = camera.get_load()
-            # `cmd` is what was actually SENT (gg1,gg2 — post commit/latch/gain
-            # override); the model's raw goal follows in parens so an assist
-            # override is visible (cmd pinned while the model's own goal drifts).
-            assist_tag = ""
-            if grip_assist is not None:
-                assist_tag = (f" | {grip_assist.state}+{grip_assist.offset:.3f}"
-                              f" lag={grip_assist.lag:.4f} adv={grip_assist.advance:.4f}"
-                              f" [{grip_assist.why}]")
-            # With the projection active, state[-2:] and the model's own output are
-            # (strategy, closure), NOT angles — labelling them prox/dist made a
-            # firm 60 deg grasp read as "prox=+0.02", which is badly misleading.
-            # Print the pair under its real names and the angles it means.
-            if grasp_projection is not None:
-                _op, _od = grasp_projection.decode(float(obs_g[0]), float(obs_dist))
-                obs_txt = (f" | obs: s={obs_g[0]:+.4f} c={obs_dist:+.4f}"
-                           f" (= prox {math.degrees(_op):5.1f}° dist {math.degrees(_od):5.1f}°)")
-                model_txt = f" (model s={gripper_goal[0]:+.3f} c={model_dist:+.3f})"
-            else:
-                obs_txt = f" | obs: prox={obs_g[0]:+.4f} dist={obs_dist:+.4f}"
-                model_txt = f" (model {gripper_goal[0]:+.3f}/{model_dist:+.3f})"
-            print(
-                f"step {step:3d} | gripper cmd: prox={gg1:+.4f} dist={gg2:+.4f}"
-                f"{model_txt}"
-                f"{assist_tag}"
-                f"{obs_txt}"
-                f" | load: prox={load1:+.0f} dist={load2:+.0f}",
+                f" | staleness +{frame_staleness:5.1f}ms | obs {timings['obs'][-1]:5.1f}"
+                f" | infer {infer_ms:5.1f} | arms {timings['arm'][-1]:5.1f}"
+                f" | grippers {timings['grip'][-1]:5.1f} | tick {timings['tick'][-1]:5.1f}ms"
+                f" | ticks x{n_ticks}{'  OVERRUN' if tick['tick'] > dt else ''}",
                 flush=True,
             )
 
         # --- Debug display ---
         if debug:
-            img_display = camera_image.copy()
+            img_display = np.hstack([match_image_size(img, camera_image.shape[:2]) for img in images])
             label = (f"Step {step} | joint cmd" if joint_mode
-                     else f"Step {step} | delta {np.linalg.norm(delta_pos) * 1000:.1f}mm")
+                     else f"Step {step} | delta {np.linalg.norm(arms[0]['p_acc']) * 1000:.1f}mm")
             cv2.putText(
                 img_display,
                 label,
@@ -1872,6 +1929,15 @@ def run_episode(
             f"loop target {dt * 1000:.0f}ms",
             flush=True,
         )
+        print(f"Timings over {n} steps (ms; arms/grippers summed over {len(arms)} arm(s)):",
+              flush=True)
+        for k, v in timings.items():
+            v = np.asarray(v)
+            print(f"  {k:6s} median {np.median(v):6.1f}  p90 {np.percentile(v, 90):6.1f}  "
+                  f"max {v.max():6.1f}", flush=True)
+        n_over = int(np.sum(np.asarray(timings["tick"]) > dt * 1000.0))
+        print(f"  {n_over} of {n} ticks over the {dt * 1000:.1f} ms budget; loop ran at "
+              f"{n / (time.perf_counter() - episode_start):.1f} Hz (target {fps:g})", flush=True)
 
     if n_rejected > 0:
         print(
@@ -1886,159 +1952,6 @@ def run_episode(
         "success": status.goal_reached,
         "steps": max_steps,
         "displacement_mm": status.cube_displacement * 1000,
-        "duration_s": time.perf_counter() - episode_start,
-        "n_clamped": n_clamped,
-        "n_rejected": n_rejected,
-    }
-
-
-def run_episode_bimanual(
-    policy,
-    preprocessor,
-    postprocessor,
-    arms,
-    arm_pb2,
-    gripper_pb2,
-    device,
-    max_steps,
-    fps,
-    task,
-    grasp_projection=None,
-    clamp_pos_m=None,
-    clamp_rot_rad=None,
-    translation_gain=1.0,
-    grip_gain=1.0,
-    grip_torque_limit=0.0,
-    log_deltas=False,
-    log_latency=False,
-    debug=False,
-    dump_dir=None,
-) -> dict:
-    """Sync episode for a multi-arm checkpoint (local policy, per-step deltas).
-
-    Each tick: one observation per arm (its camera as
-    `observation.images.<name>_cam0`, its 2D gripper state concatenated in arm
-    order), one inference, then the action split into one 11D delta per arm.
-
-    arms: dicts with name, arm_stub, gripper_stub, camera, grip_ref, in the
-    checkpoint's arm order. Success is not polled (the real server's check is a
-    stub): score with --ask_success.
-    """
-    n_clamped = n_rejected = 0
-    dt = 1.0 / fps
-    steps = max_steps
-    episode_start = time.perf_counter()
-    if dump_dir is not None:
-        dump_dir = _Path(dump_dir)
-        dump_dir.mkdir(parents=True, exist_ok=True)
-    timings = {"obs": [], "infer": [], "arm": [], "grip": [], "tick": []}
-
-    for step in range(max_steps):
-        loop_start = time.perf_counter()
-        t_arm = t_grip = 0.0
-        images, states = [], []
-        for arm in arms:
-            img, st, _ts = build_observation(arm["arm_stub"], arm_pb2, arm["camera"], False,
-                                             None, None, grasp_projection=grasp_projection)
-            images.append(img)
-            states.append(st)
-        state = np.concatenate(states).astype(np.float32)
-
-        if dump_dir is not None:
-            for arm, img in zip(arms, images):
-                cv2.imwrite(str(dump_dir / f"obs_{step:05d}_{arm['name']}.png"),
-                            cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
-                            [cv2.IMWRITE_PNG_COMPRESSION, 1])
-            with open(dump_dir / "state.jsonl", "a") as f:
-                f.write(_json.dumps({"step": step, "state": [float(v) for v in state]}) + "\n")
-
-        batch = {"observation.state": torch.from_numpy(state).unsqueeze(0).to(device), "task": task}
-        for arm, img in zip(arms, images):
-            key = f"observation.images.{arm['name']}_cam0"
-            im = torch.from_numpy(match_image_size(img, act_image_size(policy, key))).float() / 255.0
-            batch[key] = im.permute(2, 0, 1).contiguous().unsqueeze(0).to(device)
-        t_obs_done = time.perf_counter()
-        with torch.no_grad():
-            action = postprocessor(policy.select_action(preprocessor(batch))).squeeze(0).cpu().numpy()
-        t_infer_done = time.perf_counter()
-
-        frozen_error = None
-        for arm, a in zip(arms, np.split(action, len(arms))):
-            dp, dr6 = a[:3] * translation_gain, a[3:9]
-            if clamp_pos_m is not None or clamp_rot_rad is not None:
-                dp, dr6, was = clamp_delta(dp, dr6, clamp_pos_m, clamp_rot_rad)
-                n_clamped += int(was)
-            t0 = time.perf_counter()
-            resp = arm["arm_stub"].SendCartesianDelta(arm_pb2.CartesianDelta(
-                dx=float(dp[0]), dy=float(dp[1]), dz=float(dp[2]), dr6d=dr6.tolist()))
-            t_arm += time.perf_counter() - t0
-            if not resp.success:
-                n_rejected += 1
-                if "frozen" in resp.error:
-                    frozen_error = f"{arm['name']} arm: {resp.error}"
-                elif n_rejected <= 5 or n_rejected % 25 == 0:
-                    print(f"ARM REJECTED delta #{n_rejected} ({arm['name']}): {resp.error}", flush=True)
-            g1, g2 = float(a[9]), float(a[10])
-            if grasp_projection is not None:
-                g1, g2 = grasp_projection.decode(g1, g2)
-                g1, g2, _ = clamp_to_command_limits(g1, g2)
-            g1, g2 = apply_grip_gain(g1, g2, grip_gain, arm["grip_ref"])
-            t0 = time.perf_counter()
-            # Fire-and-forget, as in the async executor: two blocking round
-            # trips to the Pis over WiFi per tick overran the tick budget.
-            arm["gripper_stub"].SendMotorCommand.future(gripper_pb2.MotorCommand(
-                motor1_goal=g1, motor2_goal=g2,
-                motor1_torque_limit=grip_torque_limit, motor2_torque_limit=grip_torque_limit))
-            t_grip += time.perf_counter() - t0
-            if log_deltas:
-                r = rotation_6d_to_rotation_matrix_numpy(dr6.reshape(1, 6))[0]
-                ang = np.degrees(np.arccos(np.clip((np.trace(r) - 1.0) / 2.0, -1.0, 1.0)))
-                d_mm = dp * 1000.0
-                print(f"step {step:3d} | {arm['name']:>5} | Δpos mm: [{d_mm[0]:+6.2f} {d_mm[1]:+6.2f} "
-                      f"{d_mm[2]:+6.2f}] |Δ| {np.linalg.norm(d_mm):5.2f} | Δrot {ang:5.2f}° "
-                      f"| grip prox={g1:+.3f} dist={g2:+.3f}", flush=True)
-        if frozen_error is not None:
-            print(f"\nARM MOTION FROZEN at step {step}: {frozen_error}\nAborting episode — "
-                  f"Reset/re-home the arms before the next one.", flush=True)
-            steps = step + 1
-            break
-
-        if debug:
-            debug_display(cv2.cvtColor(np.hstack([match_image_size(img, images[0].shape[:2])
-                                                  for img in images]), cv2.COLOR_RGB2BGR))
-
-        if log_latency:
-            tick = {"obs": t_obs_done - loop_start, "infer": t_infer_done - t_obs_done,
-                    "arm": t_arm, "grip": t_grip, "tick": time.perf_counter() - loop_start}
-            for k, v in tick.items():
-                timings[k].append(v * 1000.0)
-            print(f"step {step:3d} | obs {timings['obs'][-1]:6.1f} | infer {timings['infer'][-1]:6.1f} | "
-                  f"arms {timings['arm'][-1]:6.1f} | grippers {timings['grip'][-1]:6.1f} | "
-                  f"tick {timings['tick'][-1]:6.1f} ms{'  OVERRUN' if tick['tick'] > dt else ''}",
-                  flush=True)
-
-        if (remaining := dt - (time.perf_counter() - loop_start)) > 0:
-            time.sleep(remaining)
-
-    if log_latency and timings["tick"]:
-        print(f"\nTimings over {len(timings['tick'])} steps (ms; arms/grippers summed over "
-              f"{len(arms)} arms):", flush=True)
-        for k, v in timings.items():
-            v = np.asarray(v)
-            print(f"  {k:6s} median {np.median(v):6.1f}  p90 {np.percentile(v, 90):6.1f}  "
-                  f"max {v.max():6.1f}", flush=True)
-        n_over = int(np.sum(np.asarray(timings["tick"]) > dt * 1000.0))
-        wall = time.perf_counter() - episode_start
-        print(f"  {n_over} of {len(timings['tick'])} ticks over the {dt * 1000:.1f} ms budget; "
-              f"loop ran at {len(timings['tick']) / wall:.1f} Hz (target {fps:g})", flush=True)
-
-    if n_rejected > 0:
-        print(f"WARNING: the arm servers rejected {n_rejected} command(s) this episode — "
-              f"see the 'ARM REJECTED' lines above.", flush=True)
-    return {
-        "success": False,
-        "steps": steps,
-        "displacement_mm": 0.0,
         "duration_s": time.perf_counter() - episode_start,
         "n_clamped": n_clamped,
         "n_rejected": n_rejected,
@@ -2511,19 +2424,9 @@ def main():
             # Per-arm widths from here on: each arm's block is a single-arm action.
             state_dim //= len(arms)
             action_dim //= len(arms)
-            unsupported = [flag for flag, on in (
-                ("--async_exec", args.async_exec),
-                ("--grip_assist", args.grip_assist is not None),
-                ("--latch_close", args.latch_close is not None),
-                ("--commit_close", args.commit_close is not None),
-                ("--skip_stale", args.skip_stale),
-                ("--max_ticks > 1", args.max_ticks > 1),
-                ("--log_gripper", args.log_gripper),
-                ("chunk-relative actions", chunk_relative is not None),
-            ) if on]
-            if unsupported:
-                raise SystemExit(f"Multi-arm checkpoint ({', '.join(arms)}): not supported "
-                                 f"yet with {', '.join(unsupported)}.")
+            if args.async_exec:
+                raise SystemExit(f"Multi-arm checkpoint ({', '.join(arms)}): --async_exec is "
+                                 f"single-arm only; run the sync loop.")
             logger.info(f"Multi-arm checkpoint: arms {arms} (this order for --home_joints "
                         f"and --start_gripper)")
         # Cross-check the representation against the checkpoint's own width, so a
@@ -2705,8 +2608,8 @@ def main():
 
         # Fresh assist state per EPISODE — it latches a grasp and tracks
         # arm/disarm across ticks, so it must not leak between episodes.
-        assist = (GripAssist(
-            args.grip_assist, ref=tuple(args.start_gripper),
+        assists = [GripAssist(
+            args.grip_assist, ref=ref,
             min_close=args.assist_min_close,
             stable_ticks=args.assist_stable_ticks,
             stable_eps=args.assist_stable_eps,
@@ -2715,33 +2618,17 @@ def main():
             confirm_ticks=args.assist_confirm_ticks,
             lag=args.assist_lag, settle_eps=args.assist_settle_eps,
             squeeze=args.assist_squeeze,
-        ) if args.grip_assist is not None else None)
+        ) if args.grip_assist is not None else None for ref in grip_refs]
+        assist = assists[0]
+        # Each arm differences its own chunk, so each needs its own converter.
+        arm_dicts = ([{"name": n, "arm_stub": a, "gripper_stub": g, "camera": c, "grip_ref": r,
+                       "grip_assist": s,
+                       "chunk_relative": type(chunk_relative)() if chunk_relative else None}
+                      for n, a, g, c, r, s in zip(arms, arm_stubs, gripper_stubs, cameras,
+                                                  grip_refs, assists)]
+                     if arms else None)
 
-        if arms:
-            result = run_episode_bimanual(
-                policy=policy,
-                preprocessor=preprocessor,
-                postprocessor=postprocessor,
-                arms=[{"name": n, "arm_stub": a, "gripper_stub": g, "camera": c, "grip_ref": r}
-                      for n, a, g, c, r in zip(arms, arm_stubs, gripper_stubs, cameras, grip_refs)],
-                arm_pb2=arm_pb2,
-                gripper_pb2=gripper_pb2,
-                device=device,
-                max_steps=args.max_steps,
-                fps=args.fps,
-                task=args.task,
-                grasp_projection=projection,
-                clamp_pos_m=(args.clamp_pos_mm / 1000.0) if args.clamp_pos_mm else None,
-                clamp_rot_rad=(np.deg2rad(args.clamp_rot_deg)) if args.clamp_rot_deg else None,
-                translation_gain=args.translation_gain,
-                grip_gain=args.grip_gain,
-                grip_torque_limit=args.grip_torque_limit,
-                log_deltas=args.log_deltas,
-                log_latency=args.log_latency,
-                debug=args.debug,
-                dump_dir=(f"{args.dump_obs}/ep{ep:03d}" if args.dump_obs else None),
-            )
-        elif args.async_exec:
+        if args.async_exec:
             if joint_mode or use_relative_proprio:
                 raise SystemExit("--async_exec supports gripper-only (2D state) cartesian models only.")
             result = run_episode_async(
@@ -2812,15 +2699,18 @@ def main():
             remote_k=remote_k,
             remote_img_wh=remote_img_wh,
             remote_frames=remote_frames,
+            arms=arm_dicts,
         )
-        if assist is not None:
+        for name, a in zip(arms or [None], assists):
+            if a is None:
+                continue
             # Per-episode assist bookkeeping: did it engage, did it find
             # contact, and how much extra closure the policy was short by
             # (offset = the measured under-close, useful for A/B analysis).
-            print(f"GRIP ASSIST | final state {assist.state} | extra closure "
-                  f"{assist.offset:+.3f} rad | contacts {assist.n_gripped} | "
-                  f"empty top-ups {assist.n_exhausted} | first engaged at step "
-                  f"{assist.trigger_step}", flush=True)
+            print(f"GRIP ASSIST{f' ({name})' if name else ''} | final state {a.state} | extra "
+                  f"closure {a.offset:+.3f} rad | contacts {a.n_gripped} | "
+                  f"empty top-ups {a.n_exhausted} | first engaged at step "
+                  f"{a.trigger_step}", flush=True)
 
         # On the REAL arm GetSuccessStatus is a stub (no object tracking), so
         # result["success"] is meaningless there: ask the operator instead and
