@@ -8,6 +8,7 @@ Needs the `eval` extra (evaluate.py imports lerobot/torch).
 """
 
 import importlib.util
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -65,8 +66,8 @@ class FakePolicy:
 
 
 class FakeArm:
-    def __init__(self):
-        self.deltas = []
+    def __init__(self, x=0.0):
+        self.deltas, self.x = [], x
 
     def SendCartesianDelta(self, msg):
         self.deltas.append((np.array([msg.dx, msg.dy, msg.dz]), np.array(msg.dr6d)))
@@ -74,6 +75,10 @@ class FakeArm:
 
     def GetSuccessStatus(self, _req):
         return SimpleNamespace(goal_reached=False, cube_displacement=0.0)
+
+    def GetArmState(self, _req):
+        return SimpleNamespace(x=self.x, y=0.0, z=0.0, r6d=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                               joint_positions=[0.0] * 7)
 
 
 class FakeGripper:
@@ -94,7 +99,7 @@ class FakeCamera:
         return 0.0, 0.0
 
 
-def test_each_arm_gets_its_own_half(ev):
+def test_each_arm_gets_its_own_half(ev, tmp_path):
     from grabette_dataset_tools.grasp_projection import GraspProjection, clamp_to_command_limits
 
     eye6 = [1.0, 0, 0, 0, 1.0, 0]
@@ -102,13 +107,13 @@ def test_each_arm_gets_its_own_half(ev):
     right = np.array([-0.004, 0.005, -0.006, *eye6, 0.7, 0.1])
     policy = FakePolicy(np.concatenate([left, right]))
     proj = GraspProjection()
-    arms = [{"name": n, "arm_stub": FakeArm(), "gripper_stub": FakeGripper(),
+    arms = [{"name": n, "arm_stub": FakeArm(x), "gripper_stub": FakeGripper(),
              "camera": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
              "chunk_relative": None}
-            for n, v, g in (("left", 10, (0.1, 0.2)), ("right", 200, (0.5, 0.6)))]
+            for n, v, g, x in (("left", 10, (0.1, 0.2), 0.0), ("right", 200, (0.5, 0.6), 1.0))]
     pb2 = SimpleNamespace(
         CartesianDelta=lambda dx, dy, dz, dr6d: SimpleNamespace(dx=dx, dy=dy, dz=dz, dr6d=dr6d),
-        SuccessStatusRequest=lambda: None)
+        SuccessStatusRequest=lambda: None, GetArmStateRequest=lambda: None)
     grip_pb2 = SimpleNamespace(MotorCommand=lambda motor1_goal, motor2_goal, **_: SimpleNamespace(
         motor1_goal=motor1_goal, motor2_goal=motor2_goal))
 
@@ -119,15 +124,23 @@ def test_each_arm_gets_its_own_half(ev):
         max_steps=3, fps=500.0, success_check_freq=1000, debug=False,
         use_relative_proprio=False, start_pos=None, start_rot=None,
         task="open the grey bottle", grasp_projection=proj, translation_gain=0.5,
-        latch_close=0.5, log_latency=True, log_deltas=True, log_gripper=True)
+        latch_close=0.5, log_latency=True, log_deltas=True, log_gripper=True,
+        dump_dir=tmp_path)
 
     assert result["steps"] == 3 and result["n_rejected"] == 0
+    lines = [json.loads(line) for line in (tmp_path / "state.jsonl").read_text().splitlines()]
+    assert [r["step"] for r in lines] == [0, 1, 2]
+    traj = [a for r in lines for a in r["arms"]]
     for arm, a in zip(arms, (left, right)):
         assert len(arm["arm_stub"].deltas) == 3
         dp, dr6 = arm["arm_stub"].deltas[0]
         assert np.allclose(dp, 0.5 * a[:3]) and np.allclose(dr6, a[3:9])
         want = clamp_to_command_limits(*proj.decode(a[9], a[10]))[:2]
         assert np.allclose(arm["gripper_stub"].goals[0], want, atol=1e-6)
+        # logged before each step's send: the arm's own start plus its accepted deltas
+        cmds = [r["cmd"] for r in traj if r["arm"] == arm["name"]]
+        start = [arm["arm_stub"].x, 0.0, 0.0]
+        assert np.allclose(cmds, [start + s * 0.5 * a[:3] for s in range(3)])
 
     batch = policy.batches[0]
     want_state = [*proj.encode(0.1, 0.2), *proj.encode(0.5, 0.6)]

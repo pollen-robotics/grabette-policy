@@ -523,7 +523,9 @@ def parse_args():
                         "the past (symptoms: jerky/oscillating endgame, failed fine alignment).")
     p.add_argument("--dump_obs", type=str, default=None,
                    help="Directory to dump the EXACT observations fed to the policy "
-                        "(obs_XXXXX.png + state.jsonl, one subdir per episode). Use with "
+                        "(obs_XXXXX.png, or obs_XXXXX_<arm>.png per arm, + state.jsonl: "
+                        "the state, and each arm's measured vs commanded pose, one "
+                        "line per step; one subdir per episode). Use with "
                         "--num_episodes 1 for a train/deploy distribution check (ood_check.py).")
     p.add_argument("--no_reset", action="store_true",
                    help="Do NOT move the arm at episode start (skip the server Reset). "
@@ -1119,6 +1121,19 @@ def lift_then_reset(arm_stub, arm_pb2, home_joints, lift_m, fps):
     return arm_stub.Reset(req)
 
 
+def arm_telemetry(arm_stub, arm_pb2, name, p_cmd, R_cmd):
+    """One arm's --dump_obs record: measured pose and joints, and the commanded
+    pose (None where there is none: joint mode)."""
+    s = arm_stub.GetArmState(arm_pb2.GetArmStateRequest())
+    return {
+        "arm": name,
+        "meas": [s.x, s.y, s.z], "meas_r6d": list(s.r6d), "joints": list(s.joint_positions),
+        "cmd": None if p_cmd is None else [float(v) for v in p_cmd],
+        "cmd_r6d": (None if R_cmd is None
+                    else rotation_matrix_to_rotation_6d_numpy(R_cmd.reshape(1, 3, 3))[0].tolist()),
+    }
+
+
 def compute_relative_state(arm_state, gripper_joints, start_pos, start_rot):
     """Compute 11D relative state: [pos_rel(3), rot_rel_6d(6), gripper(2)]."""
     pos = np.array([arm_state.x, arm_state.y, arm_state.z], dtype=np.float32)
@@ -1651,6 +1666,13 @@ def run_episode(
     if dump_dir is not None:
         dump_dir = _Path(dump_dir)
         dump_dir.mkdir(parents=True, exist_ok=True)
+        # Commanded pose for state.jsonl: the measured start pose composed with
+        # every ACCEPTED delta, the way the server integrates its target. Joint
+        # commands have no Cartesian target to compose, so it stays null there.
+        for arm in [] if joint_mode else arms:
+            s = arm["arm_stub"].GetArmState(arm_pb2.GetArmStateRequest())
+            arm["p_cmd"] = np.array([s.x, s.y, s.z])
+            arm["R_cmd"] = rotation_6d_to_rotation_matrix_numpy(np.array(s.r6d).reshape(1, 6))[0]
     # Latency bookkeeping. frame_ts is the SERVER's monotonic clock, so an
     # absolute frame→local age is unknowable; instead track (a) inter-frame
     # timestamp deltas = true camera rate + stale-duplicate detection, and
@@ -1732,7 +1754,12 @@ def run_episode(
                             cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
                             [cv2.IMWRITE_PNG_COMPRESSION, 1])
             with open(dump_dir / "state.jsonl", "a") as f:
-                f.write(_json.dumps({"step": step, "state": [float(v) for v in state]}) + "\n")
+                f.write(_json.dumps({
+                    "step": step, "t": time.perf_counter() - episode_start,
+                    "state": [float(v) for v in state],
+                    "arms": [arm_telemetry(arm["arm_stub"], arm_pb2, arm["name"],
+                                           arm.get("p_cmd"), arm.get("R_cmd")) for arm in arms],
+                }) + "\n")
 
         if client is None:
             batch = {
@@ -1947,6 +1974,9 @@ def run_episode(
                     R_i = rotation_6d_to_rotation_matrix_numpy(dr6.reshape(1, 6))[0]
                     arm["p_acc"] = arm["p_acc"] + arm["R_acc"] @ dp
                     arm["R_acc"] = arm["R_acc"] @ R_i
+                    if "p_cmd" in arm:
+                        arm["p_cmd"] = arm["p_cmd"] + arm["R_cmd"] @ dp
+                        arm["R_cmd"] = arm["R_cmd"] @ R_i
                 if frozen_error is not None:
                     break
             infer_ms = (time.perf_counter() - t_inf - t_arm) * 1000.0
@@ -2354,26 +2384,16 @@ def run_episode_async(
                 cv2.imwrite(str(dump_dir / f"obs_{executor.sent_count:05d}.png"),
                             cv2.cvtColor(img_now, cv2.COLOR_RGB2BGR),
                             [cv2.IMWRITE_PNG_COMPRESSION, 1])
-                with open(dump_dir / "state.jsonl", "a") as f:
-                    f.write(_json.dumps({"step": int(executor.sent_count),
-                                         "state": [float(v) for v in grip_now]}) + "\n")
                 # Trajectory telemetry: measured FK vs integrated commanded
                 # pose — the "real numbers" for speed/overshoot/tracking
                 # analysis (DiffusionPolicy/compare_traj.py).
-                arm_state = arm_stub.GetArmState(arm_pb2.GetArmStateRequest())
-                p_cmd, R_cmd = executor.cmd_pose()
-                with open(dump_dir / "traj.jsonl", "a") as f:
+                telemetry = arm_telemetry(arm_stub, arm_pb2, None, *executor.cmd_pose())
+                telemetry["grip_cmd"] = [float(chunk[-1][9]),
+                                         float(chunk[-1][10]) if chunk[-1].shape[0] > 10 else 0.0]
+                with open(dump_dir / "state.jsonl", "a") as f:
                     f.write(_json.dumps({
-                        "t": time.perf_counter() - episode_start,
-                        "tick": int(executor.sent_count),
-                        "meas": [float(arm_state.x), float(arm_state.y), float(arm_state.z)],
-                        "meas_r6d": [float(v) for v in arm_state.r6d],
-                        "cmd": [float(v) for v in p_cmd] if p_cmd is not None else None,
-                        "cmd_r6d": [float(v) for v in rotation_matrix_to_rotation_6d_numpy(
-                            R_cmd.reshape(1, 3, 3))[0]] if R_cmd is not None else None,
-                        "grip_cmd": [float(chunk[-1][9]),
-                                     float(chunk[-1][10]) if chunk[-1].shape[0] > 10 else 0.0],
-                        "grip_obs": [float(v) for v in grip_now],
+                        "step": int(executor.sent_count), "t": time.perf_counter() - episode_start,
+                        "state": [float(v) for v in grip_now], "arms": [telemetry],
                     }) + "\n")
 
             if cycle % max(success_check_freq // n_act, 1) == 0:
