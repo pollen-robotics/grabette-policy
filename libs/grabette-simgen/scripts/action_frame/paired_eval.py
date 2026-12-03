@@ -37,8 +37,13 @@ def load(run: Path) -> dict:
     return {e["seed"]: e for e in (json.loads(p.read_text()) for p in sorted((run / "episodes").glob("*.json")))}
 
 
+def contact_frames(e: dict) -> int:
+    """Table-contact frames > 1 mm; 0 for an episode json written before table contact was recorded."""
+    return (e.get("table_contact") or {}).get("frames", 0)
+
+
 def clean(e: dict) -> bool:
-    return e["success"] and e["table_contact"]["frames"] == 0
+    return e["success"] and contact_frames(e) == 0
 
 
 def describe(name: str, eps: dict) -> None:
@@ -52,7 +57,7 @@ def describe(name: str, eps: dict) -> None:
     clo, chi = wilson(kc, n)
     print(f"{name}: task {k}/{n} = {k / n:.1%} (CI {lo:.1%}-{hi:.1%}), clean {kc}/{n} = {kc / n:.1%} "
           f"(CI {clo:.1%}-{chi:.1%}), arm_collision {reasons.get('arm_collision', 0)}, "
-          f"table contact {sum(e['table_contact']['frames'] > 0 for e in valid)}, "
+          f"table contact {sum(contact_frames(e) > 0 for e in valid)}, "
           f"excluded {sorted(e['seed'] for e in eps.values() if e['reason'] in INVALID)}")
     print("   failures:", dict(sorted(reasons.items(), key=lambda kv: -kv[1])))
 

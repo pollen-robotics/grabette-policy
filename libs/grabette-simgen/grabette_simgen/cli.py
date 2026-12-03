@@ -512,8 +512,8 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
                    f"kept at 0.34 m; t19 = the previous one (plan Task 12 setup).")
 @click.option("--action-frame", "action_frame", type=click.Choice(ACTION_FRAMES), default=None,
               help="Frame of the agent's pose actions (Task 28) [default: the training / replayed "
-                   "dataset's meta/simgen.json action_frame, P if unknown]. Refused when it differs "
-                   "from the dataset's.")
+                   "dataset's meta/simgen.json action_frame]. Refused when it differs from the dataset's; "
+                   "required when the dataset's frame cannot be read (the eval fails closed).")
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
              ceiling: Path | None, embodiment: str, control_frame: str, placement: str,
@@ -594,6 +594,7 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
                f"{'chunk-relative' if contract.chunk_relative else 'absolute'} poses, "
                f"action frame {contract.action_frame}")
     extra["action_frame"] = contract.action_frame
+    extra["action_frame_requested"] = action_frame          # None: read from the dataset meta
     s = simeval.evaluate(env, agent, seeds, out, n_video=video, timeout_s=timeout, log=click.echo,
                          extra=extra)
     lo, hi = s["ci95"]
