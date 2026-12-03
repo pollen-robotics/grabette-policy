@@ -107,7 +107,7 @@ def test_each_arm_gets_its_own_half(ev):
         policy=policy, preprocessor=lambda b: b, postprocessor=lambda a: a, arms=arms,
         arm_pb2=pb2, gripper_pb2=grip_pb2, device=torch.device("cpu"),
         max_steps=3, fps=500.0, task="open the grey bottle",
-        grasp_projection=proj, translation_gain=0.5)
+        grasp_projection=proj, translation_gain=0.5, log_latency=True)
 
     assert result["steps"] == 3 and result["n_rejected"] == 0
     for arm, a in zip(arms, (left, right)):
