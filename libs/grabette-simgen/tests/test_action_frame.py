@@ -133,14 +133,17 @@ def test_default_bit_identical_to_v16():
 
 def test_eval_refuses_a_mismatch(tmp_path):
     """--action-frame against the training / replayed data's frame: a mismatch is refused,
-    agreement or one unknown side resolves, nothing known = P."""
+    agreement or an explicit value over an unreadable frame resolves, nothing known is refused
+    (fail closed, Task 28 review)."""
     r = simeval.resolve_action_frame
     with pytest.raises(ValueError, match="mismatch"):
         r("camera", "P", "x")
     with pytest.raises(ValueError, match="mismatch"):
         r("P", "camera", "x")
     assert r("camera", None, "x") == "camera" and r(None, "camera", "x") == "camera"
-    assert r("P", "P", "x") == "P" and r(None, None, "x") == "P"
+    assert r("P", "P", "x") == "P"
+    with pytest.raises(ValueError, match="unknown"):
+        r(None, None, "x")
     # a checkpoint whose train_config points at a local camera-frame dataset
     ds = tmp_path / "ds"
     (ds / "meta").mkdir(parents=True)
@@ -164,6 +167,32 @@ def test_eval_refuses_a_mismatch(tmp_path):
     assert res.exit_code != 0 and "mismatch" in str(res.exception)
 
 
+def test_eval_fails_closed_when_the_frame_is_unreadable(tmp_path, monkeypatch):
+    """A checkpoint whose training data's meta cannot be read (offline Hub, no simgen.json):
+    load_policy refuses without --action-frame and runs with an explicit one; a replayed dataset
+    without meta/simgen.json likewise."""
+    import huggingface_hub
+    from test_simeval import _tiny_act_checkpoint
+
+    def offline(*a, **k):
+        raise OSError("offline (test)")
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", offline)
+    _tiny_act_checkpoint(tmp_path)
+    (tmp_path / "train_config.json").write_text(json.dumps({"dataset": {"repo_id": "SteveNguyen/x", "root": None}}))
+    assert simeval.checkpoint_action_frame(tmp_path) is None
+    with pytest.raises(ValueError, match="unknown"):
+        simeval.load_policy(str(tmp_path), "cpu")
+    for f in ("P", "camera"):                                                  # explicit override
+        assert simeval.load_policy(str(tmp_path), "cpu", f)[3].action_frame == f
+    ds = tmp_path / "ds"
+    (ds / "meta").mkdir(parents=True)
+    (ds / "meta" / "info.json").write_text(json.dumps(
+        {"features": {"observation.images.cam0": {"shape": [3, 36, 48]}}}))
+    with pytest.raises(ValueError, match="unknown"):
+        simeval.dataset_contract(ds)
+    assert simeval.dataset_contract(ds, "camera").action_frame == "camera"
+
+
 @pytest.fixture(scope="module")
 def generated_pair(tmp_path_factory):
     """The same seed generated with --action-frame P and camera (rendered, -n 1)."""
@@ -175,6 +204,17 @@ def generated_pair(tmp_path_factory):
         assert res.exit_code == 0, res.output
         out[f] = root / f
     return out
+
+
+def test_eval_summary_stamps_the_frame(generated_pair, tmp_path):
+    """The eval summary records the frame used and whether it was requested explicitly."""
+    out = tmp_path / "ev"
+    res = CliRunner().invoke(main, ["eval", str(RED_CUBE), "--replay", str(generated_pair["camera"]),
+                                    "--episodes", "1", "--out", str(out)])
+    assert res.exit_code == 0, res.output + repr(res.exception)
+    s = json.loads((out / "summary.json").read_text())
+    assert s["action_frame"] == "camera" and s["action_frame_requested"] is None
+    assert s["successes"] == 1                 # the camera-frame record replays (inverse applied once)
 
 
 def _actions(root):

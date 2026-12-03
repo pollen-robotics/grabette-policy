@@ -287,7 +287,7 @@ def test_tiny_act_checkpoint_loads(tmp_path):
     removed, one action decoded."""
     img = "observation.images.cam0"
     _tiny_act_checkpoint(tmp_path)
-    agent = simeval.PolicyAgent.from_checkpoint(str(tmp_path), "cpu", "task")
+    agent = simeval.PolicyAgent.from_checkpoint(str(tmp_path), "cpu", "task", "P")   # no train_config
     c = agent.contract
     assert c.image_hw == (48, 64) and c.chunk_relative and c.projection is not None
     assert not any("AbsoluteFromChunkRelative" in type(s).__name__ for s in agent.post.steps)
@@ -305,7 +305,7 @@ def test_checkpoint_trained_on_cuda_loads_on_the_requested_device(tmp_path):
     cfg = json.loads((tmp_path / "config.json").read_text())
     cfg["device"] = "cuda"
     (tmp_path / "config.json").write_text(json.dumps(cfg))
-    policy, _pre, _post, _c = simeval.load_policy(str(tmp_path), "cpu")
+    policy, _pre, _post, _c = simeval.load_policy(str(tmp_path), "cpu", "P")
     assert policy.config.device == "cpu"
     assert {p.device.type for p in policy.parameters()} == {"cpu"}
 

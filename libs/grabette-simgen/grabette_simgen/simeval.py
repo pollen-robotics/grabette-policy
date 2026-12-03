@@ -98,10 +98,15 @@ class Contract:
 def resolve_action_frame(trained: str | None, requested: str | None, source: str) -> str:
     """The action frame to evaluate with: `trained` (the training / replayed dataset's
     meta/simgen.json, None = unknown) and `requested` (--action-frame, None = not given) must
-    agree when both are known (a mismatch is refused); neither known = "P"."""
+    agree when both are known (a mismatch is refused). Fail closed (Task 28 review): when the
+    data's frame cannot be read, the eval refuses to guess; an explicit `requested` is then the
+    only way to run."""
     if trained is not None and requested is not None and trained != requested:
         raise ValueError(f"action frame mismatch: {source} is {trained!r}, --action-frame {requested!r}")
-    return requested or trained or "P"
+    if trained is None and requested is None:
+        raise ValueError(f"action frame of {source} unknown (its meta/simgen.json could not be read): "
+                         f"refusing to guess; pass --action-frame P or camera explicitly")
+    return requested or trained
 
 
 def checkpoint_action_frame(ckpt: Path) -> str | None:
@@ -119,7 +124,7 @@ def checkpoint_action_frame(ckpt: Path) -> str | None:
             path = Path(hf_hub_download(ds["repo_id"], "meta/simgen.json", repo_type="dataset",
                                         revision=ds.get("revision")))
         return action_frame_of(json.loads(path.read_text()))
-    except Exception as e:  # noqa: BLE001  (unknown: resolve_action_frame decides)
+    except Exception as e:  # noqa: BLE001  (unknown: resolve_action_frame refuses without --action-frame)
         print(f"action frame of the training data unknown ({type(e).__name__}: {e})", flush=True)
         return None
 
