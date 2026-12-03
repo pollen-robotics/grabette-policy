@@ -49,10 +49,18 @@ def by_role(names, role):
     return hits[0]
 
 
+def task_rig():
+    """The red-cube task grounding's rig (its pose correction: the one every dataset uses)."""
+    import grabette_simgen
+    from grabette_simgen.grounding import load_grounding
+    from grabette_simgen.spec import load_task
+    task = Path(grabette_simgen.__file__).parent / "tasks" / "red_cube_green_tray"
+    return load_grounding(task, load_task(task), pool=False).rig
+
+
 def floating(out):
     from grabette_simgen.frames import _T_pose_root, camera_in_pose_frame
-    from grabette_simgen.rig import default_rig
-    rig = default_rig()
+    rig = task_rig()
     out["scene/floating_sha256"] = hashlib.sha256(Path(rig.scene_xml).read_bytes()).hexdigest()
     m = mujoco.MjModel.from_xml_path(str(rig.scene_xml))
     d = mujoco.MjData(m)
@@ -102,9 +110,8 @@ def arm(out):
         out["arm/P_source"] = np.array([1.0])
     except ImportError:                    # old tree: CONTROL_FRAME (oak_l) . X
         from grabette_simgen.embodiments.openarm import control_from_pose_frame
-        from grabette_simgen.rig import default_rig
         from openarm_gripette_simu.kinematics import CONTROL_FRAME
-        T_wP = site_T(CONTROL_FRAME) @ control_from_pose_frame(default_rig())
+        T_wP = site_T(CONTROL_FRAME) @ control_from_pose_frame(task_rig())
         out["arm/P_source"] = np.array([0.0])
     T_Pw = np.linalg.inv(T_wP)
     for role in ("camera", "gripper_center", "thumb_tip", "finger_tip"):
@@ -115,7 +122,8 @@ def arm(out):
         kin = Kinematics()
     T_kin = np.asarray(kin.forward(np.zeros(7), frame=CONTROL_FRAME)) if _forward_takes_frame(kin) \
         else np.asarray(kin.forward(np.zeros(7)))
-    b = m.jnt_bodyid[m.joint("r_arm_pitch").id]
+    from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
+    b = m.jnt_bodyid[m.joint(ARM_JOINT_NAMES[0]).id]
     while m.body_parentid[b] != 0:                  # the arm's root body (base frame)
         b = m.body_parentid[b]
     base = T_of(d.xmat[b], d.xpos[b])
