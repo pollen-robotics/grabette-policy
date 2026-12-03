@@ -1,0 +1,1014 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape https://cad.onshape.com/documents/0c6175c392788391992ff2ec/w/269c334a1d6780431bc99257/e/09b48cf3278515e76398dfa0 -->
+<mujoco model="bimanual_openarm">
+  <compiler angle="radian" meshdir="assets" autolimits="true"/>
+  <default>
+    <default class="bimanual_openarm">
+      <joint frictionloss="0.1" armature="0.1"/>
+      <position kp="500" dampratio="1"/>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2"/>
+      </default>
+      <default class="collision">
+        <geom group="3" contype="2" conaffinity="1"/>
+      </default>
+    </default>
+  </default>
+  <worldbody>
+    <!-- Link base_link -->
+    <body name="base_link" pos="0 0 0" quat="1 0 0 0" childclass="bimanual_openarm">
+      <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+      <!-- Part dm_j8009p_2_step_2 -->
+      <geom type="mesh" class="visual" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="dm_j8009p_2_step_2" material="dm_j8009p_2_step_2_material"/>
+      <geom type="mesh" class="collision" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="dm_j8009p_2_step_2" material="dm_j8009p_2_step_2_material"/>
+      <!-- Part j1_a_1_step -->
+      <geom type="mesh" class="visual" pos="-0 0 -0.008" quat="1 0 -0 0" mesh="j1_a_1_step" material="j1_a_1_step_material"/>
+      <geom type="mesh" class="collision" pos="-0 0 -0.008" quat="1 0 -0 0" mesh="j1_a_1_step" material="j1_a_1_step_material"/>
+      <!-- Part j1_a_1_step_1 -->
+      <geom type="mesh" class="visual" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="j1_a_1_step_1" material="j1_a_1_step_1_material"/>
+      <geom type="mesh" class="collision" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="j1_a_1_step_1" material="j1_a_1_step_1_material"/>
+      <!-- Part dm_j8009p_2_step -->
+      <geom type="mesh" class="visual" pos="-0 0 -0.008" quat="1 0 -0 0" mesh="dm_j8009p_2_step" material="dm_j8009p_2_step_material"/>
+      <geom type="mesh" class="collision" pos="-0 0 -0.008" quat="1 0 -0 0" mesh="dm_j8009p_2_step" material="dm_j8009p_2_step_material"/>
+      <!-- Part j1_b_2_step_1 -->
+      <geom type="mesh" class="visual" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="j1_b_2_step_1" material="j1_b_2_step_1_material"/>
+      <geom type="mesh" class="collision" pos="1e-12 3e-12 -0.008" quat="1 0 -0 -0" mesh="j1_b_2_step_1" material="j1_b_2_step_1_material"/>
+      <!-- Part hfsb6_6060_750_1_step -->
+      <geom type="mesh" class="visual" pos="-4e-12 1.54e-10 0.758" quat="0 -0.707107 0.707107 -0" mesh="hfsb6_6060_750_1_step" material="hfsb6_6060_750_1_step_material"/>
+      <geom type="mesh" class="collision" pos="-4e-12 1.54e-10 0.758" quat="0 -0.707107 0.707107 -0" mesh="hfsb6_6060_750_1_step" material="hfsb6_6060_750_1_step_material"/>
+      <!-- Part j1_b_2_step -->
+      <geom type="mesh" class="visual" pos="-0 0 -0.008" quat="1 0 -0 0" mesh="j1_b_2_step" material="j1_b_2_step_material"/>
+      <geom type="mesh" class="collision" pos="-0 0 -0.008" quat="1 0 -0 0" mesh="j1_b_2_step" material="j1_b_2_step_material"/>
+      <!-- Link r_link1 -->
+      <body name="r_link1" pos="-1e-12 -0.0925 0.689" quat="0.707107 0.707107 0 0">
+        <!-- Joint from base_link to r_link1 -->
+        <joint axis="0 0 1" name="r_arm_pitch" type="hinge" range="-1.3962634015954636 3.490658503988659"/>
+        <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+        <!-- Part dm_j8009p_2_step_1 -->
+        <geom type="mesh" class="visual" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="dm_j8009p_2_step_1" material="dm_j8009p_2_step_1_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="dm_j8009p_2_step_1" material="dm_j8009p_2_step_1_material"/>
+        <!-- Part j1_e_1_step -->
+        <geom type="mesh" class="visual" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_e_1_step" material="j1_e_1_step_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_e_1_step" material="j1_e_1_step_material"/>
+        <!-- Part j1_d_1_step -->
+        <geom type="mesh" class="visual" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_d_1_step" material="j1_d_1_step_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_d_1_step" material="j1_d_1_step_material"/>
+        <!-- Part j1_c_1_step -->
+        <geom type="mesh" class="visual" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_c_1_step" material="j1_c_1_step_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 -0.697 -0.0925" quat="0.707107 -0.707107 0 0" mesh="j1_c_1_step" material="j1_c_1_step_material"/>
+        <!-- Link r_link2 -->
+        <body name="r_link2" pos="-0.0301 0 0.06" quat="0 -0.707107 -0 0.707107">
+          <!-- Joint from r_link1 to r_link2 -->
+          <joint axis="0 0 1" name="r_arm_roll" type="hinge" range="-1.7453292519943295 1.7453292519943295"/>
+          <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+          <!-- Part j2_c_2_step -->
+          <geom type="mesh" class="visual" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_c_2_step" material="j2_c_2_step_material"/>
+          <geom type="mesh" class="collision" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_c_2_step" material="j2_c_2_step_material"/>
+          <!-- Part j2_a_1_step -->
+          <geom type="mesh" class="visual" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_a_1_step" material="j2_a_1_step_material"/>
+          <geom type="mesh" class="collision" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_a_1_step" material="j2_a_1_step_material"/>
+          <!-- Part j2_b_2_step -->
+          <geom type="mesh" class="visual" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_b_2_step" material="j2_b_2_step_material"/>
+          <geom type="mesh" class="collision" pos="0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_b_2_step" material="j2_b_2_step_material"/>
+          <!-- Link r_link3 -->
+          <body name="r_link3" pos="-0 0.06625 -0.0301" quat="0.5 -0.5 0.5 0.5">
+            <!-- Joint from r_link2 to r_link3 -->
+            <joint axis="0 0 1" name="r_arm_yaw" type="hinge" range="-1.5707963267948966 1.5707963267948966"/>
+            <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+            <!-- Part dm_j4340p_2_step -->
+            <geom type="mesh" class="visual" pos="1e-12 -0.1525 0.63075" quat="0 1 0 -0" mesh="dm_j4340p_2_step" material="dm_j4340p_2_step_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 -0.1525 0.63075" quat="0 1 0 -0" mesh="dm_j4340p_2_step" material="dm_j4340p_2_step_material"/>
+            <!-- Part j4_b_2_step -->
+            <geom type="mesh" class="visual" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="j4_b_2_step" material="j4_b_2_step_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="j4_b_2_step" material="j4_b_2_step_material"/>
+            <!-- Part j4_a_2_step -->
+            <geom type="mesh" class="visual" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="j4_a_2_step" material="j4_a_2_step_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="j4_a_2_step" material="j4_a_2_step_material"/>
+            <!-- Part fl6803zz_2_step -->
+            <geom type="mesh" class="visual" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="fl6803zz_2_step" material="fl6803zz_2_step_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="fl6803zz_2_step" material="fl6803zz_2_step_material"/>
+            <!-- Part dm_j4340_2_step -->
+            <geom type="mesh" class="visual" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="dm_j4340_2_step" material="dm_j4340_2_step_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 -0.1525 0.63075" quat="0 1 0 0" mesh="dm_j4340_2_step" material="dm_j4340_2_step_material"/>
+            <!-- Link r_link4 -->
+            <body name="r_link4" pos="0 0.03155 0.15375" quat="0.707107 -0.707107 -0 0">
+              <!-- Joint from r_link3 to r_link4 -->
+              <joint axis="0 0 1" name="r_elbow" type="hinge" range="0.0 2.443460952792061"/>
+              <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+              <!-- Part j4_d_2_step -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_d_2_step" material="j4_d_2_step_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_d_2_step" material="j4_d_2_step_material"/>
+              <!-- Part j4_e_2_step -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_e_2_step" material="j4_e_2_step_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_e_2_step" material="j4_e_2_step_material"/>
+              <!-- Part j4_c_2_step -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_c_2_step" material="j4_c_2_step_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 0 0" mesh="j4_c_2_step" material="j4_c_2_step_material"/>
+              <!-- Part dm_j4310_1_2_step -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 -0 -0" mesh="dm_j4310_1_2_step" material="dm_j4310_1_2_step_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 -0.18405" quat="0.707107 -0.707107 -0 -0" mesh="dm_j4310_1_2_step" material="dm_j4310_1_2_step_material"/>
+              <!-- Link r_link5 -->
+              <body name="r_link5" pos="-0 -0.0955 -0.0315" quat="0.707107 0.707107 -0 -0">
+                <!-- Joint from r_link4 to r_link5 -->
+                <joint axis="0 0 1" name="r_wrist_yaw" type="hinge" range="-1.5707963267948966 1.5707963267948966"/>
+                <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+                <!-- Part j6_b_3_step -->
+                <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j6_b_3_step" material="j6_b_3_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j6_b_3_step" material="j6_b_3_step_material"/>
+                <!-- Part j6_d_3_step -->
+                <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 1 -0 -0" mesh="j6_d_3_step" material="j6_d_3_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 1 -0 -0" mesh="j6_d_3_step" material="j6_d_3_step_material"/>
+                <!-- Part j6_c_right_2_step -->
+                <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j6_c_right_2_step" material="j6_c_right_2_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j6_c_right_2_step" material="j6_c_right_2_step_material"/>
+                <!-- Part dm_j4310_1_2_step_1 -->
+                <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="dm_j4310_1_2_step_1" material="dm_j4310_1_2_step_1_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="dm_j4310_1_2_step_1" material="dm_j4310_1_2_step_1_material"/>
+                <!-- Part j7_e_2_step -->
+                <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j7_e_2_step" material="j7_e_2_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j7_e_2_step" material="j7_e_2_step_material"/>
+                <!-- Part j5_a_3_step -->
+                <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 1 -0 -0" mesh="j5_a_3_step" material="j5_a_3_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 1 -0 -0" mesh="j5_a_3_step" material="j5_a_3_step_material"/>
+                <!-- Part j6_a_3_step -->
+                <geom type="mesh" class="visual" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j6_a_3_step" material="j6_a_3_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 -0.15255 0.3815" quat="0 1 0 -0" mesh="j6_a_3_step" material="j6_a_3_step_material"/>
+                <!-- Link r_link6 -->
+                <body name="r_link6" pos="0.0343 -0 0.1205" quat="0.5 0.5 0.5 0.5">
+                  <!-- Joint from r_link5 to r_link6 -->
+                  <joint axis="0 0 1" name="r_wrist_roll" type="hinge" range="-0.785398 0.785398"/>
+                  <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+                  <!-- Part dm_j4310_1_2_step_2 -->
+                  <geom type="mesh" class="visual" pos="-0.15255 0.261 -0.0343" quat="0.5 0.5 -0.5 0.5" mesh="dm_j4310_1_2_step_2" material="dm_j4310_1_2_step_2_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15255 0.261 -0.0343" quat="0.5 0.5 -0.5 0.5" mesh="dm_j4310_1_2_step_2" material="dm_j4310_1_2_step_2_material"/>
+                  <!-- Part fl6700zz_2_step -->
+                  <geom type="mesh" class="visual" pos="0.15255 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step" material="fl6700zz_2_step_material"/>
+                  <geom type="mesh" class="collision" pos="0.15255 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step" material="fl6700zz_2_step_material"/>
+                  <!-- Part j7_b_2_step -->
+                  <geom type="mesh" class="visual" pos="-0.15255 -0.261 -0.0343" quat="0.5 -0.5 0.5 0.5" mesh="j7_b_2_step" material="j7_b_2_step_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15255 -0.261 -0.0343" quat="0.5 -0.5 0.5 0.5" mesh="j7_b_2_step" material="j7_b_2_step_material"/>
+                  <!-- Part j7_c_2_step -->
+                  <geom type="mesh" class="visual" pos="-0.15255 0.261 -0.0343" quat="0.5 0.5 -0.5 0.5" mesh="j7_c_2_step" material="j7_c_2_step_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15255 0.261 -0.0343" quat="0.5 0.5 -0.5 0.5" mesh="j7_c_2_step" material="j7_c_2_step_material"/>
+                  <!-- Part fl6700zz_2_step_1 -->
+                  <geom type="mesh" class="visual" pos="0.15255 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step_1" material="fl6700zz_2_step_1_material"/>
+                  <geom type="mesh" class="collision" pos="0.15255 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step_1" material="fl6700zz_2_step_1_material"/>
+                  <!-- Part j7_a_2_step -->
+                  <geom type="mesh" class="visual" pos="-0.15255 0.261 -0.0343" quat="0.5 0.5 -0.5 0.5" mesh="j7_a_2_step" material="j7_a_2_step_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15255 0.261 -0.0343" quat="0.5 0.5 -0.5 0.5" mesh="j7_a_2_step" material="j7_a_2_step_material"/>
+                  <!-- Part j7_b_2_step_2 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 0.261 -0.0343" quat="0.5 0.5 0.5 -0.5" mesh="j7_b_2_step_2" material="j7_b_2_step_2_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 0.261 -0.0343" quat="0.5 0.5 0.5 -0.5" mesh="j7_b_2_step_2" material="j7_b_2_step_2_material"/>
+                  <!-- Link r_link7 -->
+                  <body name="r_link7" pos="0.0205 -0 -0.0343" quat="0 -0.707107 0 -0.707107">
+                    <!-- Joint from r_link6 to r_link7 -->
+                    <joint axis="0 0 1" name="r_wrist_pitch" type="hinge" range="-1.5707963267948966 1.5707963267948966"/>
+                    <inertial pos="0.016737 -0.0839143 -0.0184425" mass="0.225092" fullinertia="0.000380252 0.000543505 0.000401643 -7.34483e-05 4.54483e-05 -2.80076e-05"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default -->
+                    <geom type="mesh" class="visual" pos="0.0830084 -0.0650719 -0.0420486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0830084 -0.0650719 -0.0420486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part grip_soft_tip_r -->
+                    <geom type="mesh" class="visual" pos="0.0242 -0.120227 0.00285636" quat="0 -0.707107 -0 -0.707107" mesh="grip_soft_tip_r" material="grip_soft_tip_r_material"/>
+                    <geom type="mesh" class="collision" pos="0.0242 -0.120227 0.00285636" quat="0 -0.707107 -0 -0.707107" mesh="grip_soft_tip_r" material="grip_soft_tip_r_material"/>
+                    <!-- Part j8_a_2_step -->
+                    <geom type="mesh" class="visual" pos="1e-12 -0.261 -0.17305" quat="0.707107 -0.707107 -0 -0" mesh="j8_a_2_step" material="j8_a_2_step_material"/>
+                    <geom type="mesh" class="collision" pos="1e-12 -0.261 -0.17305" quat="0.707107 -0.707107 -0 -0" mesh="j8_a_2_step" material="j8_a_2_step_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_2 -->
+                    <geom type="mesh" class="visual" pos="-0.01715 -0.07946 -0.0490995" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.01715 -0.07946 -0.0490995" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part part_1__configuration_copy_of_2x8 -->
+                    <geom type="mesh" class="visual" pos="0.030505 -0.0593 -0.04195" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <geom type="mesh" class="collision" pos="0.030505 -0.0593 -0.04195" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <!-- Part cameras_holder_r -->
+                    <geom type="mesh" class="visual" pos="0.0242 -0.120227 0.00285636" quat="0 0.707107 -0 0.707107" mesh="cameras_holder_r" material="cameras_holder_r_material"/>
+                    <geom type="mesh" class="collision" pos="0.0242 -0.120227 0.00285636" quat="0 0.707107 -0 0.707107" mesh="cameras_holder_r" material="cameras_holder_r_material"/>
+                    <!-- Part hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974 -->
+                    <geom type="mesh" class="visual" pos="0.031105 -0.0593 0.01605" quat="0 0.707107 -0 0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <geom type="mesh" class="collision" pos="0.031105 -0.0593 0.01605" quat="0 0.707107 -0 0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <!-- Part feetech_screw_m3x6__configuration_default -->
+                    <geom type="mesh" class="visual" pos="-0.01905 -0.1045 0.0702128" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.01905 -0.1045 0.0702128" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_3 -->
+                    <geom type="mesh" class="visual" pos="0.110259 -0.0749905 -0.0420486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.110259 -0.0749905 -0.0420486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default -->
+                    <geom type="mesh" class="visual" pos="-0.0182 -0.0962 0.0682356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.0182 -0.0962 0.0682356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07 -->
+                    <geom type="mesh" class="visual" pos="0.05545 -0.0495 -0.0355486" quat="0.5 -0.5 -0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <geom type="mesh" class="collision" pos="0.05545 -0.0495 -0.0355486" quat="0.5 -0.5 -0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <!-- Part hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_2 -->
+                    <geom type="mesh" class="visual" pos="0.05545 -0.0495 -0.0555486" quat="0.5 -0.5 -0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <geom type="mesh" class="collision" pos="0.05545 -0.0495 -0.0555486" quat="0.5 -0.5 -0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <!-- Part orbbec_gemini_305 -->
+                    <geom type="mesh" class="visual" pos="0.0382576 -0.0785767 -0.0638974" quat="0.707107 0 -0.707107 0" mesh="orbbec_gemini_305" material="orbbec_gemini_305_material"/>
+                    <geom type="mesh" class="collision" pos="0.0382576 -0.0785767 -0.0638974" quat="0.707107 0 -0.707107 0" mesh="orbbec_gemini_305" material="orbbec_gemini_305_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_2 -->
+                    <geom type="mesh" class="visual" pos="-0.0182 -0.0755 0.0477356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.0182 -0.0755 0.0477356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_3 -->
+                    <geom type="mesh" class="visual" pos="-0.0182 -0.0755 0.0682356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.0182 -0.0755 0.0682356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part feetech_sts3215__configuration_default -->
+                    <geom type="mesh" class="visual" pos="-0.0096 -0.079 0.0133" quat="0.707107 -0 0 0.707107" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.0096 -0.079 0.0133" quat="0.707107 -0 0 0.707107" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                    <!-- Part rasp_pi_0_2w__configuration_default -->
+                    <geom type="mesh" class="visual" pos="0.028215 -0.0708 -0.01295" quat="0.5 0.5 0.5 -0.5" mesh="rasp_pi_0_2w__configuration_default" material="rasp_pi_0_2w__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.028215 -0.0708 -0.01295" quat="0.5 0.5 0.5 -0.5" mesh="rasp_pi_0_2w__configuration_default" material="rasp_pi_0_2w__configuration_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_4 -->
+                    <geom type="mesh" class="visual" pos="-0.019 -0.13453 -0.0686628" quat="0.589226 -0.390912 -0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.019 -0.13453 -0.0686628" quat="0.589226 -0.390912 -0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_5 -->
+                    <geom type="mesh" class="visual" pos="0.01535 -0.07946 -0.0489995" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.01535 -0.07946 -0.0489995" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_6 -->
+                    <geom type="mesh" class="visual" pos="-0 -0.129426 -0.0833323" quat="0.589226 -0.390912 -0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0 -0.129426 -0.0833323" quat="0.589226 -0.390912 -0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_7 -->
+                    <geom type="mesh" class="visual" pos="0.0404 -0.0449 -0.0126436" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0404 -0.0449 -0.0126436" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part hub_dyn -->
+                    <geom type="mesh" class="visual" pos="0.02334 -0.0858 -0.04545" quat="0.707107 -0 -0.707107 -0" mesh="hub_dyn" material="hub_dyn_material"/>
+                    <geom type="mesh" class="collision" pos="0.02334 -0.0858 -0.04545" quat="0.707107 -0 -0.707107 -0" mesh="hub_dyn" material="hub_dyn_material"/>
+                    <!-- Part j8_b_2_step -->
+                    <geom type="mesh" class="visual" pos="-9.99999e-07 -0.260999 -0.17305" quat="0.707107 -0.707107 -0 0" mesh="j8_b_2_step" material="j8_b_2_step_material"/>
+                    <geom type="mesh" class="collision" pos="-9.99999e-07 -0.260999 -0.17305" quat="0.707107 -0.707107 -0 0" mesh="j8_b_2_step" material="j8_b_2_step_material"/>
+                    <!-- Part bulkhead -->
+                    <geom type="mesh" class="visual" pos="0.01845 -0.0825 -0.0634995" quat="0.5 -0.5 0.5 0.5" mesh="bulkhead" material="bulkhead_material"/>
+                    <geom type="mesh" class="collision" pos="0.01845 -0.0825 -0.0634995" quat="0.5 -0.5 0.5 0.5" mesh="bulkhead" material="bulkhead_material"/>
+                    <!-- Part hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_2 -->
+                    <geom type="mesh" class="visual" pos="0.031105 -0.0823 -0.04195" quat="0 0.707107 -0 0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <geom type="mesh" class="collision" pos="0.031105 -0.0823 -0.04195" quat="0 0.707107 -0 0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <!-- Part arducam_fisheye -->
+                    <geom type="mesh" class="visual" pos="0.0977284 -0.0670242 -0.0275486" quat="0.579228 0.40558 -0.579228 0.40558" mesh="arducam_fisheye" material="arducam_fisheye_material"/>
+                    <geom type="mesh" class="collision" pos="0.0977284 -0.0670242 -0.0275486" quat="0.579228 0.40558 -0.579228 0.40558" mesh="arducam_fisheye" material="arducam_fisheye_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_4 -->
+                    <geom type="mesh" class="visual" pos="0.0177 -0.07175 0.0477356" quat="0.5 0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0177 -0.07175 0.0477356" quat="0.5 0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part grip_shell_r -->
+                    <geom type="mesh" class="visual" pos="0.0242 -0.120227 0.00285636" quat="0 0.707107 -0 0.707107" mesh="grip_shell_r" material="grip_shell_r_material"/>
+                    <geom type="mesh" class="collision" pos="0.0242 -0.120227 0.00285636" quat="0 0.707107 -0 0.707107" mesh="grip_shell_r" material="grip_shell_r_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_8 -->
+                    <geom type="mesh" class="visual" pos="0.0830084 -0.0650719 -0.0130486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0830084 -0.0650719 -0.0130486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_5 -->
+                    <geom type="mesh" class="visual" pos="-0.0182 -0.0962 0.0477356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.0182 -0.0962 0.0477356" quat="0.5 -0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part part_1__configuration_copy_of_2x8_2 -->
+                    <geom type="mesh" class="visual" pos="0.030505 -0.0823 0.01605" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <geom type="mesh" class="collision" pos="0.030505 -0.0823 0.01605" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_6 -->
+                    <geom type="mesh" class="visual" pos="0.0177 -0.07175 0.0682356" quat="0.5 0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0177 -0.07175 0.0682356" quat="0.5 0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_9 -->
+                    <geom type="mesh" class="visual" pos="0.019 -0.13453 -0.0686628" quat="0.589226 -0.390912 -0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.019 -0.13453 -0.0686628" quat="0.589226 -0.390912 -0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_10 -->
+                    <geom type="mesh" class="visual" pos="0.0404 -0.0449 -0.0426436" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0404 -0.0449 -0.0426436" quat="0.5 0.5 -0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part gripper_base_r -->
+                    <geom type="mesh" class="visual" pos="0.0242 -0.120227 0.00285636" quat="0 0.707107 -0 0.707107" mesh="gripper_base_r" material="gripper_base_r_material"/>
+                    <geom type="mesh" class="collision" pos="0.0242 -0.120227 0.00285636" quat="0 0.707107 -0 0.707107" mesh="gripper_base_r" material="gripper_base_r_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_11 -->
+                    <geom type="mesh" class="visual" pos="0.110259 -0.0749905 -0.0130486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.110259 -0.0749905 -0.0130486" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Frame r_camera -->
+                    <site group="3" name="r_camera" pos="0.0933847 -0.0789583 -0.0275486" quat="0.579228 0.40558 -0.579228 0.40558"/>
+                    <!-- Gripette camera: the r_camera site rotated 180 deg about x (MuJoCo cameras look along -z), fovy=130 (fisheye in post) -->
+                    <camera name="r_gripette_cam" pos="0.0933847 -0.0789583 -0.0275486" quat="-0.40558 0.579228 0.40558 0.579228" fovy="130"/>
+                    <!-- Frame r_gripper_base -->
+                    <site group="3" name="r_gripper_base" pos="-0 -0.0495 -0.0205" quat="0.5 -0.5 -0.5 -0.5"/>
+                    <!-- Frame r_gripper_center -->
+                    <site group="3" name="r_gripper_center" pos="-0 -0.138087 -0.0240485" quat="0.5 -0.5 0.5 -0.5"/>
+                    <!-- Frame r_thumb_tip -->
+                    <site group="3" name="r_thumb_tip" pos="-0 -0.159661 -0.0777992" quat="0.655166 0.266002 -0.266002 0.655166"/>
+                    <!-- Frame r_dcam_right -->
+                    <site group="3" name="r_dcam_right" pos="0.0554486 -0.0806279 -0.0545486" quat="0.5 0.5 -0.5 0.5"/>
+                    <!-- Frame r_dcam_left -->
+                    <site group="3" name="r_dcam_left" pos="0.0554229 -0.0806279 -0.0365487" quat="0.5 0.5 -0.5 0.5"/>
+                    <!-- Link r_cross_bar -->
+                    <body name="r_cross_bar" pos="-0.01905 -0.1045 0.0133" quat="0.5 0.5 0.5 0.5">
+                      <!-- Joint from r_link7 to r_cross_bar -->
+                      <joint axis="0 0 1" name="r_proximal" type="hinge" range="0.0 1.5707963267948966"/>
+                      <inertial pos="-0.0253871 0.0238504 0.0244876" mass="0.0783612" fullinertia="3.26085e-05 3.90269e-05 2.89223e-05 7.6056e-06 -4.57808e-06 3.05604e-06"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_2 -->
+                      <geom type="mesh" class="visual" pos="-0.007 0.0569128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.007 0.0569128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_3 -->
+                      <geom type="mesh" class="visual" pos="0.007 0.0569128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0.007 0.0569128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_sts3215__configuration_default_2 -->
+                      <geom type="mesh" class="visual" pos="-0.0166772 0.0186261 0.00935" quat="0.679715 -0.679715 0.194905 -0.194905" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0166772 0.0186261 0.00935" quat="0.679715 -0.679715 0.194905 -0.194905" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_7 -->
+                      <geom type="mesh" class="visual" pos="-0.025832 0.0811189 0.00055" quat="0.5 0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.025832 0.0811189 0.00055" quat="0.5 0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_4 -->
+                      <geom type="mesh" class="visual" pos="-0 0.0639128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0 0.0639128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_8 -->
+                      <geom type="mesh" class="visual" pos="-0.025832 0.0811189 0.03705" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.025832 0.0811189 0.03705" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_5 -->
+                      <geom type="mesh" class="visual" pos="-0.00814327 0.0804039 -0.0001" quat="0.61845 0.61845 0.342812 0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.00814327 0.0804039 -0.0001" quat="0.61845 0.61845 0.342812 0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_9 -->
+                      <geom type="mesh" class="visual" pos="-0.0159606 0.0507774 0.03705" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0159606 0.0507774 0.03705" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_6 -->
+                      <geom type="mesh" class="visual" pos="-0 0.0639128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0 0.0639128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_7 -->
+                      <geom type="mesh" class="visual" pos="0.007 0.0569128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0.007 0.0569128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part cross_bar -->
+                      <geom type="mesh" class="visual" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 0 -0 0.707107" mesh="cross_bar" material="cross_bar_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 0 -0 0.707107" mesh="cross_bar" material="cross_bar_material"/>
+                      <!-- Part proximal_bot_r -->
+                      <geom type="mesh" class="visual" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 0 -0 0.707107" mesh="proximal_bot_r" material="proximal_bot_r_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 0 -0 0.707107" mesh="proximal_bot_r" material="proximal_bot_r_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_8 -->
+                      <geom type="mesh" class="visual" pos="-0 0.0499128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0 0.0499128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_9 -->
+                      <geom type="mesh" class="visual" pos="-0 0.0499128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0 0.0499128 0.04055" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_10 -->
+                      <geom type="mesh" class="visual" pos="-0.00509722 0.0681624 0.03705" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.00509722 0.0681624 0.03705" quat="0.5 -0.5 -0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part proximal_top_r -->
+                      <geom type="mesh" class="visual" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 -0 -0 0.707107" mesh="proximal_top_r" material="proximal_top_r_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 -0 -0 0.707107" mesh="proximal_top_r" material="proximal_top_r_material"/>
+                      <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_12 -->
+                      <geom type="mesh" class="visual" pos="-0.0306496 0.00861696 -0.00115" quat="0.241842 0.241842 0.664464 0.664464" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0306496 0.00861696 -0.00115" quat="0.241842 0.241842 0.664464 0.664464" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_13 -->
+                      <geom type="mesh" class="visual" pos="-0.0306496 0.00861696 0.03925" quat="0.241842 0.241842 0.664464 0.664464" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0306496 0.00861696 0.03925" quat="0.241842 0.241842 0.664464 0.664464" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_10 -->
+                      <geom type="mesh" class="visual" pos="-0.007 0.0569128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.007 0.0569128 -0.00245" quat="0.5 0.5 0.5 0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part proximal_shell_r -->
+                      <geom type="mesh" class="visual" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 0 -0 0.707107" mesh="proximal_shell_r" material="proximal_shell_r_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0157273 -0.0104436 0.04325" quat="0.707107 0 -0 0.707107" mesh="proximal_shell_r" material="proximal_shell_r_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_11 -->
+                      <geom type="mesh" class="visual" pos="-0.0082774 0.0701496 0.00055" quat="0.5 0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0082774 0.0701496 0.00055" quat="0.5 0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_12 -->
+                      <geom type="mesh" class="visual" pos="-0.0191407 0.0527646 0.00055" quat="0.5 0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0191407 0.0527646 0.00055" quat="0.5 0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Link r_distal_part -->
+                      <body name="r_distal_part" pos="-0.0383025 0.0321391 -0.0001" quat="0.961262 0 0 -0.275637">
+                        <!-- Joint from r_cross_bar to r_distal_part -->
+                        <joint axis="0 0 1" name="r_distal" type="hinge" range="0.0 1.5707963267948966"/>
+                        <inertial pos="-0.0238288 -0.00197286 0.0190584" mass="0.0238009" fullinertia="7.52692e-06 1.02044e-05 6.03007e-06 -4.59341e-07 -2.017e-09 -5.05e-10"/>
+                        <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_14 -->
+                        <geom type="mesh" class="visual" pos="-0.035177 0.00762134 0.01905" quat="0.499212 0.499212 0.500787 0.500787" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.035177 0.00762134 0.01905" quat="0.499212 0.499212 0.500787 0.500787" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <!-- Part distal_soft_tip -->
+                        <geom type="mesh" class="visual" pos="0.0417102 -0.0241492 0.04325" quat="0.48481 0 0 0.87462" mesh="distal_soft_tip" material="distal_soft_tip_material"/>
+                        <geom type="mesh" class="collision" pos="0.0417102 -0.0241492 0.04325" quat="0.48481 0 0 0.87462" mesh="distal_soft_tip" material="distal_soft_tip_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_11 -->
+                        <geom type="mesh" class="visual" pos="-0.0301592 0.0552648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0301592 0.0552648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_12 -->
+                        <geom type="mesh" class="visual" pos="-0.0231592 0.0482648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0231592 0.0482648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_15 -->
+                        <geom type="mesh" class="visual" pos="-0.0341282 -0.00787544 0.03805" quat="0.499212 0.499212 0.500787 0.500787" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0341282 -0.00787544 0.03805" quat="0.499212 0.499212 0.500787 0.500787" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <!-- Part distal_part_r -->
+                        <geom type="mesh" class="visual" pos="0.0417102 -0.0241492 0.04325" quat="0.48481 -0 0 0.87462" mesh="distal_part_r" material="distal_part_r_material"/>
+                        <geom type="mesh" class="collision" pos="0.0417102 -0.0241492 0.04325" quat="0.48481 -0 0 0.87462" mesh="distal_part_r" material="distal_part_r_material"/>
+                        <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_16 -->
+                        <geom type="mesh" class="visual" pos="-0.0341282 -0.00787544 5e-05" quat="0.499212 0.499212 0.500787 0.500787" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0341282 -0.00787544 5e-05" quat="0.499212 0.499212 0.500787 0.500787" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_13 -->
+                        <geom type="mesh" class="visual" pos="-0.0301592 0.0412648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0301592 0.0412648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_14 -->
+                        <geom type="mesh" class="visual" pos="-0.0301592 0.0552648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0301592 0.0552648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_15 -->
+                        <geom type="mesh" class="visual" pos="-0.0371592 0.0482648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0371592 0.0482648 0.04025" quat="0.342812 -0.342812 -0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_16 -->
+                        <geom type="mesh" class="visual" pos="-0.0231592 0.0482648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0231592 0.0482648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_17 -->
+                        <geom type="mesh" class="visual" pos="-0.0371592 0.0482648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0371592 0.0482648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_18 -->
+                        <geom type="mesh" class="visual" pos="-0.0301592 0.0412648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0301592 0.0412648 -0.00215" quat="0.342812 0.342812 0.61845 0.61845" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Frame r_finger_tip -->
+                        <site group="3" name="r_finger_tip" pos="-0.0608298 -0.00931139 0.01905" quat="0.129696 -0.129696 -0.695111 0.695111"/>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <!-- Link l_link1 -->
+      <body name="l_link1" pos="-0 0.0925 0.689" quat="0.707107 -0.707107 -0 -0">
+        <!-- Joint from base_link to l_link1 -->
+        <joint axis="0 0 1" name="l_arm_pitch" type="hinge" range="-3.490658503988659 1.3962634015954636"/>
+        <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+        <!-- Part dm_j8009p_2_step_3 -->
+        <geom type="mesh" class="visual" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="dm_j8009p_2_step_3" material="dm_j8009p_2_step_3_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="dm_j8009p_2_step_3" material="dm_j8009p_2_step_3_material"/>
+        <!-- Part j1_c_1_step_1 -->
+        <geom type="mesh" class="visual" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="j1_c_1_step_1" material="j1_c_1_step_1_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="j1_c_1_step_1" material="j1_c_1_step_1_material"/>
+        <!-- Part j1_d_1_step_1 -->
+        <geom type="mesh" class="visual" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="j1_d_1_step_1" material="j1_d_1_step_1_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="j1_d_1_step_1" material="j1_d_1_step_1_material"/>
+        <!-- Part j1_e_1_step_1 -->
+        <geom type="mesh" class="visual" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="j1_e_1_step_1" material="j1_e_1_step_1_material"/>
+        <geom type="mesh" class="collision" pos="1e-12 0.697 -0.0925" quat="0.707107 0.707107 -0 0" mesh="j1_e_1_step_1" material="j1_e_1_step_1_material"/>
+        <!-- Link l_link2 -->
+        <body name="l_link2" pos="-0.0301 0 0.06" quat="0.707107 -0 -0.707107 -0">
+          <!-- Joint from l_link1 to l_link2 -->
+          <joint axis="0 0 1" name="l_arm_roll" type="hinge" range="-1.7453292519943295 1.7453292519943295"/>
+          <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+          <!-- Part j2_c_2_step_1 -->
+          <geom type="mesh" class="visual" pos="-0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_c_2_step_1" material="j2_c_2_step_1_material"/>
+          <geom type="mesh" class="collision" pos="-0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_c_2_step_1" material="j2_c_2_step_1_material"/>
+          <!-- Part j2_a_1_step_1 -->
+          <geom type="mesh" class="visual" pos="-0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_a_1_step_1" material="j2_a_1_step_1_material"/>
+          <geom type="mesh" class="collision" pos="-0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_a_1_step_1" material="j2_a_1_step_1_material"/>
+          <!-- Part j2_b_2_step_1 -->
+          <geom type="mesh" class="visual" pos="-0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_b_2_step_1" material="j2_b_2_step_1_material"/>
+          <geom type="mesh" class="collision" pos="-0.1525 0.697 -0.0301" quat="0.5 0.5 0.5 -0.5" mesh="j2_b_2_step_1" material="j2_b_2_step_1_material"/>
+          <!-- Link l_link3 -->
+          <body name="l_link3" pos="-0 0.06625 -0.0301" quat="0.5 -0.5 0.5 0.5">
+            <!-- Joint from l_link2 to l_link3 -->
+            <joint axis="0 0 1" name="l_arm_yaw" type="hinge" range="-1.5707963267948966 1.5707963267948966"/>
+            <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+            <!-- Part dm_j4340_2_step_1 -->
+            <geom type="mesh" class="visual" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="dm_j4340_2_step_1" material="dm_j4340_2_step_1_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="dm_j4340_2_step_1" material="dm_j4340_2_step_1_material"/>
+            <!-- Part fl6803zz_2_step_1 -->
+            <geom type="mesh" class="visual" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="fl6803zz_2_step_1" material="fl6803zz_2_step_1_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="fl6803zz_2_step_1" material="fl6803zz_2_step_1_material"/>
+            <!-- Part dm_j4340p_2_step_1 -->
+            <geom type="mesh" class="visual" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="dm_j4340p_2_step_1" material="dm_j4340p_2_step_1_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="dm_j4340p_2_step_1" material="dm_j4340p_2_step_1_material"/>
+            <!-- Part j4_b_2_step_1 -->
+            <geom type="mesh" class="visual" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="j4_b_2_step_1" material="j4_b_2_step_1_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="j4_b_2_step_1" material="j4_b_2_step_1_material"/>
+            <!-- Part j4_a_2_step_1 -->
+            <geom type="mesh" class="visual" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="j4_a_2_step_1" material="j4_a_2_step_1_material"/>
+            <geom type="mesh" class="collision" pos="1e-12 0.1525 0.63075" quat="0 -1 -0 -0" mesh="j4_a_2_step_1" material="j4_a_2_step_1_material"/>
+            <!-- Link l_link4 -->
+            <body name="l_link4" pos="0 0.03155 0.15375" quat="0.707107 -0.707107 0 -0">
+              <!-- Joint from l_link3 to l_link4 -->
+              <joint axis="0 0 1" name="l_elbow" type="hinge" range="0.0 2.443460952792061"/>
+              <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+              <!-- Part j4_e_2_step_1 -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="j4_e_2_step_1" material="j4_e_2_step_1_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="j4_e_2_step_1" material="j4_e_2_step_1_material"/>
+              <!-- Part j4_d_2_step_1 -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="j4_d_2_step_1" material="j4_d_2_step_1_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="j4_d_2_step_1" material="j4_d_2_step_1_material"/>
+              <!-- Part j4_c_2_step_1 -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="j4_c_2_step_1" material="j4_c_2_step_1_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="j4_c_2_step_1" material="j4_c_2_step_1_material"/>
+              <!-- Part dm_j4310_1_2_step_4 -->
+              <geom type="mesh" class="visual" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="dm_j4310_1_2_step_4" material="dm_j4310_1_2_step_4_material"/>
+              <geom type="mesh" class="collision" pos="1e-12 -0.477 0.12095" quat="0.707107 -0.707107 0 0" mesh="dm_j4310_1_2_step_4" material="dm_j4310_1_2_step_4_material"/>
+              <!-- Link l_link5 -->
+              <body name="l_link5" pos="-0 -0.0955 -0.0315" quat="0.707107 0.707107 -0 -0">
+                <!-- Joint from l_link4 to l_link5 -->
+                <joint axis="0 0 1" name="l_wrist_yaw" type="hinge" range="-1.5707963267948966 1.5707963267948966"/>
+                <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+                <!-- Part j6_d_1_2_step -->
+                <geom type="mesh" class="visual" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_d_1_2_step" material="j6_d_1_2_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_d_1_2_step" material="j6_d_1_2_step_material"/>
+                <!-- Part dm_j4310_3_step -->
+                <geom type="mesh" class="visual" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="dm_j4310_3_step" material="dm_j4310_3_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="dm_j4310_3_step" material="dm_j4310_3_step_material"/>
+                <!-- Part j7_e_2_step_1 -->
+                <geom type="mesh" class="visual" pos="1e-12 0.15245 0.3815" quat="0 1 0 0" mesh="j7_e_2_step_1" material="j7_e_2_step_1_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 0.15245 0.3815" quat="0 1 0 0" mesh="j7_e_2_step_1" material="j7_e_2_step_1_material"/>
+                <!-- Part j6_a_1_2_step -->
+                <geom type="mesh" class="visual" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_a_1_2_step" material="j6_a_1_2_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_a_1_2_step" material="j6_a_1_2_step_material"/>
+                <!-- Part j6_c_left_2_step -->
+                <geom type="mesh" class="visual" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_c_left_2_step" material="j6_c_left_2_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_c_left_2_step" material="j6_c_left_2_step_material"/>
+                <!-- Part j5_a_1_2_step -->
+                <geom type="mesh" class="visual" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j5_a_1_2_step" material="j5_a_1_2_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j5_a_1_2_step" material="j5_a_1_2_step_material"/>
+                <!-- Part j6_b_1_2_step -->
+                <geom type="mesh" class="visual" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_b_1_2_step" material="j6_b_1_2_step_material"/>
+                <geom type="mesh" class="collision" pos="1e-12 0.15245 0.3815" quat="0 1 0 -0" mesh="j6_b_1_2_step" material="j6_b_1_2_step_material"/>
+                <!-- Link l_link6 -->
+                <body name="l_link6" pos="0.0343 0 0.1205" quat="0.5 -0.5 0.5 -0.5">
+                  <!-- Joint from l_link5 to l_link6 -->
+                  <joint axis="0 0 1" name="l_wrist_roll" type="hinge" range="-0.785398 0.785398"/>
+                  <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+                  <!-- Part dm_j4310_1_2_step_5 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="dm_j4310_1_2_step_5" material="dm_j4310_1_2_step_5_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="dm_j4310_1_2_step_5" material="dm_j4310_1_2_step_5_material"/>
+                  <!-- Part j7_b_2_step_2_2 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_b_2_step_2" material="j7_b_2_step_2_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_b_2_step_2" material="j7_b_2_step_2_material"/>
+                  <!-- Part j7_b_2_step_3 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_b_2_step_3" material="j7_b_2_step_3_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_b_2_step_3" material="j7_b_2_step_3_material"/>
+                  <!-- Part j7_a_2_step_1 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_a_2_step_1" material="j7_a_2_step_1_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_a_2_step_1" material="j7_a_2_step_1_material"/>
+                  <!-- Part j7_c_2_step_1 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_c_2_step_1" material="j7_c_2_step_1_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="j7_c_2_step_1" material="j7_c_2_step_1_material"/>
+                  <!-- Part fl6700zz_2_step_2 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step_2" material="fl6700zz_2_step_2_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step_2" material="fl6700zz_2_step_2_material"/>
+                  <!-- Part fl6700zz_2_step_3 -->
+                  <geom type="mesh" class="visual" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step_3" material="fl6700zz_2_step_3_material"/>
+                  <geom type="mesh" class="collision" pos="-0.15245 -0.261 -0.0343" quat="0.5 -0.5 -0.5 -0.5" mesh="fl6700zz_2_step_3" material="fl6700zz_2_step_3_material"/>
+                  <!-- Link l_link7 -->
+                  <body name="l_link7" pos="0.0205 0 -0.0343" quat="0 -0.707107 0 -0.707107">
+                    <!-- Joint from l_link6 to l_link7 -->
+                    <joint axis="0 0 1" name="l_wrist_pitch" type="hinge" range="-1.5707963267948966 1.5707963267948966"/>
+                    <inertial pos="0.0167378 0.0839129 -0.0184418" mass="0.225107" fullinertia="0.000380293 0.000543555 0.00040169 7.34531e-05 4.54762e-05 2.77839e-05"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_17 -->
+                    <geom type="mesh" class="visual" pos="0.040399 0.0449005 -0.0126436" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.040399 0.0449005 -0.0126436" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_3 -->
+                    <geom type="mesh" class="visual" pos="0.055449 0.0495005 -0.0555486" quat="0.5 0.5 0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <geom type="mesh" class="collision" pos="0.055449 0.0495005 -0.0555486" quat="0.5 0.5 0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_13 -->
+                    <geom type="mesh" class="visual" pos="-0.018201 0.0962005 -0.0416356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.018201 0.0962005 -0.0416356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part grip_shell_l -->
+                    <geom type="mesh" class="visual" pos="0.024199 0.120228 -0.197144" quat="0.707107 -0 0.707107 -0" mesh="grip_shell_l" material="grip_shell_l_material"/>
+                    <geom type="mesh" class="collision" pos="0.024199 0.120228 -0.197144" quat="0.707107 -0 0.707107 -0" mesh="grip_shell_l" material="grip_shell_l_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_18 -->
+                    <geom type="mesh" class="visual" pos="-1e-06 0.129427 -0.0833323" quat="0.589226 0.390912 0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="-1e-06 0.129427 -0.0833323" quat="0.589226 0.390912 0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part hub_dyn_2 -->
+                    <geom type="mesh" class="visual" pos="0.023339 0.0558005 -0.04545" quat="0.707107 -0 -0.707107 -0" mesh="hub_dyn" material="hub_dyn_material"/>
+                    <geom type="mesh" class="collision" pos="0.023339 0.0558005 -0.04545" quat="0.707107 -0 -0.707107 -0" mesh="hub_dyn" material="hub_dyn_material"/>
+                    <!-- Part gripper_base_l -->
+                    <geom type="mesh" class="visual" pos="0.024199 0.120228 -0.289144" quat="0.707107 -0 0.707107 -0" mesh="gripper_base_l" material="gripper_base_l_material"/>
+                    <geom type="mesh" class="collision" pos="0.024199 0.120228 -0.289144" quat="0.707107 -0 0.707107 -0" mesh="gripper_base_l" material="gripper_base_l_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_14 -->
+                    <geom type="mesh" class="visual" pos="0.017699 0.0717505 -0.0211356" quat="0.5 -0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.017699 0.0717505 -0.0211356" quat="0.5 -0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_15 -->
+                    <geom type="mesh" class="visual" pos="0.017699 0.0717505 -0.0416356" quat="0.5 -0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.017699 0.0717505 -0.0416356" quat="0.5 -0.5 0.5 0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_19 -->
+                    <geom type="mesh" class="visual" pos="-0.017151 0.0794605 -0.0488995" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.017151 0.0794605 -0.0488995" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_20 -->
+                    <geom type="mesh" class="visual" pos="0.0830074 0.0650724 -0.0130486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0830074 0.0650724 -0.0130486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_3 -->
+                    <geom type="mesh" class="visual" pos="0.031104 0.0593005 -0.04195" quat="0 -0.707107 0 -0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <geom type="mesh" class="collision" pos="0.031104 0.0593005 -0.04195" quat="0 -0.707107 0 -0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <!-- Part hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_4 -->
+                    <geom type="mesh" class="visual" pos="0.055449 0.0495005 -0.0355486" quat="0.5 0.5 0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <geom type="mesh" class="collision" pos="0.055449 0.0495005 -0.0355486" quat="0.5 0.5 0.5 -0.5" mesh="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07" material="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_21 -->
+                    <geom type="mesh" class="visual" pos="0.040399 0.0449005 -0.0426436" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.040399 0.0449005 -0.0426436" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part grip_soft_tip_l -->
+                    <geom type="mesh" class="visual" pos="0.024199 0.120228 -0.197144" quat="0.707107 0 0.707107 -0" mesh="grip_soft_tip_l" material="grip_soft_tip_l_material"/>
+                    <geom type="mesh" class="collision" pos="0.024199 0.120228 -0.197144" quat="0.707107 0 0.707107 -0" mesh="grip_soft_tip_l" material="grip_soft_tip_l_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_22 -->
+                    <geom type="mesh" class="visual" pos="-0.019001 0.134531 -0.0686628" quat="0.589226 0.390912 0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.019001 0.134531 -0.0686628" quat="0.589226 0.390912 0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part orbbec_gemini_305_2 -->
+                    <geom type="mesh" class="visual" pos="0.0726414 0.0785772 -0.0638974" quat="0 -0.707107 -0 -0.707107" mesh="orbbec_gemini_305" material="orbbec_gemini_305_material"/>
+                    <geom type="mesh" class="collision" pos="0.0726414 0.0785772 -0.0638974" quat="0 -0.707107 -0 -0.707107" mesh="orbbec_gemini_305" material="orbbec_gemini_305_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_16 -->
+                    <geom type="mesh" class="visual" pos="-0.018201 0.0962005 -0.0211356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.018201 0.0962005 -0.0211356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_23 -->
+                    <geom type="mesh" class="visual" pos="0.0830074 0.0650724 -0.0420486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.0830074 0.0650724 -0.0420486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part rasp_pi_0_2w__configuration_default_2 -->
+                    <geom type="mesh" class="visual" pos="0.028214 0.0708005 -0.01295" quat="0.5 0.5 0.5 -0.5" mesh="rasp_pi_0_2w__configuration_default" material="rasp_pi_0_2w__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.028214 0.0708005 -0.01295" quat="0.5 0.5 0.5 -0.5" mesh="rasp_pi_0_2w__configuration_default" material="rasp_pi_0_2w__configuration_default_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_24 -->
+                    <geom type="mesh" class="visual" pos="0.018999 0.134531 -0.0686628" quat="0.589226 0.390912 0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.018999 0.134531 -0.0686628" quat="0.589226 0.390912 0.390912 -0.589226" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_17 -->
+                    <geom type="mesh" class="visual" pos="-0.018201 0.0755005 -0.0416356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.018201 0.0755005 -0.0416356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part part_1__configuration_copy_of_2x8_3 -->
+                    <geom type="mesh" class="visual" pos="0.030504 0.0593005 0.01605" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <geom type="mesh" class="collision" pos="0.030504 0.0593005 0.01605" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <!-- Part j8_a_2_step_1 -->
+                    <geom type="mesh" class="visual" pos="1e-12 0.261 -0.17295" quat="0.707107 0.707107 -0 -0" mesh="j8_a_2_step_1" material="j8_a_2_step_1_material"/>
+                    <geom type="mesh" class="collision" pos="1e-12 0.261 -0.17295" quat="0.707107 0.707107 -0 -0" mesh="j8_a_2_step_1" material="j8_a_2_step_1_material"/>
+                    <!-- Part cameras_holder_l -->
+                    <geom type="mesh" class="visual" pos="0.024199 0.120228 -0.197144" quat="0.707107 -0 0.707107 -0" mesh="cameras_holder_l" material="cameras_holder_l_material"/>
+                    <geom type="mesh" class="collision" pos="0.024199 0.120228 -0.197144" quat="0.707107 -0 0.707107 -0" mesh="cameras_holder_l" material="cameras_holder_l_material"/>
+                    <!-- Part hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_4 -->
+                    <geom type="mesh" class="visual" pos="0.031104 0.0823005 0.01605" quat="0 -0.707107 0 -0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <geom type="mesh" class="collision" pos="0.031104 0.0823005 0.01605" quat="0 -0.707107 0 -0.707107" mesh="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974" material="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material"/>
+                    <!-- Part j8_b_2_step_1 -->
+                    <geom type="mesh" class="visual" pos="1e-12 0.261 -0.17295" quat="0.707107 0.707107 -0 -0" mesh="j8_b_2_step_1" material="j8_b_2_step_1_material"/>
+                    <geom type="mesh" class="collision" pos="1e-12 0.261 -0.17295" quat="0.707107 0.707107 -0 -0" mesh="j8_b_2_step_1" material="j8_b_2_step_1_material"/>
+                    <!-- Part arducam_fisheye_2 -->
+                    <geom type="mesh" class="visual" pos="0.0977274 0.0670247 -0.0275486" quat="0.40558 -0.579228 0.40558 0.579228" mesh="arducam_fisheye" material="arducam_fisheye_material"/>
+                    <geom type="mesh" class="collision" pos="0.0977274 0.0670247 -0.0275486" quat="0.40558 -0.579228 0.40558 0.579228" mesh="arducam_fisheye" material="arducam_fisheye_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_25 -->
+                    <geom type="mesh" class="visual" pos="0.110258 0.074991 -0.0130486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.110258 0.074991 -0.0130486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part part_1__configuration_copy_of_2x8_4 -->
+                    <geom type="mesh" class="visual" pos="0.030504 0.0823005 -0.04195" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <geom type="mesh" class="collision" pos="0.030504 0.0823005 -0.04195" quat="0.707107 -0 -0.707107 -0" mesh="part_1__configuration_copy_of_2x8" material="part_1__configuration_copy_of_2x8_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_26 -->
+                    <geom type="mesh" class="visual" pos="0.110258 0.074991 -0.0420486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.110258 0.074991 -0.0420486" quat="0.579228 0.40558 0.579228 -0.40558" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Part feetech_pt_screw_2x6__configuration_default_18 -->
+                    <geom type="mesh" class="visual" pos="-0.018201 0.0755005 -0.0211356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.018201 0.0755005 -0.0211356" quat="0.5 0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                    <!-- Part feetech_sts3215__configuration_default_3 -->
+                    <geom type="mesh" class="visual" pos="-0.009601 0.0790005 0.0133" quat="0 0.707107 -0.707107 0" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                    <geom type="mesh" class="collision" pos="-0.009601 0.0790005 0.0133" quat="0 0.707107 -0.707107 0" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                    <!-- Part bulkhead_2 -->
+                    <geom type="mesh" class="visual" pos="-0.020251 0.0825005 -0.0633995" quat="0.5 0.5 0.5 -0.5" mesh="bulkhead" material="bulkhead_material"/>
+                    <geom type="mesh" class="collision" pos="-0.020251 0.0825005 -0.0633995" quat="0.5 0.5 0.5 -0.5" mesh="bulkhead" material="bulkhead_material"/>
+                    <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_27 -->
+                    <geom type="mesh" class="visual" pos="0.015349 0.0794605 -0.0489995" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <geom type="mesh" class="collision" pos="0.015349 0.0794605 -0.0489995" quat="0.5 -0.5 0.5 0.5" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                    <!-- Frame l_camera -->
+                    <site group="3" name="l_camera" pos="0.0933837 0.0789588 -0.0275486" quat="0.40558 -0.579228 0.40558 0.579228"/>
+                    <!-- Gripette camera: the l_camera site rotated 180 deg about x (MuJoCo cameras look along -z), fovy=130 (fisheye in post) -->
+                    <camera name="l_gripette_cam" pos="0.0933837 0.0789588 -0.0275486" quat="0.579228 0.40558 0.579228 -0.40558" fovy="130"/>
+                    <!-- Frame l_gripper_base -->
+                    <site group="3" name="l_gripper_base" pos="-1e-06 0.0495005 -0.0205" quat="0.5 0.5 0.5 -0.5"/>
+                    <!-- Frame l_gripper_center -->
+                    <site group="3" name="l_gripper_center" pos="-1e-06 0.138088 -0.0240485" quat="0.5 0.5 0.5 0.5"/>
+                    <!-- Frame l_thumb_tip -->
+                    <site group="3" name="l_thumb_tip" pos="-1e-06 0.159662 -0.0777992" quat="0.655166 -0.266002 0.266002 0.655166"/>
+                    <!-- Frame l_dcam_right -->
+                    <site group="3" name="l_dcam_right" pos="0.0554504 0.0806284 -0.0545486" quat="0.5 -0.5 0.5 0.5"/>
+                    <!-- Frame l_dcam_left -->
+                    <site group="3" name="l_dcam_left" pos="0.0554761 0.0806284 -0.0365487" quat="0.5 -0.5 0.5 0.5"/>
+                    <!-- Link l_cross_bar -->
+                    <body name="l_cross_bar" pos="-0.019051 0.1045 0.0133" quat="0.5 0.5 -0.5 -0.5">
+                      <!-- Joint from l_link7 to l_cross_bar -->
+                      <joint axis="0 0 1" name="l_proximal" type="hinge" range="0.0 1.5707963267948966"/>
+                      <inertial pos="-0.0237157 0.0228866 -0.0209872" mass="0.091089" fullinertia="4.44828e-05 5.26465e-05 3.61879e-05 9.86277e-06 9.42428e-07 -8.84195e-07"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_19 -->
+                      <geom type="mesh" class="visual" pos="-0.00509722 -0.0212089 -0.03755" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.00509722 -0.0212089 -0.03755" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part feetech_sts3215__configuration_default_4 -->
+                      <geom type="mesh" class="visual" pos="-0.0166772 0.0186261 -0.00985" quat="0.679715 0.679715 -0.194905 -0.194905" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0166772 0.0186261 -0.00985" quat="0.679715 0.679715 -0.194905 -0.194905" mesh="feetech_sts3215__configuration_default" material="feetech_sts3215__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_19 -->
+                      <geom type="mesh" class="visual" pos="0 -0.0639128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0 -0.0639128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_20 -->
+                      <geom type="mesh" class="visual" pos="0 -0.0499128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0 -0.0499128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_21 -->
+                      <geom type="mesh" class="visual" pos="0 -0.0499128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0 -0.0499128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_22 -->
+                      <geom type="mesh" class="visual" pos="-0.007 -0.0569128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.007 -0.0569128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_23 -->
+                      <geom type="mesh" class="visual" pos="0 -0.0569128 -0.0005" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0 -0.0569128 -0.0005" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_20 -->
+                      <geom type="mesh" class="visual" pos="-0.0159606 -0.0385939 -0.03755" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0159606 -0.0385939 -0.03755" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part proximal_top_l -->
+                      <geom type="mesh" class="visual" pos="-0.0157273 -0.302444 -0.04375" quat="0 -0.707107 0.707107 0" mesh="proximal_top_l" material="proximal_top_l_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0157273 -0.302444 -0.04375" quat="0 -0.707107 0.707107 0" mesh="proximal_top_l" material="proximal_top_l_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_24 -->
+                      <geom type="mesh" class="visual" pos="0.007 -0.0569128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0.007 -0.0569128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_28 -->
+                      <geom type="mesh" class="visual" pos="-0.0306496 0.00861696 -0.03975" quat="0.664464 -0.664464 0.241842 -0.241842" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0306496 0.00861696 -0.03975" quat="0.664464 -0.664464 0.241842 -0.241842" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_21 -->
+                      <geom type="mesh" class="visual" pos="-0.0082774 -0.0192217 -0.00105" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0082774 -0.0192217 -0.00105" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_29 -->
+                      <geom type="mesh" class="visual" pos="-0.0306496 0.00861696 0.00065" quat="0.664464 -0.664464 0.241842 -0.241842" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0306496 0.00861696 0.00065" quat="0.664464 -0.664464 0.241842 -0.241842" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                      <!-- Part cross_bar_2 -->
+                      <geom type="mesh" class="visual" pos="-0.0520121 0.0200024 -0.04375" quat="-0 -0.996194 -0.0871634 -0" mesh="cross_bar" material="cross_bar_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0520121 0.0200024 -0.04375" quat="-0 -0.996194 -0.0871634 -0" mesh="cross_bar" material="cross_bar_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_25 -->
+                      <geom type="mesh" class="visual" pos="0.007 -0.0569128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0.007 -0.0569128 0.00195" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_26 -->
+                      <geom type="mesh" class="visual" pos="-0.007 -0.0569128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.007 -0.0569128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_22 -->
+                      <geom type="mesh" class="visual" pos="-0.025832 -0.00825238 -0.00105" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.025832 -0.00825238 -0.00105" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part proximal_shell_l -->
+                      <geom type="mesh" class="visual" pos="-0.0157273 -0.210444 -0.04375" quat="0 0.707107 -0.707107 0" mesh="proximal_shell_l" material="proximal_shell_l_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0157273 -0.210444 -0.04375" quat="0 0.707107 -0.707107 0" mesh="proximal_shell_l" material="proximal_shell_l_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_23 -->
+                      <geom type="mesh" class="visual" pos="-0.025832 -0.00825238 -0.03755" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.025832 -0.00825238 -0.03755" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part proximal_bot_l -->
+                      <geom type="mesh" class="visual" pos="-0.0157273 -0.302444 -0.04375" quat="0 -0.707107 0.707107 0" mesh="proximal_bot_l" material="proximal_bot_l_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0157273 -0.302444 -0.04375" quat="0 -0.707107 0.707107 0" mesh="proximal_bot_l" material="proximal_bot_l_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_27 -->
+                      <geom type="mesh" class="visual" pos="0 -0.0639128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0 -0.0639128 -0.04105" quat="0.5 0.5 -0.5 -0.5" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Part feetech_pt_screw_2x6__configuration_default_24 -->
+                      <geom type="mesh" class="visual" pos="-0.0191407 -0.0366067 -0.00105" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="-0.0191407 -0.0366067 -0.00105" quat="0.5 -0.5 0.5 -0.5" mesh="feetech_pt_screw_2x6__configuration_default" material="feetech_pt_screw_2x6__configuration_default_material"/>
+                      <!-- Part feetech_screw_m3x6__configuration_default_28 -->
+                      <geom type="mesh" class="visual" pos="0.00996233 0.00197989 -0.0004" quat="0.679715 -0.679715 0.194905 -0.194905" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <geom type="mesh" class="collision" pos="0.00996233 0.00197989 -0.0004" quat="0.679715 -0.679715 0.194905 -0.194905" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                      <!-- Link l_distal_part -->
+                      <body name="l_distal_part" pos="-0.0383025 0.0321391 -0.0004" quat="0.961262 0 0 -0.275637">
+                        <!-- Joint from l_cross_bar to l_distal_part -->
+                        <joint axis="0 0 1" name="l_distal" type="hinge" range="0.0 1.5707963267948966"/>
+                        <inertial pos="-0.0238277 -0.00197224 -0.019056" mass="0.0238051" fullinertia="7.52849e-06 1.02061e-05 6.03033e-06 -4.59369e-07 1.314e-09 3.79e-10"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_29 -->
+                        <geom type="mesh" class="visual" pos="0.0371592 -0.0482648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0371592 -0.0482648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part distal_soft_tip_2 -->
+                        <geom type="mesh" class="visual" pos="0.0417102 -0.0241492 0.00515" quat="0.48481 0 0 0.87462" mesh="distal_soft_tip" material="distal_soft_tip_material"/>
+                        <geom type="mesh" class="collision" pos="0.0417102 -0.0241492 0.00515" quat="0.48481 0 0 0.87462" mesh="distal_soft_tip" material="distal_soft_tip_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_30 -->
+                        <geom type="mesh" class="visual" pos="0.0301592 -0.0552648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0301592 -0.0552648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_30 -->
+                        <geom type="mesh" class="visual" pos="-0.035177 0.00762134 -0.01905" quat="0.500787 -0.500787 0.499212 -0.499212" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.035177 0.00762134 -0.01905" quat="0.500787 -0.500787 0.499212 -0.499212" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_31 -->
+                        <geom type="mesh" class="visual" pos="0.0301592 -0.0552648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0301592 -0.0552648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_32 -->
+                        <geom type="mesh" class="visual" pos="0.0231592 -0.0482648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0231592 -0.0482648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_31 -->
+                        <geom type="mesh" class="visual" pos="-0.0341282 -0.00787544 -5e-05" quat="0.500787 -0.500787 0.499212 -0.499212" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0341282 -0.00787544 -5e-05" quat="0.500787 -0.500787 0.499212 -0.499212" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_33 -->
+                        <geom type="mesh" class="visual" pos="0.0231592 -0.0482648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0231592 -0.0482648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_34 -->
+                        <geom type="mesh" class="visual" pos="0.0301592 -0.0412648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0301592 -0.0412648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_35 -->
+                        <geom type="mesh" class="visual" pos="0.0371592 -0.0482648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0371592 -0.0482648 0.00215" quat="0.61845 -0.61845 0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part distal_part_l -->
+                        <geom type="mesh" class="visual" pos="0.196447 -0.271779 -0.04325" quat="0 -0.87462 0.48481 0" mesh="distal_part_l" material="distal_part_l_material"/>
+                        <geom type="mesh" class="collision" pos="0.196447 -0.271779 -0.04325" quat="0 -0.87462 0.48481 0" mesh="distal_part_l" material="distal_part_l_material"/>
+                        <!-- Part feetech_screw_m3x6__configuration_default_36 -->
+                        <geom type="mesh" class="visual" pos="0.0301592 -0.0412648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <geom type="mesh" class="collision" pos="0.0301592 -0.0412648 -0.04025" quat="0.61845 0.61845 -0.342812 -0.342812" mesh="feetech_screw_m3x6__configuration_default" material="feetech_screw_m3x6__configuration_default_material"/>
+                        <!-- Part std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_32 -->
+                        <geom type="mesh" class="visual" pos="-0.0341282 -0.00787544 -0.03805" quat="0.500787 -0.500787 0.499212 -0.499212" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <geom type="mesh" class="collision" pos="-0.0341282 -0.00787544 -0.03805" quat="0.500787 -0.500787 0.499212 -0.499212" mesh="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default" material="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material"/>
+                        <!-- Frame l_finger_tip -->
+                        <site group="3" name="l_finger_tip" pos="-0.0608298 -0.00931139 -0.01905" quat="0.695111 0.695111 -0.129696 -0.129696"/>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <asset>
+    <mesh file="distal_part_r.stl"/>
+    <mesh file="j1_b_2_step_1.stl"/>
+    <mesh file="j4_c_2_step.stl"/>
+    <mesh file="j7_b_2_step_2.stl"/>
+    <mesh file="j4_a_2_step_1.stl"/>
+    <mesh file="j6_b_3_step.stl"/>
+    <mesh file="gripper_base_r.stl"/>
+    <mesh file="j4_e_2_step.stl"/>
+    <mesh file="distal_part_l.stl"/>
+    <mesh file="j7_e_2_step_1.stl"/>
+    <mesh file="j6_c_right_2_step.stl"/>
+    <mesh file="cameras_holder_r.stl"/>
+    <mesh file="j1_e_1_step_1.stl"/>
+    <mesh file="fl6700zz_2_step_3.stl"/>
+    <mesh file="dm_j4340p_2_step_1.stl"/>
+    <mesh file="grip_shell_l.stl"/>
+    <mesh file="rasp_pi_0_2w__configuration_default.stl"/>
+    <mesh file="j2_b_2_step.stl"/>
+    <mesh file="fl6700zz_2_step.stl"/>
+    <mesh file="j2_c_2_step.stl"/>
+    <mesh file="dm_j4340_2_step_1.stl"/>
+    <mesh file="cameras_holder_l.stl"/>
+    <mesh file="j4_c_2_step_1.stl"/>
+    <mesh file="j4_e_2_step_1.stl"/>
+    <mesh file="bulkhead.stl"/>
+    <mesh file="feetech_sts3215__configuration_default.stl"/>
+    <mesh file="j7_a_2_step_1.stl"/>
+    <mesh file="j4_d_2_step.stl"/>
+    <mesh file="proximal_top_r.stl"/>
+    <mesh file="dm_j4310_1_2_step_2.stl"/>
+    <mesh file="part_1__configuration_copy_of_2x8.stl"/>
+    <mesh file="orbbec_gemini_305.stl"/>
+    <mesh file="dm_j4310_1_2_step_4.stl"/>
+    <mesh file="feetech_screw_m3x6__configuration_default.stl"/>
+    <mesh file="dm_j4310_3_step.stl"/>
+    <mesh file="j7_e_2_step.stl"/>
+    <mesh file="j2_c_2_step_1.stl"/>
+    <mesh file="j1_b_2_step.stl"/>
+    <mesh file="j6_a_3_step.stl"/>
+    <mesh file="j1_d_1_step_1.stl"/>
+    <mesh file="proximal_shell_l.stl"/>
+    <mesh file="hfsb6_6060_750_1_step.stl"/>
+    <mesh file="cross_bar.stl"/>
+    <mesh file="hub_dyn.stl"/>
+    <mesh file="j8_b_2_step_1.stl"/>
+    <mesh file="j1_c_1_step_1.stl"/>
+    <mesh file="dm_j8009p_2_step_1.stl"/>
+    <mesh file="j7_b_2_step_3.stl"/>
+    <mesh file="j8_a_2_step_1.stl"/>
+    <mesh file="j4_a_2_step.stl"/>
+    <mesh file="j5_a_1_2_step.stl"/>
+    <mesh file="grip_soft_tip_l.stl"/>
+    <mesh file="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"/>
+    <mesh file="dm_j8009p_2_step.stl"/>
+    <mesh file="j1_a_1_step_1.stl"/>
+    <mesh file="grip_shell_r.stl"/>
+    <mesh file="fl6700zz_2_step_2.stl"/>
+    <mesh file="dm_j4340_2_step.stl"/>
+    <mesh file="j5_a_3_step.stl"/>
+    <mesh file="j1_a_1_step.stl"/>
+    <mesh file="j4_b_2_step.stl"/>
+    <mesh file="j7_c_2_step_1.stl"/>
+    <mesh file="j1_c_1_step.stl"/>
+    <mesh file="arducam_fisheye.stl"/>
+    <mesh file="j2_b_2_step_1.stl"/>
+    <mesh file="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl"/>
+    <mesh file="dm_j8009p_2_step_3.stl"/>
+    <mesh file="proximal_bot_l.stl"/>
+    <mesh file="j7_c_2_step.stl"/>
+    <mesh file="fl6803zz_2_step_1.stl"/>
+    <mesh file="distal_soft_tip.stl"/>
+    <mesh file="j1_d_1_step.stl"/>
+    <mesh file="dm_j4310_1_2_step.stl"/>
+    <mesh file="dm_j8009p_2_step_2.stl"/>
+    <mesh file="j4_d_2_step_1.stl"/>
+    <mesh file="proximal_shell_r.stl"/>
+    <mesh file="fl6700zz_2_step_1.stl"/>
+    <mesh file="feetech_pt_screw_2x6__configuration_default.stl"/>
+    <mesh file="j7_a_2_step.stl"/>
+    <mesh file="fl6803zz_2_step.stl"/>
+    <mesh file="dm_j4310_1_2_step_5.stl"/>
+    <mesh file="grip_soft_tip_r.stl"/>
+    <mesh file="proximal_bot_r.stl"/>
+    <mesh file="j4_b_2_step_1.stl"/>
+    <mesh file="j7_b_2_step.stl"/>
+    <mesh file="j6_c_left_2_step.stl"/>
+    <mesh file="gripper_base_l.stl"/>
+    <mesh file="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974.stl"/>
+    <mesh file="j6_a_1_2_step.stl"/>
+    <mesh file="j2_a_1_step_1.stl"/>
+    <mesh file="j6_d_1_2_step.stl"/>
+    <mesh file="proximal_top_l.stl"/>
+    <mesh file="j8_b_2_step.stl"/>
+    <mesh file="dm_j4340p_2_step.stl"/>
+    <mesh file="dm_j4310_1_2_step_1.stl"/>
+    <mesh file="j6_d_3_step.stl"/>
+    <mesh file="j6_b_1_2_step.stl"/>
+    <mesh file="j8_a_2_step.stl"/>
+    <mesh file="j1_e_1_step.stl"/>
+    <mesh file="j2_a_1_step.stl"/>
+    <material name="dm_j8009p_2_step_2_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_a_1_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_a_1_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j8009p_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_b_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="hfsb6_6060_750_1_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_b_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j8009p_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_e_1_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_d_1_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_c_1_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j2_c_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j2_a_1_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j2_b_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4340p_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_b_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_a_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="fl6803zz_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4340_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_d_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_e_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_c_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4310_1_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_b_3_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_d_3_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_c_right_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4310_1_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_e_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j5_a_3_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_a_3_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4310_1_2_step_2_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="fl6700zz_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_b_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_c_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="fl6700zz_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_a_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_b_2_step_2_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_material" rgba="0.901961 0.901961 0.901961 1"/>
+    <material name="grip_soft_tip_r_material" rgba="0.301961 0.301961 0.301961 1"/>
+    <material name="j8_a_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="part_1__configuration_copy_of_2x8_material" rgba="0.901961 0.901961 0.901961 1"/>
+    <material name="cameras_holder_r_material" rgba="0.262745 0.282353 0.301961 1"/>
+    <material name="hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974_material" rgba="0.603922 0.647059 0.686275 1"/>
+    <material name="feetech_screw_m3x6__configuration_default_material" rgba="0.901961 0.901961 0.901961 1"/>
+    <material name="feetech_pt_screw_2x6__configuration_default_material" rgba="0.901961 0.901961 0.901961 1"/>
+    <material name="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material" rgba="0.603922 0.647059 0.686275 1"/>
+    <material name="orbbec_gemini_305_material" rgba="0.231373 0.380392 0.705882 1"/>
+    <material name="feetech_sts3215__configuration_default_material" rgba="0.647059 0.647059 0.647059 1"/>
+    <material name="rasp_pi_0_2w__configuration_default_material" rgba="0.972549 0.529412 0.00392157 1"/>
+    <material name="hub_dyn_material" rgba="0.231373 0.380392 0.705882 1"/>
+    <material name="j8_b_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="bulkhead_material" rgba="0.980392 0.713725 0.00392157 1"/>
+    <material name="arducam_fisheye_material" rgba="0.235294 0.235294 0.235294 1"/>
+    <material name="grip_shell_r_material" rgba="1 1 1 1"/>
+    <material name="gripper_base_r_material" rgba="1 1 1 1"/>
+    <material name="cross_bar_material" rgba="0.917647 0.917647 0.917647 1"/>
+    <material name="proximal_bot_r_material" rgba="1 1 1 1"/>
+    <material name="proximal_top_r_material" rgba="1 1 1 1"/>
+    <material name="proximal_shell_r_material" rgba="1 1 1 1"/>
+    <material name="distal_soft_tip_material" rgba="0.301961 0.301961 0.301961 1"/>
+    <material name="distal_part_r_material" rgba="1 1 1 1"/>
+    <material name="dm_j8009p_2_step_3_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_c_1_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_d_1_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j1_e_1_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j2_c_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j2_a_1_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j2_b_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4340_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="fl6803zz_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4340p_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_b_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_a_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_e_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_d_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j4_c_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4310_1_2_step_4_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_d_1_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4310_3_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_e_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_a_1_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_c_left_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j5_a_1_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j6_b_1_2_step_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="dm_j4310_1_2_step_5_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_b_2_step_3_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_a_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="j7_c_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="fl6700zz_2_step_2_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="fl6700zz_2_step_3_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="grip_shell_l_material" rgba="1 1 1 1"/>
+    <material name="gripper_base_l_material" rgba="1 1 1 1"/>
+    <material name="grip_soft_tip_l_material" rgba="0.301961 0.301961 0.301961 1"/>
+    <material name="j8_a_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="cameras_holder_l_material" rgba="0.262745 0.282353 0.301961 1"/>
+    <material name="j8_b_2_step_1_material" rgba="0.792157 0.819608 0.933333 1"/>
+    <material name="proximal_top_l_material" rgba="1 1 1 1"/>
+    <material name="proximal_shell_l_material" rgba="1 1 1 1"/>
+    <material name="proximal_bot_l_material" rgba="1 1 1 1"/>
+    <material name="distal_part_l_material" rgba="1 1 1 1"/>
+  </asset>
+  <actuator>
+    <position class="bimanual_openarm" name="r_arm_pitch" joint="r_arm_pitch" inheritrange="1"/>
+    <position class="bimanual_openarm" name="r_arm_roll" joint="r_arm_roll" inheritrange="1"/>
+    <position class="bimanual_openarm" name="r_arm_yaw" joint="r_arm_yaw" inheritrange="1"/>
+    <position class="bimanual_openarm" name="r_elbow" joint="r_elbow" inheritrange="1"/>
+    <position class="bimanual_openarm" name="r_wrist_yaw" joint="r_wrist_yaw" inheritrange="1"/>
+    <position class="bimanual_openarm" name="r_wrist_roll" joint="r_wrist_roll" inheritrange="1"/>
+    <position class="bimanual_openarm" name="r_wrist_pitch" joint="r_wrist_pitch" inheritrange="1"/>
+    <position class="bimanual_openarm" name="r_proximal" joint="r_proximal" inheritrange="1" kp="120"/>
+    <position class="bimanual_openarm" name="r_distal" joint="r_distal" inheritrange="1" kp="120"/>
+    <position class="bimanual_openarm" name="l_arm_pitch" joint="l_arm_pitch" inheritrange="1"/>
+    <position class="bimanual_openarm" name="l_arm_roll" joint="l_arm_roll" inheritrange="1"/>
+    <position class="bimanual_openarm" name="l_arm_yaw" joint="l_arm_yaw" inheritrange="1"/>
+    <position class="bimanual_openarm" name="l_elbow" joint="l_elbow" inheritrange="1"/>
+    <position class="bimanual_openarm" name="l_wrist_yaw" joint="l_wrist_yaw" inheritrange="1"/>
+    <position class="bimanual_openarm" name="l_wrist_roll" joint="l_wrist_roll" inheritrange="1"/>
+    <position class="bimanual_openarm" name="l_wrist_pitch" joint="l_wrist_pitch" inheritrange="1"/>
+    <position class="bimanual_openarm" name="l_proximal" joint="l_proximal" inheritrange="1" kp="120"/>
+    <position class="bimanual_openarm" name="l_distal" joint="l_distal" inheritrange="1" kp="120"/>
+  </actuator>
+  <equality/>
+</mujoco>

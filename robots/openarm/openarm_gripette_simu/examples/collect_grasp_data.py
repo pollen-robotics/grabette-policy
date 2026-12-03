@@ -31,7 +31,8 @@ import mujoco
 import numpy as np
 
 from openarm_gripette_simu import Kinematics, Simulation
-from openarm_gripette_simu.kinematics import GRIPPER_FRAME
+from openarm_gripette_simu.kinematics import CAMERA_FRAME, GRIPPER_FRAME
+from openarm_gripette_simu.simulation import GRIPPER_JOINT_NAMES
 from openarm_gripette_simu.rotation import rotation_matrix_to_6d, rotation_6d_to_matrix
 
 # LeRobot dataset API + rotation helper to convert rotation matrix -> axis-angle (rotvec).
@@ -85,7 +86,7 @@ def fk_state_8d(kin: Kinematics, arm_q: np.ndarray, gripper_rad: np.ndarray) -> 
     The rotation is encoded as an axis-angle (rotation vector). Gripper joints are
     kept in radians, matching the contract that downstream `convert_dataset.py` expects.
     """
-    T = kin.forward(arm_q, "camera")
+    T = kin.forward(arm_q, CAMERA_FRAME)
     pos = T[:3, 3]
     # axis-angle / rotation vector — 3 floats encoding axis*angle.
     rotvec = LeRobotRotation.from_matrix(T[:3, :3]).as_rotvec()
@@ -124,8 +125,8 @@ def run_phase(sim, kin, arm_q, target_pos, target_r6d, n_steps, frames, viewer):
 
         # Record observation BEFORE applying action (matches original layout).
         grip_actual = np.array([
-            sim.data.joint("proximal").qpos[0],
-            sim.data.joint("distal").qpos[0],
+            sim.data.joint(GRIPPER_JOINT_NAMES[0]).qpos[0],
+            sim.data.joint(GRIPPER_JOINT_NAMES[1]).qpos[0],
         ])  # already in radians
         state_8d = fk_state_8d(kin, arm_q, grip_actual)
 

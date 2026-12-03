@@ -34,21 +34,33 @@ def test_openarm_kinematics_still_takes_no_arguments():
     assert Kinematics(None, 50.0, 5.0) is not None
 
 
-def test_frame_constants_are_shared_not_copied():
+def test_frame_constants_are_the_registry_spelling():
+    """The OpenArm spells the Gripette frames side-prefixed (issue #42); the
+    module constants, the spec and the registry must agree. gripette_core's
+    own constants stay unprefixed (the reBot's spelling)."""
     from gripette_core import kinematics as core
+    from openarm_gripette_model import names
     from openarm_gripette_simu import kinematics as simu
 
-    for name in ("CAMERA_FRAME", "GRIPPER_FRAME", "OAKL_FRAME", "CONTROL_FRAME"):
-        assert getattr(simu, name) == getattr(core, name), name
-    # oak_l is THE control frame; a silent change breaks every recorded
-    # dataset, so pin the value and not merely the agreement.
-    assert core.CONTROL_FRAME == "oak_l"
+    assert simu.CAMERA_FRAME == names.camera_frame("r")
+    assert simu.GRIPPER_FRAME == names.gripper_frame("r")
+    # The control frame is the left depth camera: the SAME physical frame the
+    # recorded datasets live in (formerly spelled oak_l).
+    assert simu.OAKL_FRAME == simu.CONTROL_FRAME == names.control_frame("r")
+    spec = simu.OPENARM_SPEC
+    assert (spec.camera_frame, spec.gripper_frame, spec.control_frame) == (
+        simu.CAMERA_FRAME, simu.GRIPPER_FRAME, simu.CONTROL_FRAME)
+    assert core.CONTROL_FRAME == core.OAKL_FRAME == "oak_l"
 
 
 def test_arm_joint_names_stay_a_seven_element_list():
+    from openarm_gripette_model import names
     from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
 
     assert isinstance(ARM_JOINT_NAMES, list)
+    assert ARM_JOINT_NAMES == list(names.arm_joints("r"))
+    # Pinned literally, not only against the registry (review I2): the order
+    # is the wire contract and the real driver's joint_1..joint_7 mapping.
     assert ARM_JOINT_NAMES == [
         "r_arm_pitch", "r_arm_roll", "r_arm_yaw", "r_elbow",
         "r_wrist_yaw", "r_wrist_roll", "r_wrist_pitch",
@@ -58,12 +70,13 @@ def test_arm_joint_names_stay_a_seven_element_list():
 def test_masked_dofs_are_declared():
     """Without masking, IK can 'reach' a target by closing the fingers.
 
-    The wrist-roll mimic is NOT masked: it carries the gripper chain, so it is
-    coupled to r_wrist_roll instead (masking it froze the roll, SIM-1)."""
+    Since the 2026-12-03 export the wrist roll is a single joint: no mimic
+    to couple (the old one carried the gripper chain, SIM-1)."""
+    from openarm_gripette_model import names
     from openarm_gripette_simu.kinematics import OPENARM_SPEC
 
-    assert set(OPENARM_SPEC.masked_dofs) == {"proximal", "distal"}
-    assert OPENARM_SPEC.mimic_joints == (("r_wrist_roll_mimic", "r_wrist_roll", -1.0),)
+    assert set(OPENARM_SPEC.masked_dofs) == set(names.gripper_joints("r"))
+    assert OPENARM_SPEC.mimic_joints == ()
 
 
 @pytest.mark.parametrize("stub", ["arm_pb2", "arm_pb2_grpc",

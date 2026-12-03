@@ -1,6 +1,6 @@
 """Joint-space retargeting of handheld (Grabette) demonstrations onto the OpenArm.
 
-A Grabette recording gives the oak_l (control-frame) pose per frame in a SLAM
+A Grabette recording gives the control-frame (P) pose per frame in a SLAM
 world that is re-anchored at frame 0 and carries no gravity. To express it as
 OpenArm joint trajectories we must choose where that anchor sits relative to
 the robot. The frame-0 depth image fixes three of the six degrees of freedom:
@@ -17,7 +17,7 @@ infeasible; see `select_delta`.
 
 Frames
 ------
-* frame-0 camera frame: OpenCV optical (x right, y down, z forward) of oak_l
+* frame-0 camera frame: OpenCV optical (x right, y down, z forward) of P
   at the first frame of the episode. `relative_poses` expresses the whole
   episode in it.
 * level frame (rows of `level_frame(n)`): forward = optical axis projected on
@@ -38,6 +38,8 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from openarm_gripette_model import names
+
 from .kinematics import ARM_JOINT_NAMES, CONTROL_FRAME
 from .pedestal import PEDESTAL_MARGIN, PedestalClearance
 
@@ -48,7 +50,12 @@ DEFAULT_SCENE = Path(__file__).resolve().parent.parent / "scenes" / "table_grasp
 # conservative proxy given TABLE_MARGIN). Upper arm, elbow, forearm and wrist
 # only: the gripper and its fingertips legitimately touch the table at the grasp,
 # exactly as in the human demonstration.
-TABLE_GUARDED_BODIES = ("dm_j4340_2_step", "dm_j4310_1_2_step", "j6_a_3_step", "j7_e_2_step")
+TABLE_GUARDED_BODIES = tuple(names.link("r", b) for b in ("link3", "link4", "link5"))
+# ... plus points rigid on a link: (body, point in its frame, m). The pre-N2 model had the
+# wrist-roll side branch J7_E as its own body (guarded by its origin); the 2026-12-03 export
+# merged J7_E into link5, so its former origin is kept as a point of link5 (constant there:
+# the mimic only spun J7_E about an axis through that origin; measured on the pre-N2 model).
+TABLE_GUARDED_POINTS = ((names.link("r", "link5"), (0.0172, 0.0, 0.0455)),)
 
 # IK seeds tried for the first frame of an episode; the rest of the episode is
 # warm-started frame to frame. The first one is the derived red-cube start pose
@@ -248,9 +255,9 @@ class Retargeter:
         self._data = mujoco.MjData(model)
         jid = lambda n: mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, n)  # noqa: E731
         self._qadr = [model.jnt_qposadr[jid(n)] for n in ARM_JOINT_NAMES]
-        self._mimic_qadr = model.jnt_qposadr[jid("r_wrist_roll_mimic")]
-        self._roll_idx = ARM_JOINT_NAMES.index("r_wrist_roll")
-        self._guard = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, b) for b in TABLE_GUARDED_BODIES]
+        bid = lambda n: mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, n)  # noqa: E731
+        self._guard = [bid(b) for b in TABLE_GUARDED_BODIES]
+        self._guard_pts = [(bid(b), np.asarray(p, dtype=float)) for b, p in TABLE_GUARDED_POINTS]
         pm = kin.robot.model
         idx = [kin.robot.get_joint_offset(n) for n in ARM_JOINT_NAMES]
         self.q_lo = np.array([pm.lowerPositionLimit[i] for i in idx])
@@ -260,9 +267,10 @@ class Retargeter:
         d = self._data
         for adr, v in zip(self._qadr, q):
             d.qpos[adr] = v
-        d.qpos[self._mimic_qadr] = -q[self._roll_idx]
         mujoco.mj_kinematics(self.model, d)
-        return float(min(d.xpos[b][2] for b in self._guard))
+        z = [d.xpos[b][2] for b in self._guard]
+        z += [(d.xpos[b] + d.xmat[b].reshape(3, 3) @ p)[2] for b, p in self._guard_pts]
+        return float(min(z))
 
     def _solve(self, T: np.ndarray, seed: np.ndarray, n_iter: int):
         q = self.kin.inverse(T, current_joint_positions=seed, n_iter=n_iter, frame=CONTROL_FRAME)

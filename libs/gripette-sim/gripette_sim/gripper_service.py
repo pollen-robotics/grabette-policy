@@ -42,6 +42,15 @@ class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
         self._server = server  # SimulationServer, for get_camera_frame()
         self._lock = lock
         self._start_time = start_time
+        # The scene's spelling of (proximal, distal), from the sim itself
+        # (Simulation.gripper_joint_names: unprefixed for the reBot, r_* for the
+        # OpenArm). No fallback: a sim without it must say so, not silently
+        # drive another model's names.
+        if not hasattr(sim, "gripper_joint_names"):
+            raise AttributeError(
+                f"{type(sim).__name__} has no gripper_joint_names; GripperServicer "
+                "needs the scene's finger joint names (Simulation sets them)")
+        self._gripper_joints = list(sim.gripper_joint_names)
 
     def _get_motor_positions(self):
         """Report the proximal/distal gripper actual POSITION (qpos, rad), in
@@ -54,7 +63,7 @@ class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
         command and actual diverge by ~0.09 rad; we feed the actual position so
         eval observations match the recorded data. (If we switch the dataset back
         to recording the command, switch this to get_actuator_ctrl.)"""
-        pos = self._sim.get_joint_positions(["proximal", "distal"])
+        pos = self._sim.get_joint_positions(self._gripper_joints)
         return float(PROXIMAL_CMD_SIGN * pos[0]), float(pos[1])
 
     def _get_motor_loads(self):
@@ -64,7 +73,7 @@ class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
         High when a finger is blocked by an object, low when it reaches its
         commanded angle freely. Physics units, NOT the device's 0-1000 PWM —
         see Simulation.get_actuator_force. Real device overrides this field."""
-        frc = self._sim.get_actuator_force(["proximal", "distal"])
+        frc = self._sim.get_actuator_force(self._gripper_joints)
         return float(PROXIMAL_CMD_SIGN * frc[0]), float(frc[1])
 
     def StreamState(self, request, context):
@@ -123,7 +132,7 @@ class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
             if time.monotonic() < hold_until:
                 with self._lock:
                     self._sim.set_joint_commands(np.array([0.0, 0.0]),
-                                                  ["proximal", "distal"])
+                                                  self._gripper_joints)
                 return gripper_pb2.MotorCommandResponse(success=True)
             with self._lock:
                 # request.motor{1,2}_torque_limit is accepted but not modeled:
@@ -132,7 +141,7 @@ class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
                 self._sim.set_joint_commands(
                     np.array([PROXIMAL_CMD_SIGN * request.motor1_goal,
                               request.motor2_goal]),
-                    ["proximal", "distal"],
+                    self._gripper_joints,
                 )
             return gripper_pb2.MotorCommandResponse(success=True)
         except Exception as e:

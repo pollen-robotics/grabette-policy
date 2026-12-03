@@ -309,11 +309,12 @@ def main():
 
     # ---- table height from the shoulder
     import mujoco
+    from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
     with open(os.devnull, "w") as dn, contextlib.redirect_stdout(dn), contextlib.redirect_stderr(dn):
         model = load_retarget_model()
     data = mujoco.MjData(model)
     mujoco.mj_kinematics(model, data)
-    shoulder = data.xanchor[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "r_arm_pitch")].copy()
+    shoulder = data.xanchor[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, ARM_JOINT_NAMES[0])].copy()  # arm pitch
     table_z = float(shoulder[2] - args.table_below_shoulder)
     logger.info(f"shoulder pitch axis at {np.round(shoulder, 3).tolist()} -> table_z {table_z:.3f} m (base frame)")
 

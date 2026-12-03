@@ -47,12 +47,14 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from openarm_gripette_model import names
+
 from .kinematics import ARM_JOINT_NAMES
 
-ROBOT_ROOT_BODY = "hfsb6_6060_750_1_step"     # the fixed base: pedestal column + shoulder motor
-GRIPETTE_ROOT_BODY = "j8_a_2_step"            # wrist pitch link = the Gripette (camera, fingers)
-FINGER_JOINTS = ("proximal", "distal")
-WRIST_ROLL_MIMIC = "r_wrist_roll_mimic"
+SIDE = "r"
+ROBOT_ROOT_BODY = names.BASE_LINK                  # the fixed base: pedestal column + shoulder motor
+GRIPETTE_ROOT_BODY = names.link(SIDE, "link7")     # wrist pitch link = the Gripette (camera, fingers)
+FINGER_JOINTS = names.gripper_joints(SIDE)
 
 # Refuse a configuration closer than this to a collision (m): see the module doc.
 GATE_MARGIN = 0.010
@@ -62,17 +64,19 @@ EXCLUDED_PAIRS = (
     # the shoulder pitch link sits on the column top: always overlapping (-3.3 mm) in every
     # configuration, it is the joint's own bearing (MuJoCo's parent filter skips parent-child
     # pairs, except when the parent is welded to the world, as this base is)
-    (ROBOT_ROOT_BODY, "dm_j8009p_2_step_1"),
+    (ROBOT_ROOT_BODY, names.link(SIDE, "link1")),
     # the Gripette's own finger mechanism (distal finger vs the gripper body it closes against)
-    (GRIPETTE_ROOT_BODY, "distal_soft_tip"),
-    # the wrist: the wrist yaw link's yoke vs the Gripette, two joints apart (wrist roll, wrist
-    # pitch: their relative pose depends on those two joints only). Exhaustively over the driver
-    # limits (|roll| <= 40, |pitch| <= 80 deg, 2 deg grid; Task 25 scripts/collision_gate/
+    (GRIPETTE_ROOT_BODY, names.link(SIDE, "distal_part")),
+    # the wrist: the wrist yaw link's yoke (link5) vs the Gripette, two joints apart (wrist roll,
+    # wrist pitch: their relative pose depends on those two joints only). Exhaustively over the
+    # driver limits (|roll| <= 40, |pitch| <= 80 deg, 2 deg grid; Task 25 scripts/collision_gate/
     # wrist_pair.py) the exact meshes never come closer than 4.25 mm (a built-in clearance), while
     # their convex hulls (the yoke's is coarse: hull / mesh volume 7-12) overlap by up to 6 mm and
     # are within 10 mm in 77 % of the range: checked, this pair would refuse ordinary wrist poses
-    # for a collision that cannot happen
-    ("j6_a_3_step", GRIPETTE_ROOT_BODY),
+    # for a collision that cannot happen. Since the 2026-12-03 export link5 also carries the former
+    # wrist-roll side branch J7_E (its own body before, checked against the Gripette): re-measured
+    # with that part in (S1, wrist_pair.py "J7_E"), see the S1 report.
+    (names.link(SIDE, "link5"), GRIPETTE_ROOT_BODY),
 )
 
 _BIT_ROBOT, _BIT_TABLE = 1, 2
@@ -150,8 +154,6 @@ class ArmCollisionGate:
         self._mocap = m.body_mocapid[m.body(TABLE_PLANE).id]
         self._qadr = [m.jnt_qposadr[m.joint(n).id] for n in ARM_JOINT_NAMES]
         self._fadr = [m.jnt_qposadr[m.joint(n).id] for n in FINGER_JOINTS]
-        self._mimic = m.jnt_qposadr[m.joint(WRIST_ROLL_MIMIC).id]
-        self._roll = ARM_JOINT_NAMES.index("r_wrist_roll")
         self._plane = m.geom(TABLE_PLANE).id
         self._root = m.body(ROBOT_ROOT_BODY).id
         self._names = [m.body(b).name for b in range(m.nbody)]
@@ -173,7 +175,6 @@ class ArmCollisionGate:
         m, d = self.model, self.data
         q = np.asarray(q, dtype=float)
         d.qpos[self._qadr] = q
-        d.qpos[self._mimic] = -q[self._roll]
         d.qpos[self._fadr] = fingers
         mujoco.mj_kinematics(m, d)
         mujoco.mj_collision(m, d)

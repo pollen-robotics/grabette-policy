@@ -4,35 +4,43 @@ The solver itself now lives in `gripette_core.kinematics`, shared with the
 other Gripette-equipped arms. This module supplies the OpenArm's `ArmSpec` and
 keeps the historical import surface (`Kinematics`, `ARM_JOINT_NAMES`, the frame
 constants) working unchanged, so no caller had to move.
+
+All names come from `openarm_gripette_model.names` (issue #42): the frame
+constants below are the OpenArm's side-prefixed spelling, NOT gripette_core's
+unprefixed defaults.
 """
 
 from dataclasses import replace
 
 import numpy as np
-from gripette_core.kinematics import (  # noqa: F401  (re-exported)
-    CAMERA_FRAME,
-    CONTROL_FRAME,
-    GRIPPER_FRAME,
-    OAKL_FRAME,
-    ArmSpec,
-)
+from gripette_core.kinematics import ArmSpec
 from gripette_core.kinematics import Kinematics as _Kinematics
 from openarm_gripette_model import OPENARM_RIGHT_DIR
+from openarm_gripette_model import control_frame, names
 
-# The 7 arm joints in MuJoCo ordering (excludes gripper and mimic joints).
+SIDE = "r"
+
+# Gripette frames, OpenArm spelling. CONTROL_FRAME is the VIRTUAL control
+# frame P (`r_control`, not in the URDF): DEPTH_CAMERA_FRAME (`r_dcam_left`,
+# the Orbbec left eye, a model frame) composed with CONTROL_OFFSET, resolved
+# by gripette_core (see OPENARM_SPEC). forward()/inverse() on CONTROL_FRAME
+# mean P; forward() on DEPTH_CAMERA_FRAME is the raw eye. OAKL_FRAME keeps its
+# historical name as an alias of the control frame.
+CAMERA_FRAME = names.camera_frame(SIDE)
+GRIPPER_FRAME = names.gripper_frame(SIDE)
+DEPTH_CAMERA_FRAME = names.depth_camera_frame(SIDE)
+CONTROL_FRAME = names.control_frame(SIDE)
+OAKL_FRAME = CONTROL_FRAME
+# T_dcamleft_P: the ONE calibrated offset (openarm_gripette_model.control_frame).
+CONTROL_OFFSET = tuple(tuple(row) for row in control_frame.offset_matrix(SIDE))
+
+# The 7 arm joints in MuJoCo ordering (excludes the gripper joints).
 # A list, not the spec's tuple: callers index and iterate it, and one of them
 # (examples/joint_control.py) imports it directly.
-ARM_JOINT_NAMES = [
-    "r_arm_pitch",
-    "r_arm_roll",
-    "r_arm_yaw",
-    "r_elbow",
-    "r_wrist_yaw",
-    "r_wrist_roll",
-    "r_wrist_pitch",
-]
+ARM_JOINT_NAMES = list(names.arm_joints(SIDE))
+WRIST_ROLL = names.wrist_roll(SIDE)
 
-# Hard roll limit used by IK (rad). The real driver clips joint_6 (= r_wrist_roll)
+# Hard roll limit used by IK (rad). The real driver clips joint_6 (= wrist roll)
 # to +/-40 deg (RIGHT_DEFAULT_JOINTS_LIMITS in openarm_gripette's
 # config_openarm7_follower.py), tighter than the URDF's +/-44.9 deg. IK must stay
 # inside the DRIVER range, else the driver silently clips the command and the arm
@@ -44,14 +52,16 @@ OPENARM_SPEC = ArmSpec(
     joint_names=tuple(ARM_JOINT_NAMES),
     # Gripper fingers: present in the URDF, but the IK must not drive them or
     # it would "reach" by closing the hand.
-    masked_dofs=("proximal", "distal"),
-    # In the URDF, r_wrist_roll's own child is a side branch; the joint that
-    # carries the wrist pitch and the whole gripper/camera chain is
-    # r_wrist_roll_mimic (<mimic multiplier="-1"/>). MuJoCo ties them with an
-    # equality, mimic = -roll. Masking the mimic instead (the old setup) made
-    # FK blind to r_wrist_roll and IK never moved it (SIM-1).
-    mimic_joints=(("r_wrist_roll_mimic", "r_wrist_roll", -1.0),),
-    joint_limits=(("r_wrist_roll", -ROLL_IK_LIMIT, ROLL_IK_LIMIT),),
+    masked_dofs=names.gripper_joints(SIDE),
+    # No mimic joint since the 2026-12-03 export: the wrist roll itself
+    # carries the wrist pitch and the gripper/camera chain (the old export
+    # hung the chain off a mimic = -roll joint, SIM-1).
+    joint_limits=((WRIST_ROLL, -ROLL_IK_LIMIT, ROLL_IK_LIMIT),),
+    camera_frame=CAMERA_FRAME,
+    gripper_frame=GRIPPER_FRAME,
+    control_frame=CONTROL_FRAME,
+    control_base_frame=DEPTH_CAMERA_FRAME,
+    control_offset=CONTROL_OFFSET,
 )
 
 
@@ -74,7 +84,7 @@ def driver_ik_limits(driver_limits_deg, margin_deg: float = 3.0) -> tuple[tuple[
         i = urdf.get_joint_offset(name)
         lo = max(float(urdf.model.lowerPositionLimit[i]), float(np.radians(lo_d + margin_deg)))
         hi = min(float(urdf.model.upperPositionLimit[i]), float(np.radians(hi_d - margin_deg)))
-        if name == "r_wrist_roll":
+        if name == WRIST_ROLL:
             lo, hi = max(lo, -ROLL_IK_LIMIT), min(hi, ROLL_IK_LIMIT)
         if lo >= hi:
             raise ValueError(f"{name}: empty IK range ({np.degrees(lo):.1f}, {np.degrees(hi):.1f}) deg")

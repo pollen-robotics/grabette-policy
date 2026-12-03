@@ -13,20 +13,30 @@ perturbs physics).
 import mujoco
 import numpy as np
 
-from .kinematics import ARM_JOINT_NAMES
+from openarm_gripette_model import names
 
-# The column proxy geom (a non-physical box wrapping the hfsb6_6060 extrusion;
+from .kinematics import ARM_JOINT_NAMES, SIDE
+
+# The column proxy geom (a non-physical box wrapping the base's 6060 extrusion;
 # defined in scenes/table_grasp.xml).
 PEDESTAL_BOX_GEOM = "pedestal_box"
 # Clearance to keep from the column (metres).
 PEDESTAL_MARGIN = 0.02
-# Links that can actually reach the column (the upper arm outward). The two base
-# links never approach (>=65mm), per the link-proximity sweep, so they're excluded.
-PEDESTAL_ACTIVE_BODIES = (
-    "dm_j4340_2_step", "dm_j4310_1_2_step", "j6_a_3_step", "j7_e_2_step",
-    "dm_j4310_1_2_step_2", "j8_a_2_step",
-    "feetech_sts3215__configuration_default", "distal_soft_tip",
-)
+# Links that can actually reach the column (the upper arm outward). The base,
+# link1 and link2 never approach (>=65mm), per the link-proximity sweep, so
+# they're excluded.
+PEDESTAL_ACTIVE_BODIES = tuple(names.link(SIDE, b) for b in (
+    "link3", "link4", "link5", "link6", "link7",
+    "cross_bar", "distal_part",
+))
+
+
+def _id(model, objtype, name: str) -> int:
+    """mj_name2id that raises instead of returning -1."""
+    i = mujoco.mj_name2id(model, objtype, name)
+    if i < 0:
+        raise ValueError(f"PedestalClearance: {name!r} not found in the model")
+    return i
 
 
 class PedestalClearance:
@@ -40,20 +50,17 @@ class PedestalClearance:
         if not self.enabled:
             self.arm_geom_ids = []
             return
-        active = {mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, b)
-                  for b in PEDESTAL_ACTIVE_BODIES}
-        active.discard(-1)
+        # Every name must resolve: a missing body would silently drop out of
+        # the guard, and mj_name2id's -1 would index the LAST joint.
+        active = {_id(model, mujoco.mjtObj.mjOBJ_BODY, b) for b in PEDESTAL_ACTIVE_BODIES}
         # COLLISION geoms (contype/conaffinity != 0) of the active links only.
         self.arm_geom_ids = [g for g in range(model.ngeom)
                              if model.geom_bodyid[g] in active
                              and (model.geom_contype[g] or model.geom_conaffinity[g])]
         # Scratch MjData for FK-only evaluation (no physics, no live-state touch).
         self._data = mujoco.MjData(model)
-        self._qadr = [model.jnt_qposadr[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, n)]
+        self._qadr = [model.jnt_qposadr[_id(model, mujoco.mjtObj.mjOBJ_JOINT, n)]
                       for n in ARM_JOINT_NAMES]
-        self._mimic_qadr = model.jnt_qposadr[
-            mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "r_wrist_roll_mimic")]
-        self._wrist_roll_idx = ARM_JOINT_NAMES.index("r_wrist_roll")
 
     def clearance(self, arm_joints) -> float:
         """Signed min distance (m) from any guarded arm link to the pedestal box
@@ -64,7 +71,6 @@ class PedestalClearance:
         m, d = self.model, self._data
         for adr, val in zip(self._qadr, arm_joints):
             d.qpos[adr] = val
-        d.qpos[self._mimic_qadr] = -arm_joints[self._wrist_roll_idx]
         mujoco.mj_kinematics(m, d)
         box, dmin = self.box_gid, PEDESTAL_MARGIN
         for g in self.arm_geom_ids:

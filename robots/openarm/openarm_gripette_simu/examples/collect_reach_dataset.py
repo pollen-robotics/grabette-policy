@@ -32,7 +32,8 @@ import numpy as np
 from PIL import Image
 
 from openarm_gripette_simu import Simulation, Kinematics
-from openarm_gripette_simu.kinematics import GRIPPER_FRAME
+from openarm_gripette_simu.kinematics import CAMERA_FRAME, GRIPPER_FRAME
+from openarm_gripette_simu.simulation import GRIPPER_JOINT_NAMES
 from openarm_gripette_simu.rotation import rotation_matrix_to_6d, rotation_6d_to_matrix
 from openarm_gripette_simu.camera import CAMERA_FX, CAMERA_FY, CAMERA_CX, CAMERA_CY, CAMERA_WIDTH, CAMERA_HEIGHT
 
@@ -110,7 +111,7 @@ def cube_visible_in_camera(cam_T, cube_pos, margin=50):
 
 def fk_state(kin, arm_q, gripper_rad):
     """Compute 11D state from camera frame."""
-    T = kin.forward(arm_q, "camera")
+    T = kin.forward(arm_q, CAMERA_FRAME)
     pos = T[:3, 3]
     r6d = rotation_matrix_to_6d(T[:3, :3])
     return np.concatenate([pos, r6d, np.degrees(gripper_rad)]).astype(np.float32)
@@ -138,8 +139,8 @@ def run_phase(sim, kin, arm_q, start_pos, start_r6d, target_pos, target_r6d,
 
         # Record observation
         grip_actual = np.array([
-            sim.data.joint("proximal").qpos[0],
-            sim.data.joint("distal").qpos[0],
+            sim.data.joint(GRIPPER_JOINT_NAMES[0]).qpos[0],
+            sim.data.joint(GRIPPER_JOINT_NAMES[1]).qpos[0],
         ])
         state = fk_state(kin, arm_q, grip_actual)
         img_rgb = sim.render_camera()
@@ -152,7 +153,7 @@ def run_phase(sim, kin, arm_q, start_pos, start_r6d, target_pos, target_r6d,
         T_target = np.eye(4)
         T_target[:3, :3] = rotation_6d_to_matrix(interp_r6d)
         T_target[:3, 3] = interp_pos
-        arm_q = kin.inverse(T_target, current_joint_positions=arm_q, n_iter=100, frame="camera")
+        arm_q = kin.inverse(T_target, current_joint_positions=arm_q, n_iter=100, frame=CAMERA_FRAME)
 
         sim.set_arm_commands(arm_q)
         for _ in range(SIM_SUBSTEPS):
@@ -217,7 +218,7 @@ def setup_episode(sim, kin, rng, start_joints):
 
 def compute_reach_targets(kin, arm_q, cube_pos):
     """Compute camera target position and orientation for reaching the cube."""
-    T_cam = kin.forward(arm_q, "camera")
+    T_cam = kin.forward(arm_q, CAMERA_FRAME)
     T_grip = kin.forward(arm_q, GRIPPER_FRAME)
     cam_pos = T_cam[:3, 3].copy()
     cam_r6d = rotation_matrix_to_6d(T_cam[:3, :3])
@@ -261,14 +262,14 @@ def run_episode(sim, kin, rng, traj_type, viewer=None):
 
     if traj_type == "scan":
         # Phase 1: sweep back toward cube (reduce yaw to 0)
-        T_cam = kin.forward(arm_q, "camera")
+        T_cam = kin.forward(arm_q, CAMERA_FRAME)
         scan_start_pos = T_cam[:3, 3].copy()
         scan_start_r6d = rotation_matrix_to_6d(T_cam[:3, :3])
 
         # Target: return to nominal yaw (arm_yaw ≈ 0) while orienting toward cube
         neutral_joints = START_JOINTS + rng.uniform(-ARM_JOINT_NOISE * 0.3, ARM_JOINT_NOISE * 0.3, size=7)
         # Compute where the camera would be at neutral
-        T_cam_neutral = kin.forward(neutral_joints, "camera")
+        T_cam_neutral = kin.forward(neutral_joints, CAMERA_FRAME)
         scan_target_pos = T_cam_neutral[:3, 3].copy()
         # Orient toward cube during scan
         R_look = look_at_rotation(scan_target_pos, cube_pos)
@@ -288,7 +289,7 @@ def run_episode(sim, kin, rng, traj_type, viewer=None):
     collision |= col
 
     # Phase: hold at cube
-    T_cam_hold = kin.forward(arm_q, "camera")
+    T_cam_hold = kin.forward(arm_q, CAMERA_FRAME)
     hold_pos = T_cam_hold[:3, 3].copy()
     hold_r6d = rotation_matrix_to_6d(T_cam_hold[:3, :3])
     arm_q, col = run_phase(sim, kin, arm_q, hold_pos, hold_r6d,

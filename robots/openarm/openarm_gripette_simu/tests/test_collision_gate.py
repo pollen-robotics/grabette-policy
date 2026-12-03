@@ -12,7 +12,10 @@ from openarm_gripette_simu.collision_gate import (
     TABLE_PLANE,
     ArmCollisionGate,
 )
+from openarm_gripette_model import names
 from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES
+
+WRIST_YOKE = names.link("r", "link5")      # wrist yaw link: its yoke (+ J7_E since N2)
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +60,7 @@ def test_table(gate):
     assert gate.table_z is None
     m, d = gate.model, gate.data
     gate.gap(q)
-    elbow = d.xpos[m.body("dm_j4310_1_2_step").id][2]          # forearm link origin
+    elbow = d.xpos[m.body(names.link("r", "link4")).id][2]          # forearm link origin
     try:
         gate.table_z = elbow + 0.01
         gs = gate.gaps(q)
@@ -122,11 +125,11 @@ def test_mesh_distance(gate, configs):
 
 def test_wrist_pair_excluded(gate):
     """The wrist yoke / Gripette pair (built-in clearance, coarse hull) is not checked."""
-    assert ("j6_a_3_step", GRIPETTE_ROOT_BODY) in EXCLUDED_PAIRS
+    assert (WRIST_YOKE, GRIPETTE_ROOT_BODY) in EXCLUDED_PAIRS
     q = np.zeros(7)
-    q[ARM_JOINT_NAMES.index("r_wrist_pitch")] = np.radians(-60)
+    q[ARM_JOINT_NAMES.index(names.arm_joints("r")[6])] = np.radians(-60)
     for g in gate.gaps(q).values():
-        assert set(g.pair) != {"j6_a_3_step", GRIPETTE_ROOT_BODY}
+        assert set(g.pair) != {WRIST_YOKE, GRIPETTE_ROOT_BODY}
 
 
 def test_exclude_argument(gate):
@@ -136,7 +139,7 @@ def test_exclude_argument(gate):
     assert gate.exclude == EXCLUDED_PAIRS
     every = ArmCollisionGate(detect=0.02, exclude=())
     assert every.exclude == () and every.model.nexclude == 0 and gate.model.nexclude == len(EXCLUDED_PAIRS)
-    wrist = {"j6_a_3_step", GRIPETTE_ROOT_BODY}
+    wrist = {WRIST_YOKE, GRIPETTE_ROOT_BODY}
     q = np.zeros(7)
     assert set(every.gaps(q)["self"].pair) == wrist
     assert all(set(g.pair) != wrist for g in gate.gaps(q).values())

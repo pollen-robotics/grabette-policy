@@ -45,6 +45,7 @@ import time
 
 import grpc
 import numpy as np
+from openarm_gripette_model import names
 from openarm_gripette_simu.proto import arm_pb2, arm_pb2_grpc
 
 from _torque_guard import abort_torque_off, add_keep_torque_arg
@@ -90,15 +91,9 @@ TINY_HALF_SIZE = 0.01        # 1 cm half-edge → 2 cm square
 
 # Joint names in the order GetArmState returns them (`KIN_ARM_JOINT_NAMES`
 # in the sim's kinematics).
-JOINT_NAMES = [
-    "r_arm_pitch",   # joint_1
-    "r_arm_roll",    # joint_2
-    "r_arm_yaw",     # joint_3
-    "r_elbow",       # joint_4
-    "r_wrist_yaw",   # joint_5
-    "r_wrist_roll",  # joint_6
-    "r_wrist_pitch", # joint_7
-]
+# joint_1..joint_7 = arm_pitch, arm_roll, arm_yaw, elbow, wrist_yaw,
+# wrist_roll, wrist_pitch (names registry, issue #42).
+JOINT_NAMES = list(names.arm_joints("r"))
 
 # Joint limits enforced by `OpenArm7FollowerConfig.RIGHT_DEFAULT_JOINTS_LIMITS`
 # in degrees (clipped by the driver before the goal reaches the motor).

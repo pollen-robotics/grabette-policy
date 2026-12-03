@@ -20,15 +20,9 @@ def main():
     cam_interval = max(1, int(1.0 / (CAMERA_FPS * dt)))
 
     q_cmd = np.zeros(7)
-    joint_targets = [
-        ("r_arm_pitch", -0.8),
-        ("r_arm_roll", -0.5),
-        ("r_arm_yaw", 0.5),
-        ("r_elbow", -1.2),
-        ("r_wrist_yaw", 0.5),
-        ("r_wrist_roll", 0.3),
-        ("r_wrist_pitch", -0.5),
-    ]
+    # One target per arm joint, in ARM_JOINT_NAMES order (arm_pitch, arm_roll,
+    # arm_yaw, elbow, wrist_yaw, wrist_roll, wrist_pitch).
+    joint_targets = list(zip(ARM_JOINT_NAMES, [-0.8, -0.5, 0.5, -1.2, 0.5, 0.3, -0.5]))
 
     print("Moving each joint in sequence...")
     t_wall = time.perf_counter()

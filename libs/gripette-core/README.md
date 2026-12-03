@@ -18,7 +18,11 @@ fact rather than an aspiration.
 The Gripette is the same physical gripper on every arm, so the frame names
 (`camera`, `gripper_center`, `oak_l`) are constants here, not per-arm
 configuration. `CONTROL_FRAME` is `oak_l` and is THE frame the whole pipeline
-agrees on.
+agrees on. A model may spell the frames differently (the OpenArm prefixes them
+by side) and may set `ArmSpec.control_offset`, a fixed calibrated transform
+from its control frame to the actual control pose P (the OpenArm: the data
+pose frame on its Orbbec left eye); `forward`/`inverse` on the control frame
+then mean P.
 
 ## Binding an arm
 

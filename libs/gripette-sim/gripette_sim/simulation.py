@@ -22,19 +22,40 @@ import mujoco
 import mujoco.viewer
 from .camera import FisheyeCamera
 
-# The gripper's own actuated joints. Same gripper on every arm, hence not a
-# parameter; the arm's joints are prepended to these.
+# The gripper's own actuated joints, in the unprefixed spelling (reBot, the
+# free-floating Grabette scene). The arm's joints are prepended to these. A
+# model that spells them differently (OpenArm: side-prefixed, issue #42)
+# passes `gripper_joint_names`.
 GRIPPER_JOINT_NAMES = ["proximal", "distal"]
 
-# Gripette camera name (as defined in robot.xml)
+# Default name of the MuJoCo <camera> rendered as the Gripette camera
+# (unprefixed: the reBot, the free-floating Grabette scene). Injected at load
+# time (see _load_model), or defined by the scene itself. A model that spells
+# it differently (OpenArm: side-prefixed) passes `camera_name`.
 GRIPETTE_CAM = "gripette_cam"
 
+# Default name of the calibrated camera SITE the camera is injected at.
+CAMERA_SITE = "camera"
 
 _INCLUDE_RE = re.compile(r'<include\s+file="([^"]*)"\s*/>')
 
 
-def inline_scene_xml(scene_xml: Path) -> str:
-    """Scene XML with the robot include inlined (and gripette_cam injected).
+def camera_id(model: mujoco.MjModel, camera_name: str) -> int:
+    """Id of the named camera, or raise. Never -1: MuJoCo renders camera -1 as
+    the free camera, which would silently record the wrong images."""
+    cid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, camera_name)
+    if cid < 0:
+        cams = [model.camera(i).name for i in range(model.ncam)]
+        raise ValueError(
+            f"camera {camera_name!r} not in the scene (cameras: {cams}). Pass "
+            "the scene's own camera name (camera_name=...) and, for an "
+            "injected camera, the model's camera site (camera_site=...).")
+    return cid
+
+
+def inline_scene_xml(scene_xml: Path, camera_site: str = CAMERA_SITE,
+                     camera_name: str = GRIPETTE_CAM) -> str:
+    """Scene XML with the robot include inlined (and the Gripette camera injected).
 
     Returns the XML string; meshdir is absolute so it can be compiled from any
     directory. A scene without an <include> is returned unchanged.
@@ -45,6 +66,11 @@ def inline_scene_xml(scene_xml: Path) -> str:
     So we inline the robot file in place of the <include>, with its meshdir
     rewritten to an absolute path. Derived from the robot file itself, this
     works for both the `assets/` layout and the older flat layout.
+
+    `camera_site` is the model's name for the camera site the Gripette
+    camera is injected at, `camera_name` the name the injected <camera> gets
+    (defaults "camera" / "gripette_cam"). Nothing is injected when the scene
+    already defines `camera_name` or has no such site.
     """
     xml = scene_xml.read_text()
     inc = _INCLUDE_RE.search(xml)
@@ -64,14 +90,14 @@ def inline_scene_xml(scene_xml: Path) -> str:
     inner = re.search(r'<mujoco[^>]*>(.*)</mujoco>', robot_xml, re.S).group(1)
     xml = xml.replace(inc.group(0), inner)
 
-    # The export gives the gripper a "camera" SITE (the calibrated frame) but no
+    # The export gives the gripper a camera SITE (the calibrated frame) but no
     # MuJoCo <camera>, so render_camera() would fall back to the free camera.
-    # Inject a gripette_cam at that site unless the scene already defines one
-    # (the free-floating scene generates its own). MuJoCo cameras look along -z
+    # Inject a camera_name camera at that site unless the scene already defines
+    # one (the free-floating scene generates its own). MuJoCo cameras look along -z
     # while the site's optical axis is +z, so rotate 180° about x — matching the
     # free-floating scene generator's convention.
-    if 'name="gripette_cam"' not in xml:
-        site_m = re.search(r'<site\b[^>]*\bname="camera"[^>]*/>', xml)
+    if f'name="{camera_name}"' not in xml:
+        site_m = re.search(rf'<site\b[^>]*\bname="{re.escape(camera_site)}"[^>]*/>', xml)
         if site_m:
             site_el = site_m.group(0)
             pos_m = re.search(r'pos="([^"]*)"', site_el)
@@ -81,7 +107,7 @@ def inline_scene_xml(scene_xml: Path) -> str:
                   if quat_m else np.array([1.0, 0.0, 0.0, 0.0]))
             cq = np.zeros(4)
             mujoco.mju_mulQuat(cq, sq, np.array([0.0, 1.0, 0.0, 0.0]))
-            cam_el = (f'<camera name="gripette_cam" pos="{pos}" '
+            cam_el = (f'<camera name="{camera_name}" pos="{pos}" '
                       f'quat="{cq[0]:.7g} {cq[1]:.7g} {cq[2]:.7g} {cq[3]:.7g}" '
                       f'fovy="130"/>')
             xml = xml.replace(site_el, site_el + cam_el)
@@ -89,11 +115,12 @@ def inline_scene_xml(scene_xml: Path) -> str:
     return xml
 
 
-def _load_model(scene_xml: Path) -> mujoco.MjModel:
+def _load_model(scene_xml: Path, camera_site: str = CAMERA_SITE,
+                camera_name: str = GRIPETTE_CAM) -> mujoco.MjModel:
     """Load a MuJoCo model, via `inline_scene_xml` when the scene has an include."""
     if _INCLUDE_RE.search(scene_xml.read_text()) is None:
         return mujoco.MjModel.from_xml_path(str(scene_xml))
-    xml = inline_scene_xml(scene_xml)
+    xml = inline_scene_xml(scene_xml, camera_site=camera_site, camera_name=camera_name)
     # Temp file lives in the scene dir so relative asset paths resolve.
     with tempfile.NamedTemporaryFile(
         mode='w', suffix='.xml', dir=scene_xml.parent, delete=False
@@ -116,37 +143,50 @@ class Simulation:
     no scene is given. `mimic_joints` maps a driven joint to the joint that
     must follow it NEGATED when teleporting - the OpenArm's wrist roll has one
     and the reBot has none, so it is empty by default rather than hardcoded.
+    `gripper_joint_names`, `camera_site` and `camera_name` are the scene's
+    spelling of the Gripette finger joints, camera site and rendered camera
+    (defaults: the unprefixed ones). A missing camera raises at construction
+    instead of silently rendering from the free camera.
     """
 
     def __init__(self, scene_xml: str | Path | None = None, *,
                  arm_joint_names: list[str],
                  default_scene: str | Path | None = None,
-                 mimic_joints: dict[str, str] | None = None):
+                 mimic_joints: dict[str, str] | None = None,
+                 gripper_joint_names: list[str] | None = None,
+                 camera_site: str = CAMERA_SITE,
+                 camera_name: str = GRIPETTE_CAM):
         if scene_xml is None and default_scene is None:
             raise ValueError(
                 "Simulation needs a scene: pass scene_xml, or bind a "
                 "default_scene in the arm's subclass.")
         scene_xml = Path(scene_xml).resolve() if scene_xml else Path(default_scene)
-        self._setup(_load_model(scene_xml), arm_joint_names, mimic_joints)
+        self._setup(_load_model(scene_xml, camera_site=camera_site, camera_name=camera_name),
+                    arm_joint_names, mimic_joints, gripper_joint_names, camera_name)
 
     @classmethod
     def from_model(cls, model: mujoco.MjModel, *, arm_joint_names: list[str],
-                   mimic_joints: dict[str, str] | None = None) -> "Simulation":
+                   mimic_joints: dict[str, str] | None = None,
+                   gripper_joint_names: list[str] | None = None,
+                   camera_name: str = GRIPETTE_CAM) -> "Simulation":
         """Simulation over an already-compiled model (e.g. built with MjSpec).
 
         Same setup as the path constructor, minus the XML loading — so model
         fields changed after compile (lights, camera jitter, ...) are kept.
         """
         sim = cls.__new__(cls)
-        sim._setup(model, arm_joint_names, mimic_joints)
+        sim._setup(model, arm_joint_names, mimic_joints, gripper_joint_names, camera_name)
         return sim
 
     def _setup(self, model: mujoco.MjModel, arm_joint_names: list[str],
-               mimic_joints: dict[str, str] | None):
+               mimic_joints: dict[str, str] | None,
+               gripper_joint_names: list[str] | None, camera_name: str):
         """Model-dependent setup shared by __init__ and from_model."""
         self.arm_joint_names = list(arm_joint_names)
-        self.actuator_names = [*self.arm_joint_names, *GRIPPER_JOINT_NAMES]
+        self.gripper_joint_names = list(gripper_joint_names or GRIPPER_JOINT_NAMES)
+        self.actuator_names = [*self.arm_joint_names, *self.gripper_joint_names]
         self._mimic_joints = dict(mimic_joints or {})
+        self.camera_name = camera_name
         self.model = model
         self.data = mujoco.MjData(self.model)
 
@@ -162,7 +202,7 @@ class Simulation:
 
         # Fisheye camera model (precomputes remap tables)
         self._fisheye = FisheyeCamera()
-        self._cam_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_CAMERA, GRIPETTE_CAM)
+        self._cam_id = camera_id(self.model, camera_name)
 
         # Render option for the camera: hide ALL site groups so reference frames
         # (thumb_tip / finger_tip / gripper_center) never appear in the recorded

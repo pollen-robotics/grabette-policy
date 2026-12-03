@@ -9,6 +9,7 @@ from openarm_gripette_simu.kinematics import (
     ARM_JOINT_NAMES,
     CONTROL_FRAME,
     ROLL_IK_LIMIT,
+    WRIST_ROLL,
     Kinematics,
     driver_ik_limits,
 )
@@ -32,7 +33,7 @@ def urdf():
 
 def test_default_kinematics_unchanged(urdf):
     lo, hi = urdf
-    r = ARM_JOINT_NAMES.index("r_wrist_roll")
+    r = ARM_JOINT_NAMES.index(WRIST_ROLL)
     assert lo[r] == pytest.approx(-ROLL_IK_LIMIT) and hi[r] == pytest.approx(ROLL_IK_LIMIT)
     assert np.all(hi - lo > 0)
 

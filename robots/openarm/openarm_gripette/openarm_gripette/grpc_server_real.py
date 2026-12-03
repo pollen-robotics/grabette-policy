@@ -61,6 +61,9 @@ HOME_JOINTS_RAD = np.array([0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0])
 RESET_DURATION_S = 3.0
 RESET_HZ = 50
 
+# Default --arm_joint_map: model joint (in ArmSpec order) -> driver motor name.
+DEFAULT_ARM_JOINT_MAP = [f"{n}=joint_{i + 1}" for i, n in enumerate(KIN_ARM_JOINT_NAMES)]
+
 # LeRobot's OpenArm driver uses degrees; simulator/policy use radians.
 DEG_TO_RAD = np.pi / 180.0
 RAD_TO_DEG = 180.0 / np.pi
@@ -260,15 +263,10 @@ def parse_args():
         "--arm_joint_map",
         type=str,
         nargs="+",
-        default=[
-            "r_arm_pitch=joint_1",
-            "r_arm_roll=joint_2",
-            "r_arm_yaw=joint_3",
-            "r_elbow=joint_4",
-            "r_wrist_yaw=joint_5",
-            "r_wrist_roll=joint_6",
-            "r_wrist_pitch=joint_7",
-        ],
+        # Model arm joint i (names registry order) -> driver joint_{i+1}:
+        # r_arm_pitch=joint_1 ... r_wrist_pitch=joint_7. The driver names and
+        # the order do not change with the #42 rename.
+        default=DEFAULT_ARM_JOINT_MAP,
         help="Map simulator joint names to LeRobot motor names (format: sim_name=lerobot_name)",
     )
     return p.parse_args()
