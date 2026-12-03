@@ -1,0 +1,122 @@
+{
+ "success": true,
+ "reason": null,
+ "predicates": {
+  "inside": true,
+  "released": true,
+  "settled": true
+ },
+ "seed": 100063,
+ "steps": 277,
+ "time_s": 9.233333333333333,
+ "n_inferences": 0,
+ "wall_s": 5.179716994985938,
+ "max_table_penetration": 0.0,
+ "max_track_rot_deg": 5.455828706090318,
+ "table_contact": {
+  "frames": 0,
+  "max_depth_mm": 0.0,
+  "first_s": null
+ },
+ "max_lift": {
+  "cube": 0.1494289048971137
+ },
+ "track_pos_mm": {
+  "p50": 15.019326517571503,
+  "p95": 36.057222877196594,
+  "max": 41.420894278645285
+ },
+ "track_rot_deg": {
+  "p50": 1.5217363116626492,
+  "p95": 5.3845167219330206,
+  "max": 6.699301687405926
+ },
+ "arm": {
+  "control_frame": "oak_l",
+  "placement": {
+   "nominal": "t23",
+   "feasible": true,
+   "delta": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "corrected": false,
+   "reasons": {},
+   "start_joint_margin": 0.5397168946091958,
+   "per_episode": null,
+   "per_episode_source": null
+  },
+  "rejects": {
+   "ik_jump": 0,
+   "target_lead": 0,
+   "contact_relax": 0,
+   "ik_error": 0,
+   "other": 0
+  },
+  "frozen": false,
+  "cmd_divergence": {
+   "max_mm": 14.902893954135761,
+   "max_deg": 1.0089347955584318,
+   "unreachable_frames": 198
+  },
+  "ik_limit_frames": [
+   0,
+   0,
+   0,
+   58,
+   0,
+   0,
+   0
+  ],
+  "driver_limit_clips": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "driver_relative_clips": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "arm_link_contact_frames": {},
+  "arm_link_contact_first_s": null,
+  "pedestal_min_clearance_mm": 20.0,
+  "pedestal_penetration_frames": 0,
+  "gate": {
+   "margin_mm": 10.0,
+   "violation_frames": {},
+   "first_s": null,
+   "min_gap_mm": 17.0001346359162,
+   "min_gap_kind": "self",
+   "min_gap_pair": [
+    "dm_j8009p_2_step_1",
+    "dm_j4340_2_step"
+   ],
+   "collision": null
+  },
+  "ctrl_track_pos_mm": {
+   "p50": 3.8968531361317154,
+   "p95": 31.027695919621248,
+   "max": 35.1908045057284
+  },
+  "ctrl_track_rot_deg": {
+   "p50": 0.7559163471169701,
+   "p95": 4.146159058235362,
+   "max": 5.455828706090318
+  },
+  "flags": [
+   "unreachable",
+   "ik_limit"
+  ]
+ },
+ "episode": 11
+}

@@ -1,0 +1,123 @@
+{
+ "success": false,
+ "reason": "timeout:failed:inside",
+ "predicates": {
+  "inside": false,
+  "released": true,
+  "settled": true
+ },
+ "seed": 100107,
+ "steps": 380,
+ "time_s": 12.666666666666666,
+ "n_inferences": 0,
+ "wall_s": 6.279880424030125,
+ "max_table_penetration": 1.5376976128689268e-05,
+ "max_track_rot_deg": 16.07564801324983,
+ "table_contact": {
+  "frames": 0,
+  "max_depth_mm": 0.0,
+  "first_s": null
+ },
+ "max_lift": {
+  "cube": 0.15005543927591525
+ },
+ "track_pos_mm": {
+  "p50": 67.9624099380274,
+  "p95": 89.44239592929604,
+  "max": 90.37514335124874
+ },
+ "track_rot_deg": {
+  "p50": 13.568904321613314,
+  "p95": 17.41549329109242,
+  "max": 19.463088035024334
+ },
+ "arm": {
+  "control_frame": "oak_l",
+  "placement": {
+   "nominal": "t23",
+   "feasible": true,
+   "delta": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "corrected": false,
+   "reasons": {},
+   "start_joint_margin": 0.14264163871266988,
+   "per_episode": null,
+   "per_episode_source": null
+  },
+  "rejects": {
+   "ik_jump": 0,
+   "target_lead": 2,
+   "contact_relax": 1,
+   "ik_error": 0,
+   "other": 0
+  },
+  "frozen": false,
+  "cmd_divergence": {
+   "max_mm": 87.96833550927788,
+   "max_deg": 13.354063403833194,
+   "unreachable_frames": 201
+  },
+  "ik_limit_frames": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "driver_limit_clips": [
+   0,
+   353,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "driver_relative_clips": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "arm_link_contact_frames": {},
+  "arm_link_contact_first_s": null,
+  "pedestal_min_clearance_mm": 20.0,
+  "pedestal_penetration_frames": 0,
+  "gate": {
+   "margin_mm": 10.0,
+   "violation_frames": {},
+   "first_s": null,
+   "min_gap_mm": 17.00012210895934,
+   "min_gap_kind": "self",
+   "min_gap_pair": [
+    "dm_j8009p_2_step_1",
+    "dm_j4340_2_step"
+   ],
+   "collision": null
+  },
+  "ctrl_track_pos_mm": {
+   "p50": 13.013901273111296,
+   "p95": 30.90125612171329,
+   "max": 80.94960451753795
+  },
+  "ctrl_track_rot_deg": {
+   "p50": 2.4336481395072105,
+   "p95": 7.023428300400914,
+   "max": 16.07564801324983
+  },
+  "flags": [
+   "rejected",
+   "unreachable",
+   "driver_clip"
+  ]
+ },
+ "episode": 19
+}
