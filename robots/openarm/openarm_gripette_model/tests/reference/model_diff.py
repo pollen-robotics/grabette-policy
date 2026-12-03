@@ -30,6 +30,14 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from gate import PKGS, REF_REL, extract  # noqa: E402
+from openarm_gripette_model import names  # noqa: E402
+
+SIDE = "r"
+F = {f[2:]: f for f in names.frames(SIDE)}
+
+
+def L(base):
+    return names.link(SIDE, base)
 
 TOOLS = ["model_probe.py", "snapshot.py"]
 SEED = 20261204
@@ -43,17 +51,18 @@ IK_SEED = np.array([1.0, 0.0, 0.0, 0.5, 0.0, 0.0, 1.5])   # server default
 # Bodies whose mount (transform from the parent at q = 0) the new export
 # changes, with the reason. Any other body must be unchanged.
 MOUNT_CHANGES = {
-    "r_link6": "wrist-roll mimic removed: roll axis/zero folded into one joint "
-               "(old range centre -0.0022 rad and 0.124 deg mount skew dropped)",
-    "r_link7": "wrist pitch mount 89.64 -> 90 deg (CAD fix)",
-    "r_distal_part": "distal mount (new distal part, CAD)",
+    L("link6"): "wrist-roll zero: the old export's roll zero sat 0.124 deg (= 0.00216 rad, "
+               "the centre of its asymmetric -0.7876..0.7832 range) off; the new export is "
+               "symmetric. The mimic removal itself is FK-neutral (offset constant over q)",
+    L("link7"): "wrist pitch mount 89.64 -> 90 deg (CAD fix)",
+    L("distal_part"): "distal mount (new distal part, CAD): distal zero rotated 4 deg",
 }
 # Sites whose pose in their body changes, with the reason.
 SITE_CHANGES = {
-    "r_dcam_left": "Orbbec Gemini replaces the OAK; upside down per convention, at the "
+    names.control_frame(SIDE): "Orbbec Gemini replaces the OAK; upside down per convention, at the "
                    "Grabette lens opening",
-    "r_dcam_right": "Orbbec Gemini replaces the OAK (see r_dcam_left)",
-    "r_finger_tip": "distal mount (new distal part)",
+    F["dcam_right"]: "Orbbec Gemini replaces the OAK (see r_dcam_left)",
+    names.tip_frames(SIDE)[0]: "distal mount (new distal part)",
 }
 POS_TOL, ROT_TOL = 1e-6, 1e-4     # m, deg: "unchanged" (export rounding)
 CONST_TOL_POS, CONST_TOL_ROT = 1e-6, 1e-4   # offset q-independence
@@ -110,7 +119,15 @@ def compare(o, of, n, nf):
             row(f"body {b} in {p}", f"offset varies with q ({drift[0]:.2g} mm, {drift[1]:.2g} deg)",
                 "UNEXPLAINED: joint axis/sign/zero changed")
         elif mm > POS_TOL * 1e3 or deg > ROT_TOL:
-            row(f"body {b} in {p} (q=0)", f"{mm:.3f} mm, {deg:.3f} deg (constant over q)",
+            # Direction of the offset rotation, in the body's own frame, vs
+            # the body's joint axis: along it = a joint-zero shift.
+            R = D[0][:3, :3]
+            rv = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+            jax = next((np.array(j["axis"]) for j in nf["joints"].values() if j["body"] == b),
+                       None)
+            along = ("" if jax is None or np.linalg.norm(rv) < 1e-12 else
+                     f", rotation axis . joint axis = {abs(rv @ jax) / np.linalg.norm(rv):.4f}")
+            row(f"body {b} in {p} (q=0)", f"{mm:.3f} mm, {deg:.3f} deg (constant over q{along})",
                 MOUNT_CHANGES.get(b, "UNEXPLAINED: mount changed"))
         else:
             row(f"body {b} in {p}", f"same ({mm:.1g} mm, {deg:.1g} deg)", "unchanged")
@@ -142,8 +159,8 @@ def compare(o, of, n, nf):
             row(f"joint {j} range", f"{np.round(oj['range'], 4).tolist()} -> "
                 f"{np.round(info['range'], 4).tolist()}",
                 "limit rounding (CAD limits exact +-pi/2, +-45 deg)" if j in
-                ("r_wrist_pitch", "r_wrist_roll", "r_arm_roll", "r_arm_yaw", "r_wrist_yaw",
-                 "r_distal") else "UNEXPLAINED: range changed")
+                (*names.arm_joints(SIDE)[1:3], *names.arm_joints(SIDE)[4:],
+                 names.gripper_joints(SIDE)[1]) else "UNEXPLAINED: range changed")
         if (oj["armature"], oj["frictionloss"]) != (info["armature"], info["frictionloss"]):
             row(f"joint {j} armature/friction", f"{oj['armature']}/{oj['frictionloss']} -> "
                 f"{info['armature']}/{info['frictionloss']}", "UNEXPLAINED")
@@ -158,7 +175,9 @@ def compare(o, of, n, nf):
             ra, rb = of["actuators"].get(a), info
             # ctrlrange follows the joint range (inheritrange)
             same_gain = ra and (ra["kp"], ra["bias"][:2]) == (rb["kp"], rb["bias"][:2])
-            row(f"actuator {a}", f"{ra} -> {rb}", "ctrlrange follows the rounded joint range"
+            row(f"actuator {a}", f"{ra} -> {rb}",
+                "kp unchanged; ctrlrange follows the joint range (inheritrange), damping "
+                "bias[2] follows the changed inertia (dampratio=1)"
                 if same_gain else "UNEXPLAINED: gains changed")
     if of["collision_contype_conaffinity"] != nf["collision_contype_conaffinity"]:
         row("collision contype/conaffinity", f"{of['collision_contype_conaffinity']} -> "
@@ -179,14 +198,14 @@ def compare(o, of, n, nf):
     row("total mass", f"{of['total_mass']:.6g} -> {nf['total_mass']:.6g} kg", "sum of the above")
 
     # 5. Consequences (reported, explained by 1-4): world FK at the gripper.
-    for f in ("r_link5", "r_link6", "r_link7", "r_camera", "r_gripper_center",
-              "r_thumb_tip", "r_dcam_left"):
+    for f in (L("link5"), L("link6"), L("link7"), names.camera_frame(SIDE),
+              names.gripper_frame(SIDE), names.tip_frames(SIDE)[1], names.control_frame(SIDE)):
         errs = [pose_err(a, b) for a, b in zip(o[f"mj/{f}"], n[f"mj/{f}"])]
         mm, deg = max(e[0] for e in errs), max(e[1] for e in errs)
         why = ("unchanged" if mm < POS_TOL * 1e3 and deg < ROT_TOL else
-               "follows from the mounts above (r_link6/r_link7)" if f != "r_dcam_left" else
+               "follows from the mounts above (r_link6/r_link7)" if f != names.control_frame(SIDE) else
                "mounts + Orbbec")
-        if f == "r_link5" and why != "unchanged":
+        if f == L("link5") and why != "unchanged":
             why = "UNEXPLAINED: upstream of every change"
         row(f"world FK {f} (max over q)", f"{mm:.3f} mm, {deg:.3f} deg", why)
     errs = [pose_err(a, b) for a, b in zip(o["control"], n["control"])]

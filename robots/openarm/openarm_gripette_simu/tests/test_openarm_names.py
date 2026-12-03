@@ -1,11 +1,13 @@
 """Guards for the OpenArm name registry (issue #42).
 
 1. Every name in `openarm_gripette_model.names` exists in robot.urdf AND in
-   robot.xml, and the models carry no name the registry does not know.
+   robot.xml of the three models (right, left, bimanual = right U left), and
+   the models carry no name the registry does not know.
 2. No OpenArm joint/frame/link name is spelled as a string literal in code
    outside `names.py` (small explicit allowlist below, each entry justified).
-3. The reference snapshot (FK/IK/sim/model summary) still matches the one
-   taken before the rename, through the old->new name map.
+3. The committed models are exactly the 2026-12-03 export (+ postprocess for
+   the MJCF), and the reference snapshot (FK/IK/sim/model summary) of the
+   right model still matches the one taken on it (task N2).
 """
 
 import ast
@@ -15,57 +17,147 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from openarm_gripette_model import OPENARM_RIGHT_URDF, OPENARM_RIGHT_XML, names
+from openarm_gripette_model import MODEL_DIR, names
 
 REPO = Path(__file__).resolve().parents[4]
 SIDE = "r"
+# model folder -> the sides it carries (bimanual: both, right arm first).
+MODELS = {"openarm_right": ("r",), "openarm_left": ("l",), "openarm_bimanual": ("r", "l")}
 
 
 # --------------------------------------------------------------------------- #
 # 1. Registry <-> model files
 # --------------------------------------------------------------------------- #
 
-def _urdf():
-    root = ET.parse(OPENARM_RIGHT_URDF).getroot()
+def _union(fn, sides):
+    return {n for s in sides for n in fn(s)}
+
+
+def _urdf(model):
+    root = ET.parse(MODEL_DIR / model / "robot.urdf").getroot()
     joints = {j.get("name"): j.get("type") for j in root.findall("joint")}
     links = {link.get("name") for link in root.findall("link")}
-    return joints, links
+    children = {j.find("child").get("link") for j in root.findall("joint")}
+    return joints, links, children
 
 
-def _mjcf():
-    root = ET.parse(OPENARM_RIGHT_XML).getroot()
+def _mjcf(model):
+    root = ET.parse(MODEL_DIR / model / "robot.xml").getroot()
     wb = root.find("worldbody")
     return ({b.get("name") for b in wb.iter("body")},
             {j.get("name") for j in wb.iter("joint")},
             {s.get("name") for s in wb.iter("site")},
+            {c.get("name") for c in wb.iter("camera")},
             [a.get("name") for a in root.find("actuator")],
-            {a.get("joint") for a in root.find("actuator")})
+            {a.get("joint") for a in root.find("actuator")},
+            [b.get("name") for b in wb.findall("body")])
 
 
-def test_urdf_names_are_exactly_the_registry():
-    joints, links = _urdf()
+@pytest.mark.parametrize("model, sides", MODELS.items())
+def test_urdf_names_are_exactly_the_registry(model, sides):
+    joints, links, children = _urdf(model)
     movable = {n for n, t in joints.items() if t != "fixed"}
     fixed = {n for n, t in joints.items() if t == "fixed"}
-    assert movable == set(names.joints(SIDE))
-    assert fixed == set(names.frame_joints(SIDE))
+    assert movable == _union(names.joints, sides)
+    assert fixed == _union(names.frame_joints, sides)
     # URDF frames are dummy links: root + arm bodies + frames, nothing else.
-    assert links == {names.BASE_LINK} | set(names.links(SIDE)) | set(names.frames(SIDE))
-    # One root, the unprefixed base_link.
-    children = {j.find("child").get("link")
-                for j in ET.parse(OPENARM_RIGHT_URDF).getroot().findall("joint")}
+    assert links == ({names.BASE_LINK} | _union(names.links, sides)
+                     | _union(names.frames, sides))
+    # One root, the unprefixed base_link (shared by both arms in the bimanual).
     assert links - children == {names.BASE_LINK}
 
 
-def test_mjcf_names_are_exactly_the_registry():
-    bodies, joints, sites, actuators, act_joints = _mjcf()
-    assert bodies == {names.BASE_LINK} | set(names.links(SIDE))
-    roots = ET.parse(OPENARM_RIGHT_XML).getroot().find("worldbody").findall("body")
-    assert [b.get("name") for b in roots] == [names.BASE_LINK]
-    assert joints == set(names.joints(SIDE))
-    assert sites == set(names.frames(SIDE))
-    # Actuators: the 7 arm joints then the 2 fingers, named after their joint.
-    assert actuators == [*names.arm_joints(SIDE), *names.gripper_joints(SIDE)]
+@pytest.mark.parametrize("model, sides", MODELS.items())
+def test_mjcf_names_are_exactly_the_registry(model, sides):
+    bodies, joints, sites, cameras, actuators, act_joints, roots = _mjcf(model)
+    assert bodies == {names.BASE_LINK} | _union(names.links, sides)
+    assert roots == [names.BASE_LINK]
+    assert joints == _union(names.joints, sides)
+    assert sites == _union(names.frames, sides)
+    # The Gripette camera(s) inserted by postprocess_mujoco.py, one per side.
+    assert cameras == _union(names.cameras, sides)
+    # Actuators: per side, the 7 arm joints then the 2 fingers, named after
+    # their joint (right first in the bimanual).
+    assert actuators == [n for s in sides
+                         for n in (*names.arm_joints(s), *names.gripper_joints(s))]
     assert act_joints == set(actuators)
+
+
+def test_no_retired_name_in_any_model():
+    """The wrist-roll mimic and its side branch are gone (N2)."""
+    for model in MODELS:
+        for f in ("robot.urdf", "robot.xml"):
+            text = (MODEL_DIR / model / f).read_text()
+            assert not [n for n in names.RETIRED_NAMES if f'"{n}"' in text], (model, f)
+
+
+def _bimanual_vs_single(arrays_of):
+    """Max |difference| of world poses: bimanual vs the single-arm models."""
+    worst = 0.0
+    for side, single in (("r", "openarm_right"), ("l", "openarm_left")):
+        a, b = arrays_of("openarm_bimanual", side), arrays_of(single, side)
+        assert set(a) == set(b)
+        worst = max(worst, max(float(np.max(np.abs(a[k] - b[k]))) for k in a))
+    return worst
+
+
+def test_bimanual_is_right_union_left_limits():
+    """Same joint limits/axes in the bimanual as in each single-arm model,
+    URDF and MJCF."""
+    def urdf_joints(model):
+        root = ET.parse(MODEL_DIR / model / "robot.urdf").getroot()
+        return {j.get("name"): (j.find("axis").get("xyz") if j.find("axis") is not None else None,
+                                None if j.find("limit") is None else
+                                (j.find("limit").get("lower"), j.find("limit").get("upper")))
+                for j in root.findall("joint")}
+
+    def mjcf_joints(model):
+        root = ET.parse(MODEL_DIR / model / "robot.xml").getroot()
+        return {j.get("name"): (j.get("axis"), j.get("range"))
+                for j in root.find("worldbody").iter("joint")}
+
+    for get in (urdf_joints, mjcf_joints):
+        bim = get("openarm_bimanual")
+        single = {**get("openarm_right"), **get("openarm_left")}
+        assert bim == single
+
+
+def test_bimanual_is_right_union_left_fk():
+    """Random q on both arms: every body and site of the bimanual MJCF, and
+    every frame of its URDF (placo), sits where the single-arm model puts it."""
+    import mujoco
+    import placo
+    rng = np.random.default_rng(7)
+    qs = {s: rng.uniform(-0.6, 0.6, size=(5, 7)) + np.array([0, 0, 0, 1.0, 0, 0, 0])
+          for s in ("r", "l")}
+
+    def mj(model, side):
+        m = mujoco.MjModel.from_xml_path(str(MODEL_DIR / model / "robot.xml"))
+        d = mujoco.MjData(m)
+        out = {}
+        for k, q in enumerate(qs[side]):
+            for n, v in zip(names.arm_joints(side), q):
+                d.joint(n).qpos[0] = v
+            mujoco.mj_kinematics(m, d)
+            for b in (names.BASE_LINK, *names.links(side)):
+                out.setdefault(b, []).append(np.r_[d.body(b).xpos, d.body(b).xmat])
+            for s in names.frames(side):
+                out.setdefault(s, []).append(np.r_[d.site(s).xpos, d.site(s).xmat])
+        return {k: np.array(v) for k, v in out.items()}
+
+    def pl(model, side):
+        robot = placo.RobotWrapper(str(MODEL_DIR / model))
+        out = {}
+        for q in qs[side]:
+            for n, v in zip(names.arm_joints(side), q):
+                robot.set_joint(n, float(v))
+            robot.update_kinematics()
+            for f in (*names.links(side), *names.frames(side)):
+                out.setdefault(f, []).append(robot.get_T_world_frame(f))
+        return {k: np.array(v) for k, v in out.items()}
+
+    assert _bimanual_vs_single(mj) < 1e-9
+    assert _bimanual_vs_single(pl) < 1e-9
 
 
 def test_registry_sides_are_consistent():
@@ -85,8 +177,9 @@ def _registry(side):
 
 
 def test_aliases_map_onto_the_registry():
-    """Every old name maps to a registry name, one-to-one."""
-    assert set(names.RIGHT_ALIASES.values()) <= _registry(SIDE)
+    """Every old name maps to a registry name (or one the N2 export
+    retired), one-to-one."""
+    assert set(names.RIGHT_ALIASES.values()) <= _registry(SIDE) | set(names.RETIRED_NAMES)
     assert len(set(names.RIGHT_ALIASES.values())) == len(names.RIGHT_ALIASES)
 
 
@@ -109,8 +202,8 @@ def test_rename_map_is_complete():
         old |= {e["name"] for e in before["robot_xml"][key]}
     old |= {e["name"] for e in before["eval_scene"]["cameras"]}
     old.discard("world")  # MuJoCo's implicit world body
-    not_covered = {n for n in old
-                   if names.RIGHT_ALIASES.get(n, n) not in _registry(SIDE)}
+    known = _registry(SIDE) | set(names.RETIRED_NAMES)
+    not_covered = {n for n in old if names.RIGHT_ALIASES.get(n, n) not in known}
     assert not not_covered, not_covered
 
 
@@ -175,8 +268,9 @@ def test_arm_joint_registry_is_pinned():
 # 2. No literals outside the registry
 # --------------------------------------------------------------------------- #
 
-# New (registry) names, both sides: forbidden as literals everywhere.
-REGISTRY = {n for s in names.SIDES for n in _registry(s)}
+# New (registry) names, both sides: forbidden as literals everywhere. So are
+# the names the N2 export retired (a leftover mimic reference fails here).
+REGISTRY = {n for s in names.SIDES for n in _registry(s)} | set(names.RETIRED_NAMES)
 # Old names the Gripette shares with other models (reBot, the free-floating
 # Grabette scene) and with dataset feature names: forbidden in OpenArm code.
 SHARED_OLD = {"proximal", "distal", "camera", "gripper_base", "gripper_center",
@@ -221,13 +315,16 @@ ALLOWLIST = {
     ("robots/openarm/openarm_gripette_simu/examples/replay_dataset.py", "distal"): 1,
     ("robots/openarm/openarm_gripette_simu/openarm_gripette_simu/start_collision.py", "finger_tip"): 1,
     ("robots/openarm/openarm_gripette_simu/openarm_gripette_simu/start_collision.py", "thumb_tip"): 1,
-    ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "oak_l"): 1,
-    ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "camera"): 1,
+    # gen_grabette_grasp: the scene's OUTPUT names (it reads the r_grabette
+    # model through names.py since N2).
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "thumb_tip"): 1,
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "gripper_center"): 1,
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "finger_tip"): 1,
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "proximal"): 1,
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "distal"): 1,
+    # The Grabette scene test pins the scene's own names (N2).
+    **{("robots/openarm/openarm_gripette_simu/tests/test_grabette_scene.py", n): 1
+       for n in ("gripette_cam", "proximal", "distal", "finger_tip", "thumb_tip")},
     # Pins gripette_core's unprefixed default (the reBot's control frame).
     ("robots/openarm/openarm_gripette_simu/tests/test_backcompat_imports.py", "oak_l"): 1,
     # Literal pin of the arm joint order (wire contract / real driver map).
@@ -293,13 +390,14 @@ def test_no_openarm_name_literal_outside_the_registry():
 
 
 # --------------------------------------------------------------------------- #
-# 3. Snapshot regression
+# 3. The committed models ARE the export; snapshot regression
 # --------------------------------------------------------------------------- #
 
 REF = REPO / "robots/openarm/openarm_gripette_model/tests/reference"
+EXPORT = REF / "export_2026-12-03"
 # Tolerances for a run inside pytest, on ANY machine (CI: other CPU, Mesa).
 # The exact proofs are machine-independent or local: the pure-XML comparison
-# below (exact) and gate.py (bitwise, old vs new tree side by side). Numbers
+# below (exact) and model_diff.py (old vs new tree side by side). Numbers
 # here only need to catch a real model change (mm / mrad scale) without
 # flaking on rounding: placo IK moves ~1e-10 rad with its process context,
 # mesh-derived MuJoCo quantities and a 1500-step contact sim can round
@@ -307,44 +405,27 @@ REF = REPO / "robots/openarm/openarm_gripette_model/tests/reference"
 ATOL = {"repo/ik/": 1e-6, "sim/": 1e-5}
 ATOL_DEFAULT = 1e-9
 SUMMARY_RTOL, SUMMARY_ATOL = 1e-9, 1e-12
-# Attributes that carry a model NAME (the only values the rename may change).
-NAME_ATTRS = {"name", "link", "joint", "joint1", "joint2", "body1", "body2",
-              "site", "body", "target", "camera", "tendon"}
 
 
-def _walk(e, path="", out=None):
-    out = [] if out is None else out
-    out.append((path + "/" + e.tag, dict(e.attrib), (e.text or "").strip()))
-    for i, c in enumerate(e):
-        _walk(c, f"{path}/{e.tag}[{i}]", out)
-    return out
-
-
-@pytest.mark.parametrize("fname", ["robot.urdf", "robot.xml"])
-def test_model_files_differ_from_pre_rename_only_in_mapped_names(fname):
-    """Exact and machine-independent: robot.urdf / robot.xml vs the committed
-    pre-rename copies (309f158, tests/reference/model_before/). Same element
-    tree (tags, order, text, attribute keys), every attribute value identical
-    except name-carrying ones, which must be old -> new through RIGHT_ALIASES,
-    and no old name survives. This is the "geometry untouched" proof (limits,
-    efforts, inertias, axes, mimic multiplier, mesh poses...).
-    A geometry step (new Onshape export) must replace model_before on purpose."""
-    from openarm_gripette_model import OPENARM_RIGHT_DIR
-    old = _walk(ET.parse(REF / "model_before" / fname).getroot())
-    new = _walk(ET.parse(OPENARM_RIGHT_DIR / fname).getroot())
-    assert len(old) == len(new)
-    renamed = 0
-    for (po, ao, to), (pn, an, tn) in zip(old, new):
-        assert (po, to, set(ao)) == (pn, tn, set(an)), po
-        for k, v in ao.items():
-            if an[k] == v:
-                continue
-            assert k in NAME_ATTRS and names.RIGHT_ALIASES.get(v) == an[k], (po, k, v, an[k])
-            renamed += 1
-    assert renamed > 0
-    survivors = [(p, k, v) for p, a, _ in new for k, v in a.items()
-                 if k in NAME_ATTRS and v in names.RIGHT_ALIASES]
-    assert not survivors, survivors
+@pytest.mark.parametrize("model", MODELS)
+def test_committed_models_are_the_export(model):
+    """Exact and machine-independent: robot.urdf is the 2026-12-03 export
+    byte for byte (sha256 in the manifest), and robot.xml is the raw export
+    (committed copy) run through postprocess_mujoco.py, nothing else. A new
+    Onshape export must replace export_2026-12-03/ on purpose."""
+    import hashlib
+    import json
+    manifest = json.loads((EXPORT / "manifest.json").read_text())[model]
+    urdf = (MODEL_DIR / model / "robot.urdf").read_bytes()
+    assert hashlib.sha256(urdf).hexdigest() == manifest["robot.urdf"]
+    raw = (EXPORT / f"{model}.robot.xml").read_text()
+    assert hashlib.sha256(raw.encode()).hexdigest() == manifest["robot.xml"]
+    sys.path.insert(0, str(REF.parents[1]))
+    try:
+        import postprocess_mujoco
+    finally:
+        sys.path.remove(str(REF.parents[1]))
+    assert postprocess_mujoco.patch_robot_xml(raw) == (MODEL_DIR / model / "robot.xml").read_text()
 
 
 def _assert_summary_close(a, b, path=""):
@@ -371,23 +452,24 @@ def _assert_summary_close(a, b, path=""):
         assert a == b, path
 
 
-def test_snapshot_matches_the_pre_rename_reference():
+def test_snapshot_matches_the_n2_reference():
+    """FK (placo + MuJoCo), repo FK/IK, pedestal, scripted sim and compiled
+    model summary of the right model vs snapshot_n2 (taken on the 2026-12-03
+    export, task N2). The pre-N2 references (snapshot_before/after) are the
+    record of the rename only: the geometry changed since, every difference
+    is listed by model_diff.py."""
     sys.path.insert(0, str(REF))
     try:
         import snapshot
     finally:
         sys.path.remove(str(REF))
-    before_a, before_s = snapshot.load(REF / "snapshot_before")
-    after_a, after_s = snapshot.build()
-    m = names.RIGHT_ALIASES
-    # Frame ORDER in placo follows URDF joint names among siblings (urdfdom
-    # std::map); the sets must match, the order may not (see gate.py).
+    ref_a, ref_s = snapshot.load(REF / "snapshot_n2")
+    now_a, now_s = snapshot.build()
     for k in ("placo_frame_order", "repo_frame_order"):
-        assert sorted(snapshot.map_names(before_s[k], m)) == sorted(after_s[k])
-        before_s[k] = after_s[k] = None
-    mapped = {snapshot.map_key(k, m): k for k in before_a}
-    assert set(mapped) == set(after_a)
-    for k, v in after_a.items():
+        assert sorted(ref_s[k]) == sorted(now_s[k])
+        ref_s[k] = now_s[k] = None
+    assert set(ref_a) == set(now_a)
+    for k, v in now_a.items():
         atol = next((t for pre, t in ATOL.items() if k.startswith(pre)), ATOL_DEFAULT)
-        np.testing.assert_allclose(v, before_a[mapped[k]], rtol=0, atol=atol, err_msg=k)
-    _assert_summary_close(snapshot.map_names(before_s, m), after_s)
+        np.testing.assert_allclose(v, ref_a[k], rtol=0, atol=atol, err_msg=k)
+    _assert_summary_close(ref_s, now_s)

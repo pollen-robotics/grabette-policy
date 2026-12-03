@@ -26,8 +26,11 @@ reproducible only from the path it was made in; two trees run in matched
 environments are comparable anywhere. snapshot_before.{npz,json} stays as the
 human-readable record (and the tolerant pytest regression uses it).
 
-    python gate.py [OLD_REV [NEW_REV]]     # defaults: faaefc7 (pre-rename) HEAD
+    python gate.py [OLD_REV [NEW_REV]]     # defaults: faaefc7 (pre-rename) 65cbbe8
 Commit first: NEW_REV is a revision, not the working tree.
+65cbbe8 is the last rename-only revision: the 2026-12-03 export (task N2)
+changed the geometry on purpose, so the bit-identity gate cannot pass on later
+revisions; their gate is model_diff.py (every difference explained).
 """
 
 import hashlib
@@ -103,7 +106,7 @@ def run_tree(tree: Path, out_dir: Path) -> None:
 
 def main():
     old_rev = sys.argv[1] if len(sys.argv) > 1 else "faaefc7"
-    new_rev = sys.argv[2] if len(sys.argv) > 2 else "HEAD"
+    new_rev = sys.argv[2] if len(sys.argv) > 2 else "65cbbe8"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         res = {}
