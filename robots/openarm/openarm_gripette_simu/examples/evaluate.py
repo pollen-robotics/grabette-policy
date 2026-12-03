@@ -545,8 +545,8 @@ def parse_args():
                         "built-in home. Multi-arm checkpoint: every arm's joints, "
                         "concatenated in the checkpoint's arm order (logged at startup).")
     p.add_argument("--return_home", action="store_true",
-                   help="On exit (normal end, Ctrl-C or crash), after reopening the "
-                        "gripper, move the arm back to --home_joints (or the server's "
+                   help="After every episode and on exit (normal end, Ctrl-C or crash), "
+                        "after reopening the gripper, move the arm back to --home_joints (or the server's "
                         "built-in home) through the server's Reset. Straight joint-space "
                         "ramp: make sure the path is clear.")
     p.add_argument("--home_lift", type=float, default=0.05, metavar="M",
@@ -2426,7 +2426,7 @@ def main():
             action_dim //= len(arms)
             if args.async_exec:
                 raise SystemExit(f"Multi-arm checkpoint ({', '.join(arms)}): --async_exec is "
-                                 f"single-arm only; run the sync loop.")
+                                 "single-arm only; run the sync loop.")
             logger.info(f"Multi-arm checkpoint: arms {arms} (this order for --home_joints "
                         f"and --start_gripper)")
         # Cross-check the representation against the checkpoint's own width, so a
@@ -2516,10 +2516,7 @@ def main():
     # channels are closed. Hence ONE idempotent teardown that reopens and then
     # releases resources, called explicitly at the end of main() and registered
     # with atexit for the abnormal paths.
-    def _teardown():
-        if getattr(_teardown, "done", False):
-            return
-        _teardown.done = True
+    def _reopen_and_home(when):
         for g_stub, ref in zip(gripper_stubs, grip_refs):
             try:
                 g_stub.SendMotorCommand(gripper_pb2.MotorCommand(
@@ -2528,9 +2525,9 @@ def main():
                     motor1_torque_limit=float(args.grip_torque_limit),
                     motor2_torque_limit=float(args.grip_torque_limit),
                 ))
-                print(f"gripper reopened to {ref} on exit", flush=True)
+                print(f"gripper reopened to {ref} {when}", flush=True)
             except Exception as e:  # noqa: BLE001 — best-effort teardown
-                print(f"WARNING: could not reopen the gripper on exit: {e}", flush=True)
+                print(f"WARNING: could not reopen the gripper {when}: {e}", flush=True)
         if args.return_home:
             # Reset blocks until the ramp is done, so it must also run before
             # the channels close.
@@ -2538,11 +2535,19 @@ def main():
                 try:
                     resp = lift_then_reset(a_stub, arm_pb2, home, args.home_lift, args.fps)
                     if resp.success:
-                        print("arm returned home on exit", flush=True)
+                        print(f"arm returned home {when}", flush=True)
                     else:
                         print(f"WARNING: return home failed: {resp.error}", flush=True)
                 except Exception as e:  # noqa: BLE001 — best-effort teardown
-                    print(f"WARNING: could not return the arm home on exit: {e}", flush=True)
+                    print(f"WARNING: could not return the arm home {when}: {e}", flush=True)
+        _teardown.at_home = True
+
+    def _teardown():
+        if getattr(_teardown, "done", False):
+            return
+        _teardown.done = True
+        if not getattr(_teardown, "at_home", False):
+            _reopen_and_home("on exit")
         for close in ([c.stop for c in cameras]
                       + [c.close for c in arm_channels + gripper_channels]):
             try:
@@ -2589,6 +2594,7 @@ def main():
         # local action_queue).
         if policy is not None:
             policy.reset()
+        _teardown.at_home = False
 
         # Small delay for physics to settle (and for gripper to actually open)
         time.sleep(0.5)
@@ -2725,6 +2731,8 @@ def main():
                     "n_action_steps": args.n_action_steps, "fps": args.fps,
                 }) + "\n")
         results.append(result)
+        if args.return_home:
+            _reopen_and_home(f"after episode {ep + 1}")
 
         status_str = "SUCCESS" if result["success"] else "FAIL"
         logger.info(
