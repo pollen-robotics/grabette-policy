@@ -68,9 +68,11 @@ environment:
     # library looks (realism.real_ranges). The coke demos were recorded in the green-box room on the
     # same tablecloth (checked by eye), so its two sessions s1, s2 are used; s3 (another kitchen)
     # is not drawn. The can has no measured look colour (rgba above).
+    # LIBRARY ONLY (operator, 2026-12-03): a green_box look's table_rect is the red-cube room's
+    # table, estimated from the red-cube demos; 3/10 generated cans (seeds 3, 6, 9: y < -0.228)
+    # stood outside it, on the invisible colliding table. A library look shows the task.yaml table.
     look_mix:
-      green_box: {weight: 0.7, sets: [s1, s2]}
-      library: {weight: 0.3, library: true}
+      library: {weight: 1.0, library: true}
     distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [can]}
     camera_jitter_m: 0.002
     camera_rot_jitter_deg: 1.0
