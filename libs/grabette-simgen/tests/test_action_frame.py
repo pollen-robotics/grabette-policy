@@ -186,6 +186,19 @@ def generated_pair(tmp_path_factory):
     return out
 
 
+def test_pose_frame_tags(generated_pair, tmp_path):
+    """#42 S1: a P dataset carries N2's meta/pose_frame.json "P" (openarm replay reads it); a
+    camera-frame one (generated or reframed) has none (its pose channels are the camera's)."""
+    from openarm_gripette_simu.pose_frames import POSE_FRAME_FILE, dataset_pose_frame
+    assert dataset_pose_frame(generated_pair["P"]) == "P"
+    assert not (generated_pair["camera"] / POSE_FRAME_FILE).exists()
+    dst = tmp_path / "re"
+    res = CliRunner().invoke(main, ["reframe", str(generated_pair["P"]), str(dst), "--action-frame", "camera",
+                                    "--repo-id", "local/af_tag"])
+    assert res.exit_code == 0, res.output + repr(res.exception)
+    assert not (dst / POSE_FRAME_FILE).exists()
+
+
 def _actions(root):
     return simeval.dataset_episodes(root)[1][0]
 

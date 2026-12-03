@@ -175,6 +175,11 @@ def write_dataset(records: Iterable[EpisodeRecord], out_dir: Path, repo_id: str,
         "failures": failures or {},
         **arm,
     }, indent=2, default=_json_default) + "\n")
+    if action_frame == "P":
+        # the pose channels are the data pose frame P: #42 N2's sidecar, read by
+        # openarm_gripette_simu (replay_dataset, pose_frames.dataset_pose_frame)
+        from openarm_gripette_simu.pose_frames import write_pose_frame
+        write_pose_frame(out_dir, "P")
     return out_dir
 
 
@@ -214,6 +219,8 @@ def reframe_dataset(src: Path, dst: Path, action_frame: str, repo_id: str) -> di
         raise ValueError(f"{src}: episodes disagree on the pose frame or its correction")
     Y = _camera_Y(sj)
     shutil.copytree(src, dst, symlinks=False)
+    from openarm_gripette_simu.pose_frames import POSE_FRAME_FILE
+    (dst / POSE_FRAME_FILE).unlink(missing_ok=True)     # its poses are the camera's, not P (#42 N2 tag)
     from lerobot.datasets import LeRobotDataset         # opened BEFORE the rewrite (see
     ds = LeRobotDataset(repo_id=repo_id, root=dst)      # grasp_projection_convert.convert_dataset)
     n_frames, eps, change = 0, set(), 0.0
