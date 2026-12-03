@@ -47,3 +47,17 @@ for run in sys.argv[3:]:
           f"neither {len(valid) - both - len(only_pol) - len(only_ceil)}")
     print(f"  policy success on ceiling-success seeds: {both}/{sum(ceil.values())}")
     print(f"  placement = generation's stored placement on {same_pl}/{n_st} seeds")
+    # where the searched placement differs (another machine's IK solver can take another branch, Task 24):
+    # the policy's and ceiling's results on the two groups, and how far the placements are apart
+    diff = [s for s in valid if s in stored
+            and pol[s]["arm"]["placement"]["per_episode"]["placement"] != stored[s]["placement"]]
+    if diff:
+        same = [s for s in valid if s in stored and s not in diff]
+        for name, grp in (("same placement", same), ("different placement", diff)):
+            print(f"  {name}: {len(grp)} seeds, policy {sum(ok[s] for s in grp)}, ceiling {sum(ceil[s] for s in grp)}")
+        d = [{k: round(pol[s]["arm"]["placement"]["per_episode"]["placement"][k] - stored[s]["placement"][k], 4)
+              for k in stored[s]["placement"]} for s in diff]
+        for k in d[0]:
+            v = sorted(abs(x[k]) for x in d)
+            print(f"  |delta {k}| over the {len(d)} different: changed on {sum(x > 0 for x in v)}, "
+                  f"median {v[len(v) // 2]}, max {v[-1]}")
