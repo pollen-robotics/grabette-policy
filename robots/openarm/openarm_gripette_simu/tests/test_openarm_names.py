@@ -173,7 +173,7 @@ def test_registry_sides_are_consistent():
 def _registry(side):
     return ({names.BASE_LINK} | set(names.joints(side)) | set(names.frames(side))
             | set(names.links(side)) | set(names.frame_joints(side))
-            | set(names.cameras(side)))
+            | set(names.cameras(side)) | {names.control_frame(side)})
 
 
 def test_aliases_map_onto_the_registry():

@@ -18,14 +18,17 @@ from openarm_gripette_model import control_frame, names
 
 SIDE = "r"
 
-# Gripette frames, OpenArm spelling. OAKL_FRAME keeps its historical name: it
-# is the SLAM / control frame (the left depth camera, `r_dcam_left`).
-# Kinematics applies CONTROL_OFFSET on top of it (see OPENARM_SPEC), so
-# forward()/inverse() on CONTROL_FRAME mean the data pose frame P.
+# Gripette frames, OpenArm spelling. CONTROL_FRAME is the VIRTUAL control
+# frame P (`r_control`, not in the URDF): DEPTH_CAMERA_FRAME (`r_dcam_left`,
+# the Orbbec left eye, a model frame) composed with CONTROL_OFFSET, resolved
+# by gripette_core (see OPENARM_SPEC). forward()/inverse() on CONTROL_FRAME
+# mean P; forward() on DEPTH_CAMERA_FRAME is the raw eye. OAKL_FRAME keeps its
+# historical name as an alias of the control frame.
 CAMERA_FRAME = names.camera_frame(SIDE)
 GRIPPER_FRAME = names.gripper_frame(SIDE)
-OAKL_FRAME = names.control_frame(SIDE)
-CONTROL_FRAME = OAKL_FRAME
+DEPTH_CAMERA_FRAME = names.depth_camera_frame(SIDE)
+CONTROL_FRAME = names.control_frame(SIDE)
+OAKL_FRAME = CONTROL_FRAME
 # T_dcamleft_P: the ONE calibrated offset (openarm_gripette_model.control_frame).
 CONTROL_OFFSET = tuple(tuple(row) for row in control_frame.offset_matrix(SIDE))
 
@@ -55,6 +58,7 @@ OPENARM_SPEC = ArmSpec(
     camera_frame=CAMERA_FRAME,
     gripper_frame=GRIPPER_FRAME,
     control_frame=CONTROL_FRAME,
+    control_base_frame=DEPTH_CAMERA_FRAME,
     control_offset=CONTROL_OFFSET,
 )
 

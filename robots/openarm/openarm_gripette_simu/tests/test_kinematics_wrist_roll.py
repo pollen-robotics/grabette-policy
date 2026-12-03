@@ -15,6 +15,7 @@ from openarm_gripette_model import OPENARM_LEFT_XML, OPENARM_RIGHT_XML, names
 from openarm_gripette_simu.kinematics import (
     ARM_JOINT_NAMES,
     CONTROL_FRAME,
+    DEPTH_CAMERA_FRAME,
     WRIST_ROLL,
     ROLL_IK_LIMIT,
     Kinematics,
@@ -72,17 +73,16 @@ def _mujoco_site_pose(model, data, q, site, joints=ARM_JOINT_NAMES):
 
 
 def _placo_site_pose(kin, q):
-    """Placo pose of the control frame's SITE (r_dcam_left), without the
-    control offset P that Kinematics.forward(frame=CONTROL_FRAME) applies."""
-    kin.forward(q, frame=CONTROL_FRAME)
-    return kin.robot.get_T_world_frame(CONTROL_FRAME).copy()
+    """Placo pose of the control frame's base frame (r_dcam_left, RAW: the
+    virtual CONTROL_FRAME is that frame . offset P)."""
+    return kin.forward(q, frame=DEPTH_CAMERA_FRAME)
 
 
 def test_fk_matches_mujoco(kin, mj):
     model, data = mj
     for q in _random_configs(model, 20, seed=0):
         T_placo = _placo_site_pose(kin, q)
-        T_mj = _mujoco_site_pose(model, data, q, CONTROL_FRAME)
+        T_mj = _mujoco_site_pose(model, data, q, DEPTH_CAMERA_FRAME)
         pos_err = np.linalg.norm(T_placo[:3, 3] - T_mj[:3, 3])
         rot_err = _rot_err_deg(T_placo[:3, :3], T_mj[:3, :3])
         assert pos_err < 0.5e-3, f"q={q}: pos err {pos_err * 1e3:.2f} mm"
@@ -157,7 +157,7 @@ def test_wrist_roll_matches_real_arm(kin, mj, source):
     if source == "placo":
         T0, T1 = (kin.forward(q, frame=CONTROL_FRAME) for q in (home, rolled))
     else:
-        T0, T1 = (_mujoco_site_pose(model, data, q, CONTROL_FRAME) for q in (home, rolled))
+        T0, T1 = (_mujoco_site_pose(model, data, q, DEPTH_CAMERA_FRAME) for q in (home, rolled))
     axis = _roll_axis_in_frame(T0, T1)
     assert axis[1] < -0.95, f"+roll rotates the control frame about {axis.round(2)} (expected ~[0, -1, 0])"
 
@@ -209,7 +209,7 @@ def test_left_wrist_roll_mirrors_the_right_model():
         data = mujoco.MjData(model)
         rolled = home.copy()
         rolled[ROLL_IDX] = 0.1
-        T0, T1 = (_mujoco_site_pose(model, data, q, names.control_frame(side),
+        T0, T1 = (_mujoco_site_pose(model, data, q, names.depth_camera_frame(side),
                                     joints=names.arm_joints(side)) for q in (home, rolled))
         R = T1[:3, :3] @ T0[:3, :3].T              # world-frame rotation
         a = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])

@@ -59,7 +59,7 @@ MOUNT_CHANGES = {
 }
 # Sites whose pose in their body changes, with the reason.
 SITE_CHANGES = {
-    names.control_frame(SIDE): "Orbbec Gemini replaces the OAK; upside down per convention, at the "
+    names.depth_camera_frame(SIDE): "Orbbec Gemini replaces the OAK; upside down per convention, at the "
                    "Grabette lens opening",
     F["dcam_right"]: "Orbbec Gemini replaces the OAK (see r_dcam_left)",
     names.tip_frames(SIDE)[0]: "distal mount (new distal part)",
@@ -199,11 +199,11 @@ def compare(o, of, n, nf):
 
     # 5. Consequences (reported, explained by 1-4): world FK at the gripper.
     for f in (L("link5"), L("link6"), L("link7"), names.camera_frame(SIDE),
-              names.gripper_frame(SIDE), names.tip_frames(SIDE)[1], names.control_frame(SIDE)):
+              names.gripper_frame(SIDE), names.tip_frames(SIDE)[1], names.depth_camera_frame(SIDE)):
         errs = [pose_err(a, b) for a, b in zip(o[f"mj/{f}"], n[f"mj/{f}"])]
         mm, deg = max(e[0] for e in errs), max(e[1] for e in errs)
         why = ("unchanged" if mm < POS_TOL * 1e3 and deg < ROT_TOL else
-               "follows from the mounts above (r_link6/r_link7)" if f != names.control_frame(SIDE) else
+               "follows from the mounts above (r_link6/r_link7)" if f != names.depth_camera_frame(SIDE) else
                "mounts + Orbbec")
         if f == L("link5") and why != "unchanged":
             why = "UNEXPLAINED: upstream of every change"

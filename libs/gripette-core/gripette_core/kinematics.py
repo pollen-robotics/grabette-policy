@@ -65,13 +65,17 @@ class ArmSpec:
         camera_frame, gripper_frame, control_frame: the model's spelling of
             the Gripette camera, palm (gripper_center) and SLAM/control
             (oak_l) frames. Default to the unprefixed module constants.
-        control_offset: optional fixed 4x4 transform (nested sequences,
-            metres) T_controlframe_P from the model frame `control_frame` to
-            the actual control pose P (a calibration that is not in the CAD,
-            e.g. the OpenArm's data pose frame on its depth camera). When
-            set, forward()/inverse() on `control_frame` mean P: forward
-            returns T_world_frame @ offset, inverse takes a P target. None =
-            identity (the reBot: its control frame is a model frame).
+        control_base_frame, control_offset: optional. When set, the control
+            frame is VIRTUAL: `control_frame` is a name that is NOT in the
+            URDF, resolved as the model frame `control_base_frame` composed
+            with the fixed 4x4 `control_offset` (metres, T_base_P: a
+            calibration that is not in the CAD, e.g. the OpenArm's data pose
+            frame P on its depth camera). forward()/inverse() on
+            `control_frame` then mean P, while forward() on
+            `control_base_frame` stays RAW (two names, two poses: the offset
+            can never be applied twice). Both None (the reBot): the control
+            frame is a model frame, no offset. The offset is stored as a
+            tuple of tuples, so the spec stays hashable.
     """
     model_dir: str
     joint_names: tuple[str, ...]
@@ -81,7 +85,19 @@ class ArmSpec:
     camera_frame: str = CAMERA_FRAME
     gripper_frame: str = GRIPPER_FRAME
     control_frame: str = CONTROL_FRAME
-    control_offset: tuple | None = None
+    control_base_frame: str | None = None
+    control_offset: tuple[tuple[float, ...], ...] | None = None
+
+    def __post_init__(self):
+        if (self.control_base_frame is None) != (self.control_offset is None):
+            raise ValueError("ArmSpec: control_base_frame and control_offset go together")
+        if self.control_offset is not None:
+            off = tuple(tuple(float(v) for v in row) for row in self.control_offset)
+            if len(off) != 4 or any(len(r) != 4 for r in off):
+                raise ValueError("ArmSpec.control_offset must be 4x4")
+            object.__setattr__(self, "control_offset", off)   # frozen: coerce once
+            if self.control_frame == self.control_base_frame:
+                raise ValueError("ArmSpec: the virtual control frame needs its own name")
 
 
 class Kinematics:
@@ -147,16 +163,19 @@ class Kinematics:
         # so targets given in other frames can be converted to a camera target.
         T_grip = self.robot.get_T_world_frame(spec.gripper_frame)
         self._T_grip_to_cam = np.linalg.inv(T_grip) @ T_cam
-        # The control pose P = control_frame @ control_offset (identity if
-        # unset), so a control target converts to a camera target through P.
-        # None stays None (not eye(4)) so an arm without an offset computes
-        # exactly what it did before the offset existed.
+        # The control pose: a model frame, or (virtual control frame) P =
+        # control_base_frame @ control_offset. A control target converts to a
+        # camera target through it. No offset: the same code path as before
+        # the offset existed (bit-identical for the reBot).
         self._control_offset = (None if spec.control_offset is None
                                 else np.array(spec.control_offset, dtype=float))
-        T_oakl = self.robot.get_T_world_frame(spec.control_frame)
-        if self._control_offset is not None:
-            T_oakl = T_oakl @ self._control_offset
-        self._T_oakl_to_cam = np.linalg.inv(T_oakl) @ T_cam
+        self._T_oakl_to_cam = np.linalg.inv(self._world_control()) @ T_cam
+
+    def _world_control(self) -> np.ndarray:
+        """World pose of the control frame at the current robot state."""
+        if self._control_offset is None:
+            return self.robot.get_T_world_frame(self.spec.control_frame).copy()
+        return self.robot.get_T_world_frame(self.spec.control_base_frame) @ self._control_offset
 
     def forward(self, joint_positions: np.ndarray, frame: str | None = None) -> np.ndarray:
         """Compute a frame's pose from arm joint positions.
@@ -165,8 +184,9 @@ class Kinematics:
             joint_positions: array of arm joint angles (rad), one per
                 `spec.joint_names`, in that order.
             frame: frame name to compute FK for (default: the spec's
-                control frame). The control frame returns the control pose
-                P, i.e. with `spec.control_offset` applied.
+                control frame). A virtual control frame returns P (base
+                frame @ offset); every model frame, the base one included,
+                returns its RAW pose.
 
         Returns:
             4x4 homogeneous transform (world -> frame).
@@ -175,10 +195,9 @@ class Kinematics:
             frame = self.spec.control_frame
         self._set_arm_joints(joint_positions)
         self.robot.update_kinematics()
-        T = self.robot.get_T_world_frame(frame).copy()
-        if frame == self.spec.control_frame and self._control_offset is not None:
-            T = T @ self._control_offset
-        return T
+        if frame == self.spec.control_frame:
+            return self._world_control()
+        return self.robot.get_T_world_frame(frame).copy()
 
     def inverse(
         self,
@@ -195,8 +214,8 @@ class Kinematics:
                 `spec.joint_names`. If None, uses the robot's current state.
             n_iter: number of solver iterations.
             frame: which frame to target: the spec's camera, gripper or
-                   control frame (default: control; a control target is the
-                   pose P, see `spec.control_offset`). Non-camera targets are
+                   control frame (default: control; for a virtual control
+                   frame the target is P). Non-camera targets are
                    converted to camera targets internally. Any other name
                    raises ValueError: it used to be solved silently as a
                    CAMERA target (wrong IK for a stale spelling).

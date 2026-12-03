@@ -31,19 +31,12 @@ from gripette_core.rotation import rotation_matrix_to_6d  # noqa: E402
 # --------------------------------------------------------------------------- #
 
 def _openarm_spec():
-    m = pytest.importorskip("openarm_gripette_model")
-    from openarm_gripette_model import control_frame, names
-    # Side-prefixed OpenArm names (issue #42), frames included, and the
-    # control offset P the OpenArm's real server uses (task N2).
-    return ArmSpec(
-        control_offset=control_frame.offset_matrix("r"),
-        model_dir=str(m.OPENARM_RIGHT_DIR),
-        joint_names=names.arm_joints("r"),
-        masked_dofs=names.gripper_joints("r"),
-        camera_frame=names.camera_frame("r"),
-        gripper_frame=names.gripper_frame("r"),
-        control_frame=names.control_frame("r"),
-    ), np.array([0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0])
+    # THE OpenArm binding (side-prefixed names, the virtual control frame P
+    # with its offset): exactly what the real and sim servers use, so this
+    # test cannot drift from it (N2 review Minor 3).
+    k = pytest.importorskip("openarm_gripette_simu.kinematics")
+    hash(k.OPENARM_SPEC)        # frozen + tuples: hashable
+    return k.OPENARM_SPEC, np.array([0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0])
 
 
 def _rebot_spec():

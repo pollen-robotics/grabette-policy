@@ -13,6 +13,10 @@ export. Two conventions are pinned here:
     command (the arm applies the same offset).
     uv run pytest robots/openarm/openarm_gripette_simu/tests/test_grabette_scene.py
 """
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import mujoco
@@ -67,6 +71,30 @@ def test_finger_geometry_is_unchanged(scene, q, gap_mm):
     """Tip gap measured on the OAK-era scene (65cbbe8) and on the 2026-12-03
     regeneration: identical (finger kinematics untouched by the export)."""
     assert _tip_gap_mm(scene, *q) == pytest.approx(gap_mm, abs=0.01)
+
+
+def _find_export():
+    for p in SCENE.resolve().parents:
+        d = p / "onshape_exports/2026-12-03/r_grabette/mjcf"
+        if (d / "robot.xml").exists():
+            return d
+    return None
+
+
+@pytest.mark.skipif(_find_export() is None, reason="frozen r_grabette export not on this machine")
+def test_regenerating_reproduces_the_committed_scene(tmp_path):
+    """gen_grabette_grasp.py, run with its DEFAULT model path (it must resolve
+    from a worktree too), rebuilds exactly the committed scene (comments
+    ignored)."""
+    out = tmp_path / "scene.xml"
+    env = {k: v for k, v in os.environ.items() if k != "GRABETTE_RIGHT_DIR"}
+    env.update(GRABETTE_SCENE_OUT=str(out), OMP_NUM_THREADS="1")
+    subprocess.run([sys.executable, str(SCENE.parent / "gen_grabette_grasp.py")],
+                   check=True, env=env, cwd=tmp_path, capture_output=True)
+
+    def canon(path):
+        return ET.canonicalize(from_file=str(path), with_comments=False, strip_text=True)
+    assert canon(out) == canon(SCENE)
 
 
 def test_scene_root_is_the_arm_control_pose(scene):

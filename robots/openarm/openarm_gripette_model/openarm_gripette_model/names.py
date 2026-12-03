@@ -87,8 +87,8 @@ def links(side: str) -> tuple[str, ...]:
 
 def cameras(side: str) -> tuple[str, ...]:
     """MuJoCo <camera> elements of the arm: the rendered Gripette camera.
-    Not in robot.xml: injected at load time at the `camera` frame (see
-    gripette_sim.simulation._load_model), so Onshape does not produce it."""
+    Not an Onshape name: postprocess_mujoco.py inserts it at the `camera`
+    site (gripette_sim's loader would inject the same one if absent)."""
     return (_p(side, "gripette_cam"),)
 
 
@@ -103,9 +103,20 @@ def camera_frame(side: str) -> str:
     return _p(side, "camera")
 
 
-def control_frame(side: str) -> str:
-    """THE control frame (SLAM / policy / IK target): the left depth camera."""
+def depth_camera_frame(side: str) -> str:
+    """The Orbbec left eye (`<side>_dcam_left`), a MODEL frame (URDF frame
+    link, MJCF site). FK/IK on it are raw: no offset."""
     return _p(side, "dcam_left")
+
+
+def control_frame(side: str) -> str:
+    """THE control frame P (SLAM / policy / IK target): a VIRTUAL frame,
+    `<side>_control`, NOT in the URDF/MJCF. It is depth_camera_frame(side)
+    composed with the calibrated offset of `control_frame.py`; gripette_core
+    resolves it (ArmSpec.control_base_frame + control_offset). A distinct
+    name, so a raw dcam_left pose and P can never be confused (a caller that
+    applied the offset to an already-offset pose would be off by ~14 mm)."""
+    return _p(side, "control")
 
 
 def gripper_frame(side: str) -> str:

@@ -33,8 +33,9 @@ body->body transforms come from MuJoCo FK at q=0. Collision is enabled ONLY on t
 two soft tips. Writes grabette_grasp_v2.xml next to grabette_grasp.xml (comments
 of the old scene kept); compare, then move it over grabette_grasp.xml.
 
-The model dir defaults to onshape_exports/2026-12-03/r_grabette/mjcf next to
-this repo; point GRABETTE_RIGHT_DIR at it otherwise. The scene loads its meshes
+The model dir defaults to onshape_exports/2026-12-03/r_grabette/mjcf, found
+in the first parent directory that has it (main checkout or worktree); point
+GRABETTE_RIGHT_DIR at it otherwise. GRABETTE_SCENE_OUT overrides the output. The scene loads its meshes
 from scenes/assets/grabette_right/, a copy of that model's assets/*.stl: after a
 model re-export, copy the new STLs there too.
 """
@@ -47,13 +48,23 @@ from pathlib import Path
 
 from openarm_gripette_model import control_frame, names
 
-HERE = Path(__file__).parent
-GR = Path(os.environ.get(
-    "GRABETTE_RIGHT_DIR",
-    HERE.parents[4] / "onshape_exports/2026-12-03/r_grabette/mjcf",
-))
+HERE = Path(__file__).resolve().parent
+EXPORT_REL = "onshape_exports/2026-12-03/r_grabette/mjcf"
+
+
+def default_model_dir() -> Path:
+    """The frozen export next to the repo, found by walking up from here, so
+    it resolves from the main checkout AND from a git worktree nested in it
+    (.claude/worktrees/<name>/...)."""
+    for p in HERE.parents:
+        if (p / EXPORT_REL / "robot.xml").exists():
+            return p / EXPORT_REL
+    raise FileNotFoundError(f"no {EXPORT_REL}/robot.xml above {HERE}; set GRABETTE_RIGHT_DIR")
+
+
 OLD = HERE / "grabette_grasp.xml"
-OUT = HERE / "grabette_grasp_v2.xml"
+# Output path (default next to the scene, to compare before moving it over).
+OUT = Path(os.environ.get("GRABETTE_SCENE_OUT", HERE / "grabette_grasp_v2.xml"))
 SIDE = "r"
 # The model's names (shared spelling with the OpenArm Gripette frames)...
 PROX_J, DIST_J = names.gripper_joints(SIDE)
@@ -62,6 +73,7 @@ FINGER_TIP, THUMB_TIP = names.tip_frames(SIDE)
 SCENE_SITES = {THUMB_TIP: "thumb_tip", names.gripper_frame(SIDE): "gripper_center",
                FINGER_TIP: "finger_tip"}
 
+GR = Path(os.environ["GRABETTE_RIGHT_DIR"]) if "GRABETTE_RIGHT_DIR" in os.environ else default_model_dir()
 m = mujoco.MjModel.from_xml_path(str(GR / "robot.xml"))
 d = mujoco.MjData(m); mujoco.mj_forward(m, d)
 def q_of(R): q=np.zeros(4); mujoco.mju_mat2Quat(q,R.reshape(9)); return q
@@ -83,7 +95,7 @@ DIST = m.body(m.joint(DIST_J).bodyid[0]).name
 # The root: P = dcam_left . T_dcamleft_P (control_frame.offset_matrix).
 T_off = np.array(control_frame.offset_matrix(SIDE))
 off = (T_off[:3, 3], q_of(T_off[:3, :3]))
-ROOT_to_P = mul(*spose(names.control_frame(SIDE)), *off)
+ROOT_to_P = mul(*spose(names.depth_camera_frame(SIDE)), *off)
 grip_in_root = rel(bpose(GRIP), ROOT_to_P)
 cam_in_grip = rel(spose(names.camera_frame(SIDE)), bpose(GRIP))
 # MuJoCo cameras view along -z; the model's camera site has +z as optical axis.

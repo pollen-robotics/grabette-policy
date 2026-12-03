@@ -135,6 +135,10 @@ def _repo_fk_ik(arm_q_sets, rng):
     frames = list(kin.robot.frame_names())
     for f in frames:
         out[f"fk/{f}"] = np.stack([kin.forward(q, frame=f) for q in arm_q_sets])
+    # The CONTROL pose (forward's default frame), under its own key: since N2
+    # it is the virtual frame P (dcam_left . offset), not a URDF frame, and
+    # fk/<dcam_left> above is the raw eye. Before N2 it was the oak_l frame.
+    out["fk_control_pose"] = np.stack([kin.forward(q) for q in arm_q_sets])
 
     # IK targets: FK of random arm configs, for the three frames IK accepts.
     lo = np.array([kin.robot.get_joint_limits(n)[0] for n in K.ARM_JOINT_NAMES])

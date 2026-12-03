@@ -2,8 +2,10 @@
 
 P is not a model frame: the 2026-12-03 export has the Orbbec left eye
 (`r_dcam_left`) and the calibrated offset lives in ONE place
-(openarm_gripette_model.control_frame), applied by the kinematics, so the sim
-and real servers serve P. GATE: P must reproduce the hand-edited `oak_l` of
+(openarm_gripette_model.control_frame). P has its own VIRTUAL name
+(names.control_frame = `r_control`, not in the URDF), resolved by gripette_core
+from the base frame + offset, so the sim and real servers serve P, and FK on
+`r_dcam_left` stays the raw eye (no double offset possible). GATE: P must reproduce the hand-edited `oak_l` of
 branch fix/gripette-control-frame-orbbec (975de17, not merged), both expressed
 in the wrist pitch link (r_link7 = old j8_a_2_step), within 0.01 mm / 0.001 deg.
     uv run pytest robots/openarm/openarm_gripette_simu/tests/test_control_frame_P.py
@@ -15,7 +17,8 @@ from openarm_gripette_model import OPENARM_RIGHT_XML, control_frame, names
 from scipy.spatial.transform import Rotation
 
 from openarm_gripette_simu.kinematics import (
-    CAMERA_FRAME, CONTROL_FRAME, CONTROL_OFFSET, OPENARM_SPEC, Kinematics)
+    CAMERA_FRAME, CONTROL_FRAME, CONTROL_OFFSET, DEPTH_CAMERA_FRAME, OPENARM_SPEC,
+    Kinematics)
 
 LINK7 = names.link("r", "link7")
 
@@ -59,7 +62,7 @@ def _mujoco_link7_P():
     d = mujoco.MjData(m)
     mujoco.mj_kinematics(m, d)
     link7 = _T(d.body(LINK7).xpos, d.body(LINK7).xmat.reshape(3, 3))
-    site = _T(d.site(CONTROL_FRAME).xpos, d.site(CONTROL_FRAME).xmat.reshape(3, 3))
+    site = _T(d.site(DEPTH_CAMERA_FRAME).xpos, d.site(DEPTH_CAMERA_FRAME).xmat.reshape(3, 3))
     return np.linalg.inv(link7) @ site @ np.array(CONTROL_OFFSET)
 
 
@@ -83,15 +86,49 @@ def test_control_pose_in_the_wrist_camera_is_the_rig_P(kin):
     is unchanged by the export)."""
     T = np.linalg.inv(kin.forward(QS[1], frame=CAMERA_FRAME)) @ kin.forward(QS[1])
     mm, deg = _err(T, T_CAM_P)
-    assert mm < 0.01 and deg < 0.01, f"{mm:.4f} mm, {deg:.4f} deg"
+    assert mm <= 0.01 and deg <= 0.001, f"{mm:.5f} mm, {deg:.5f} deg"
+
+
+def test_control_and_raw_frames_are_distinct_names():
+    """P has its own name, absent from the URDF/MJCF; dcam_left is a model frame."""
+    assert CONTROL_FRAME == names.control_frame("r") != DEPTH_CAMERA_FRAME
+    assert DEPTH_CAMERA_FRAME == names.depth_camera_frame("r") in names.frames("r")
+    assert CONTROL_FRAME not in names.frames("r")
+    text = OPENARM_RIGHT_XML.read_text() + OPENARM_RIGHT_XML.with_suffix(".urdf").read_text()
+    assert f'"{CONTROL_FRAME}"' not in text
+    assert OPENARM_SPEC.control_base_frame == DEPTH_CAMERA_FRAME
+
+
+@pytest.mark.parametrize("q", QS, ids=["zero", "q1", "q2"])
+def test_raw_dcam_left_is_the_urdf_frame(kin, q):
+    """forward(r_dcam_left) is the URDF frame itself, no offset."""
+    T = kin.forward(q, frame=DEPTH_CAMERA_FRAME)
+    np.testing.assert_array_equal(T, kin.robot.get_T_world_frame(DEPTH_CAMERA_FRAME))
+    # ... and the URDF frame is the MJCF site (export rounding < 0.01 mm).
+    m = mujoco.MjModel.from_xml_path(str(OPENARM_RIGHT_XML))
+    d = mujoco.MjData(m)
+    for n, v in zip(OPENARM_SPEC.joint_names, q):
+        d.joint(n).qpos[0] = v
+    mujoco.mj_kinematics(m, d)
+    site = _T(d.site(DEPTH_CAMERA_FRAME).xpos, d.site(DEPTH_CAMERA_FRAME).xmat.reshape(3, 3))
+    mm, deg = _err(T, site)
+    assert mm < 0.01 and deg < 0.01
 
 
 def test_the_offset_is_applied_once_on_the_control_frame_only(kin):
-    """forward(control) = raw dcam_left . offset; other frames are raw."""
+    """forward(control) = raw dcam_left . offset, exactly once: IK to P then
+    the raw frame . offset lands on P, while the raw frame itself is ~14 mm
+    away (what a doubled or missing offset would show)."""
     q = QS[1]
     P = kin.forward(q)
-    raw = kin.robot.get_T_world_frame(CONTROL_FRAME)
+    raw = kin.forward(q, frame=DEPTH_CAMERA_FRAME)
     np.testing.assert_allclose(P, raw @ np.array(CONTROL_OFFSET), atol=1e-12)
+    assert 13.0 < _err(raw, P)[0] < 15.0
+    sol = kin.inverse(P, current_joint_positions=QS[1] + 0.05, n_iter=300)
+    mm, _ = _err(kin.forward(sol, frame=DEPTH_CAMERA_FRAME) @ np.array(CONTROL_OFFSET), P)
+    assert mm < 0.5
+    doubled = kin.forward(sol) @ np.array(CONTROL_OFFSET)
+    assert _err(doubled, P)[0] > 10.0
     assert OPENARM_SPEC.control_offset == CONTROL_OFFSET
     t_mm, rv_deg = control_frame.offset_mm_deg("r")
     np.testing.assert_allclose(np.array(CONTROL_OFFSET)[:3, 3] * 1e3, t_mm, atol=1e-9)

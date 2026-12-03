@@ -18,7 +18,7 @@ from openarm_gripette_simu.kinematics import (
 
 HOME = np.array([0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0])
 # The pre-#42 spelling of the control frame.
-OLD_CONTROL = next(k for k, v in names.RIGHT_ALIASES.items() if v == names.control_frame("r"))
+OLD_CONTROL = next(k for k, v in names.RIGHT_ALIASES.items() if v == names.depth_camera_frame("r"))
 
 
 @pytest.fixture(scope="module")
