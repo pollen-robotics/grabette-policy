@@ -150,10 +150,25 @@ def test_real_driver_joint_map_is_unchanged():
     still read r_arm_pitch=joint_1 ... r_wrist_pitch=joint_7 (driver order)."""
     pytest.importorskip("lerobot")
     from openarm_gripette.grpc_server_real import DEFAULT_ARM_JOINT_MAP
-    assert DEFAULT_ARM_JOINT_MAP == [f"{n}=joint_{i + 1}"
-                                     for i, n in enumerate(names.arm_joints("r"))]
-    assert [m.split("=")[1] for m in DEFAULT_ARM_JOINT_MAP] == [
-        f"joint_{i}" for i in range(1, 8)]
+    # Pinned LITERALLY (not derived from the registry): this is the mapping
+    # onto the real motors, so the registry itself must not be able to move it.
+    assert DEFAULT_ARM_JOINT_MAP == [
+        "r_arm_pitch=joint_1",
+        "r_arm_roll=joint_2",
+        "r_arm_yaw=joint_3",
+        "r_elbow=joint_4",
+        "r_wrist_yaw=joint_5",
+        "r_wrist_roll=joint_6",
+        "r_wrist_pitch=joint_7",
+    ]
+
+
+def test_arm_joint_registry_is_pinned():
+    """The arm joint names and ORDER are the servicers' wire contract and the
+    real driver's mapping (joint_1..joint_7): pinned literally."""
+    assert names.arm_joints("r") == (
+        "r_arm_pitch", "r_arm_roll", "r_arm_yaw", "r_elbow",
+        "r_wrist_yaw", "r_wrist_roll", "r_wrist_pitch")
 
 
 # --------------------------------------------------------------------------- #
@@ -215,6 +230,9 @@ ALLOWLIST = {
     ("robots/openarm/openarm_gripette_simu/scenes/gen_grabette_grasp.py", "distal"): 1,
     # Pins gripette_core's unprefixed default (the reBot's control frame).
     ("robots/openarm/openarm_gripette_simu/tests/test_backcompat_imports.py", "oak_l"): 1,
+    # Literal pin of the arm joint order (wire contract / real driver map).
+    **{("robots/openarm/openarm_gripette_simu/tests/test_backcompat_imports.py", j): 1
+       for j in names.arm_joints("r")},
     # Snapshot output key label ("camera" IK target tag), not a model lookup.
     ("robots/openarm/openarm_gripette_model/tests/reference/ik_worker.py", "camera"): 1,
     # Grabette model MESH name (its soft fingertip), not an OpenArm body.

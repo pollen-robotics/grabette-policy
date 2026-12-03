@@ -59,6 +59,12 @@ def test_arm_joint_names_stay_a_seven_element_list():
 
     assert isinstance(ARM_JOINT_NAMES, list)
     assert ARM_JOINT_NAMES == list(names.arm_joints("r"))
+    # Pinned literally, not only against the registry (review I2): the order
+    # is the wire contract and the real driver's joint_1..joint_7 mapping.
+    assert ARM_JOINT_NAMES == [
+        "r_arm_pitch", "r_arm_roll", "r_arm_yaw", "r_elbow",
+        "r_wrist_yaw", "r_wrist_roll", "r_wrist_pitch",
+    ]
 
 
 def test_masked_dofs_are_declared():
