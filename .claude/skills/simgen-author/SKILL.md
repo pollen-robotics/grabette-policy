@@ -5,52 +5,106 @@ description: Use when asked to create a new simgen (grabette-simgen) sim task fr
 
 # simgen-author: a new sim task from a Grabette dataset
 
-Status: written from the design (spec section 5.7) and the red-cube task; **not yet tried on a
-second task**. Report anything that does not work as written.
+Status: written from the design (spec section 5.7) and the red-cube task, then corrected after a
+first trial on `grab_coke_can` (2026-12). The look fallbacks (`--single-episode`,
+`--split-sessions`) and the off-table check need `feat/simgen-realism-generic` and
+`fix/simgen-check-visible-table`. Report anything that does not work as written.
 
-Read `libs/grabette-simgen/README.md` first (install, rendering, commands), and use
-`grabette_simgen/tasks/red_cube_green_tray/task.yaml` as the reference task.
+Read `libs/grabette-simgen/README.md` first (rendering, commands), and use
+`libs/grabette-simgen/grabette_simgen/tasks/red_cube_green_tray/task.yaml` as the reference task.
+Tasks live in `libs/grabette-simgen/grabette_simgen/tasks/<name>` (`$T` below). Install with
+`uv sync --package grabette-simgen --extra test` (`--all-packages` builds the robot's CAN driver,
+which simgen does not need and which can fail to build).
 
 ## Scope
 
 simgen's solver has two skills, `pick` and `place`: it covers "take an object and put it in or on
-another". Anything else (stacking several objects, opening, pouring, pushing) needs new skills in
-the engine. **Stop and ask the operator**; do not write engine code.
+another". Anything else (pick only, stacking, opening, pouring, pushing) needs engine work.
+**Stop and ask the operator**; do not write engine code.
+
+Test it in step 1: plot the proximal angle (`observation.state[:, 0]`) per episode. Pick and place
+closes then re-opens; a close with no re-opening is pick only (`ground` keeps ~0 % of it).
 
 ## Inputs (ask the operator for any that is missing)
 
-- The clean dataset (CLEAN), the pre-cleaning dataset (ORIG) and the Hub repo of the raw recordings.
-- A plain description of the task and the scene: the objects, which one is moved, where it goes,
-  what counts as success, anything unusual (colours, a second table, a dark room).
+- ORIG = Hub `<user>/<name>`, raw = Hub `<user>/<name>-raw`.
+- CLEAN, the cleaned dataset, if it is not on the Hub, build it from ORIG: `remove_feature` the
+  depth / extra camera streams first (`clean_dataset.py` re-encodes every stream and crashed on
+  depth), then `policies/DiffusionPolicy/clean_dataset.py --keep_cameras right_cam0`, then
+  `python -m grabette_dataset_tools.normalize_raw --camera right_cam0 --strip_prefix right_`.
+- A plain description of the task and the scene: the objects **and what they are** (a commercial
+  product has published dimensions: ask, never estimate a size by eye from fisheye frames; it
+  was 31 mm off), which one is moved, where it goes, what counts as success.
+- `ground` downloads the frame-0 depth serially (~20 MB per episode): prefetch it with
+  `hf download <raw> --include "*/right/dcam_depth.mkv"`.
 
 ## Loop
 
-1. **Look at the data.** Read the task string in CLEAN's `meta/tasks.parquet`. Extract a few wrist
-   frames per episode (start, grasp, release) from 5-10 episodes and look at them.
-2. **Write `tasks/<name>/task.yaml`**, copied from the red-cube task:
-   - `language`: exactly the dataset's task string.
-   - `objects`: shape, size, mass, colour, `detect: {method: color}` for coloured objects. Use a
-     primitive (`box`, `cylinder`, `sphere`, `capsule`, `tray`) when it fits within about 5 mm. A shape
-     that fits no primitive needs `mesh`: `source: generate` is not implemented, so stop and ask.
+1. **Look at the data.**
+   - The task string in CLEAN's `meta/tasks.parquet`. If it is a slug (`grab-coke-can`), not an
+     instruction, ask (`normalize_raw --task` can set it).
+   - The recording units (`device_id`): an unit missing from `assets/cam0_mounts.json` uses the
+     nominal mount; note it in REPORT.
+   - Wrist frames (start, grasp, release) from 5-10 episodes. **Write the real grasp in REPORT**,
+     with frames: where the object sits in the hand (against the housing or at the fingertips),
+     which finger wraps it, the held joint angles. Step 9 compares the sim against it.
+2. **Write `$T/task.yaml`**, copied from the red-cube task:
+   - `language`: the instruction from step 1.
+   - `objects`: shape, size, mass, colour. Use a primitive (`box`, `cylinder`, `sphere`,
+     `capsule`, `tray`) when it fits within about 5 mm. A shape that fits no primitive needs
+     `mesh`: `source: generate` is not implemented, so stop and ask.
+   - `detect: {method: color}` works for **boxes only**. Without `detect:`, the object pose is
+     the midpoint of the fingertips at the grasp (~2 cm, DECISIONS §2): the sim then grasps at
+     the fingertips by construction. If the real grasp (step 1) is deeper, stop and ask.
    - `placement`: `from_grounding` (object_pose for the moved object, target_pose for the target).
    - `solver`: `pick` then `place`. `success`: `inside` or `on_top`, plus `released` and `settled`.
-   - Start with `look_mix` on the library only; add the demo looks after step 6.
-3. `simgen ground CLEAN --raw-repo <repo> --orig-root ORIG --task tasks/<name> --out tasks/<name>/grounding.json`
+   - `textures: none` until step 4; `arm_reachable` / `arm_collision_gate` as in the red-cube task.
+3. `simgen ground CLEAN --raw-repo <raw> --orig-root ORIG --task $T --out $T/grounding.json`
    (gate: >= 80 % of episodes kept). Read its summary.
-4. `simgen check tasks/<name>` (every scene compiles and settles).
-5. For a container: `simgen tray-shape tasks/<name> CLEAN`, then copy the fitted dimensions into
-   `task.yaml` with a comment saying they are estimated.
-6. `simgen style-pool tasks/<name>`, then `simgen realism build tasks/<name>`; put the sets it prints
-   into `look_mix` next to the library.
-7. `simgen replay-real tasks/<name> CLEAN` (gate: >= 80 %).
-8. `simgen solve tasks/<name> -n 20 --seed0 1000` and `--seed0 2000` (gate: >= 90 % each with the
-   floating gripper, >= 70 % with `--embodiment openarm`).
-9. **Eye check:** `simgen generate tasks/<name> -n 10 --out <dir>`, then compare its frames with real
-   frames side by side (objects, table, lighting, grasp).
-10. Write `tasks/<name>/REPORT.md` (template below).
+4. **Looks** (see "Look ladder" below): `simgen realism build $T`, then set `textures:
+   {table: from_demos, floor: from_demos}` and `look_mix`. Do not borrow another task's looks:
+   their table extent comes with them, and objects outside it float.
+5. `simgen check $T` (every scene compiles and settles, every object on the visible table).
+6. For a container: `simgen tray-shape $T CLEAN`, then copy the fitted dimensions into `task.yaml`
+   with a comment saying they are estimated.
+7. `simgen style-pool $T`, then `simgen replay-real $T CLEAN` (gate: >= 80 %).
+8. `simgen solve $T -n 20 --seed0 1000` and `--seed0 2000` (gate: >= 90 % each with the floating
+   gripper, >= 70 % with `--embodiment openarm`).
+9. **Eye check (a gate):** `simgen generate $T -n 10 --out <dir>`, then:
+   - `python .claude/skills/simgen-author/scripts/grasp_sheet.py CLEAN <dir> sheet.jpg`: real and
+     sim frames 0.5 s after the close. **The object must sit in the hand as in step 1**; if not,
+     stop (the grasp, not the look, is wrong).
+   - `python .claude/skills/simgen-author/scripts/front_view.py $T <object> <dir>/front 1 2 ... 10`:
+     wrist and third-person views. No floating object, no object through the gripper.
+   - Run `grabette_dataset_tools.grasp_projection_convert` on `<dir>`: exactly one close per
+     episode and no rotation jumps (WORKSTREAMS rule 5).
+10. Write `$T/REPORT.md` (template below).
 
 When a gate fails, fix `task.yaml` (sizes, colours, placement, randomization) and rerun from the
 failing step.
+
+## Look ladder
+
+The synthetic data's main value is diversity (other tables, rooms, lights), for transfer to other
+places; the recording room is already in the real demos. Real looks add a sim-vs-real check and a
+co-training anchor. So aim for the real scene, but never block on it:
+
+1. **Registered looks.** `simgen realism build $T` (add `--split-sessions 30` when the dataset
+   spans several days or rooms: one set per session). The build fails by itself if fewer than 5
+   episodes register or the panorama covers < 25 % of the sphere.
+2. **Single-episode look.** If 1 fails: `simgen realism build $T --single-episode` (the best
+   episode's cloth and room, no registration).
+3. **Library only.** If 2 fails too: `look_mix` on the library alone, and set the object
+   colours from the real frames.
+
+`look_mix`: name each set by its place or session, never by an object. Keep the library at
+>= 30 % of the weight, whichever level is reached. After a build, read `stats` in each set's
+`look.json` (`episodes_registered`, `pano_coverage_solid_angle`, `table_cloth_observed_frac`) and look at
+`table.png` / `panorama.jpg`: the objects must not appear in them.
+
+REPORT says which level was reached. Below level 1, recommend to the operator a mapping episode at
+the start of the next sessions (objects removed, a slow sweep of the table from 30-40 cm, then a
+slow turn on the spot); do not wait for it.
 
 ## Rules
 
@@ -66,10 +120,16 @@ failing step.
 ```markdown
 # <task name>
 
-Dataset: CLEAN / ORIG / raw repo, episodes kept by `ground` (N/M).
+Dataset: CLEAN / ORIG / raw repo, episodes kept by `ground` (N/M), recording units.
+
+## Real grasp
+- Where the object sits in the hand, which finger wraps it, held angles (frames).
 
 ## Assumptions
 - Every value in task.yaml that is estimated or guessed, and why.
+
+## Looks
+- Ladder level reached, sets and weights, build stats.
 
 ## Gates
 | Gate | Result | Threshold |
@@ -79,7 +139,9 @@ Dataset: CLEAN / ORIG / raw repo, episodes kept by `ground` (N/M).
 | style pool | | |
 | replay-real | | >= 80 % |
 | solve 1000 / 2000 | | >= 18/20 each |
-| eye check (10 episodes) | | by eye |
+| solve openarm | | >= 14/20 |
+| eye check: grasp sheet, front view | | as the real grasp |
+| after conversion: one close, no rotation jump | | 10/10 |
 
 ## Open doubts
 - What looked wrong or uncertain, with frame examples.
