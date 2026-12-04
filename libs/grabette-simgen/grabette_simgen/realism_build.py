@@ -297,10 +297,20 @@ def warp_to_ref(img: np.ndarray, R: np.ndarray, t: np.ndarray, interp=cv2.INTER_
     return cv2.remap(img, mx, my, interp, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
 
-def _register_all(eps: dict) -> tuple[int, dict, int]:
-    """(reference episode, {ep: (R, t, inliers, residual)}, number registered by SIFT)."""
+def _reference(tab: dict, dark=frozenset()) -> int:
+    """The reference episode: the most table cells, among the bright-room episodes when there
+    are any. The episodes that register are mostly lit like the reference (red cube s1 with the
+    object masks: a dark-room reference registered 38 dark of 40, and the calibration then had
+    no bright-room episode: tone +8 %, a darker panorama)."""
+    cand = [k for k in sorted(tab) if k not in dark] or sorted(tab)
+    return max(cand, key=lambda k: int(tab[k].sum()))
+
+
+def _register_all(eps: dict, dark=frozenset()) -> tuple[int, dict, int]:
+    """(reference episode, {ep: (R, t, inliers, residual)}, number registered by SIFT).
+    dark: the dark-room episodes (never the reference unless all are)."""
     tab = {k: table_like(v["mosaic"], v["count"] >= 2) for k, v in eps.items()}
-    ref = max(sorted(tab), key=lambda k: int(tab[k].sum()))
+    ref = _reference(tab, dark)
     feats = {k: _features(eps[k]["mosaic"], tab[k]) for k in sorted(eps)}
     reg = {ref: (np.eye(2), np.zeros(2), -1, 0.0)}
     for k in sorted(eps):
@@ -474,19 +484,21 @@ def rect_window(rect) -> tuple[slice, slice]:
     return slice(r0, r1), slice(c0, c1)
 
 
-def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints, single: bool = False) -> dict:
+def fuse_session(eps: dict, object_xy: dict, fallback_rect, footprints, single: bool = False,
+                 dark=frozenset()) -> dict:
     """Module doc, step 4. eps: {episode: collect_episode output}; object_xy: {episode:
     [(x, y) object / target positions in its L]} (cloth seed); fallback_rect: task.yaml's
     table [x0, x1, y0, y1]; footprints: object footprint rectangles that must stay on the
     table. single: no registration, the set is the episode with the most table cells alone
     (its own mosaic and panorama), when the episodes do not register (`set_problems`).
+    dark: the dark-room episodes (`dark_episodes`), not chosen as the reference if others exist.
     Returns table texture, rect, panorama, registration and statistics."""
     if single:
         tab = {k: table_like(v["mosaic"], v["count"] >= 2) for k, v in eps.items()}
-        ref = max(sorted(tab), key=lambda k: int(tab[k].sum()))
+        ref = _reference(tab, dark)
         reg, n_sift = {ref: (np.eye(2), np.zeros(2), -1, 0.0)}, 1
     else:
-        ref, reg, n_sift = _register_all(eps)
+        ref, reg, n_sift = _register_all(eps, dark)
     W, Wm, Ws = [], [], []
     for k in sorted(reg):
         R, t = reg[k][:2]
@@ -1003,6 +1015,11 @@ def room_split(s: Session, stride: int = 2) -> dict[int, tuple[float, float]]:
     return out
 
 
+def dark_episodes(split: dict[int, tuple[float, float]]) -> set[int]:
+    """The dark-room episodes of a room_split (room_tone's rule)."""
+    return {e for e, (band, house) in split.items() if band < ROOM_DARK_BAND and house > ROOM_DARK_HOUSING}
+
+
 def room_tone(split: dict[int, tuple[float, float]], frames: list) -> dict:
     """look.json "room" of a set from its real split (room_split) and its calibration frames
     ((episode, real band grey, sim band grey) of calibrate / _render_pass). A dark-room episode:
@@ -1202,7 +1219,9 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
         collected.update(new)
         log(f"  collected {len(collected)} episodes ({len(new)} new)")
         object_xy = {e["episode"]: [e["object_pose_L"][:2], e["target_pose_L"][:2]] for e in s.g.episodes}
-        fused = fuse_session(collected, object_xy, default_table_rect(spec), footprints, single=single)
+        split = room_split(s, stride)              # bright / dark room: the reference is a bright one
+        fused = fuse_session(collected, object_xy, default_table_rect(spec), footprints, single=single,
+                             dark=dark_episodes(split))
         del collected
         problems = set_problems(fused["stats"])
         if problems:
@@ -1239,7 +1258,7 @@ def build(task: Path, extra_groundings=(), stride: int = 2, workers: int = 1, pr
         cal = calibrate(s, spec, root, name, fused, masks, log)
         look.update(tone=cal["tone"], object_rgba=cal["object_rgba"])
         look["stats"]["calibration"] = cal["check"]
-        look["room"] = room_tone(room_split(s, stride), cal["room_frames"])
+        look["room"] = room_tone(split, cal["room_frames"])
         (d / "look.json").write_text(json.dumps(look, indent=1) + "\n")
         if preview_dir is not None:
             _preview(Path(preview_dir), name, fused)

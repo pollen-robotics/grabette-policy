@@ -206,3 +206,12 @@ def test_split_by_time():
     t = {3: 5000.0, 1: 0.0, 2: 100.0, 4: 5100.0, 5: 700.0}
     assert B.split_by_time(t, 600.0) == [[1, 2, 5], [3, 4]]
     assert B.split_by_time(t, 10_000.0) == [[1, 2, 5, 3, 4]]
+
+
+def test_reference_prefers_bright_room():
+    tab = {1: np.ones(9, bool), 2: np.ones(5, bool), 3: np.ones(7, bool)}
+    assert B._reference(tab) == 1
+    assert B._reference(tab, dark={1}) == 3
+    assert B._reference(tab, dark={1, 2, 3}) == 1                   # all dark: the most table
+    split = {1: (B.ROOM_DARK_BAND - 1, B.ROOM_DARK_HOUSING + 1), 2: (150.0, 150.0)}
+    assert B.dark_episodes(split) == {1}
