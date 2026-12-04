@@ -58,7 +58,10 @@ closes then re-opens; a close with no re-opening is pick only (`ground` keeps ~0
      the fingertips by construction. If the real grasp (step 1) is deeper, stop and ask.
    - `placement`: `from_grounding` (object_pose for the moved object, target_pose for the target).
    - `solver`: `pick` then `place`. `success`: `inside` or `on_top`, plus `released` and `settled`.
-   - `textures: none` until step 4; `arm_reachable` / `arm_collision_gate` as in the red-cube task.
+   - `textures: none` until step 4.
+   - `arm_reachable: true` and `arm_collision_gate: true`, as in the red-cube task: generation then
+     keeps only scenes an OpenArm placement reaches without collision. The episodes are still
+     rendered with the floating Grabette (the arm is only used to evaluate policies).
 3. `simgen ground CLEAN --raw-repo <raw> --orig-root ORIG --task $T --out $T/grounding.json`
    (gate: >= 80 % of episodes kept). Read its summary.
 4. **Looks** (see "Look ladder" below): `simgen realism build $T`, then set `textures:
@@ -69,7 +72,7 @@ closes then re-opens; a close with no re-opening is pick only (`ground` keeps ~0
    with a comment saying they are estimated.
 7. `simgen style-pool $T`, then `simgen replay-real $T CLEAN` (gate: >= 80 %).
 8. `simgen solve $T -n 20 --seed0 1000` and `--seed0 2000` (gate: >= 90 % each with the floating
-   gripper, >= 70 % with `--embodiment openarm`).
+   gripper; draws rejected by the arm filters are listed, not counted).
 9. **Eye check (a gate):** `simgen generate $T -n 10 --out <dir>`, then:
    - `python .claude/skills/simgen-author/scripts/grasp_sheet.py CLEAN <dir> sheet.jpg`: real and
      sim frames 0.5 s after the close. **The object must sit in the hand as in step 1**; if not,
@@ -139,7 +142,6 @@ Dataset: CLEAN / ORIG / raw repo, episodes kept by `ground` (N/M), recording uni
 | style pool | | |
 | replay-real | | >= 80 % |
 | solve 1000 / 2000 | | >= 18/20 each |
-| solve openarm | | >= 14/20 |
 | eye check: grasp sheet, front view | | as the real grasp |
 | after conversion: one close, no rotation jump | | 10/10 |
 
