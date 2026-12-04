@@ -183,6 +183,42 @@ def test_style_paired_with_scene():
     assert nearest_styles(g, list(g.style_pool), own, spec)[0] == i
 
 
+def test_pairing_without_target(monkeypatch):
+    """With no grounded target (a pick-only task), the pairing still sorts by the start ->
+    object geometry instead of returning the whole pool (grab_coke_can: a left-can scene got
+    right-can styles): the scene bootstrapped from a pool episode pairs with that episode."""
+    import grabette_simgen.grounding as grounding
+    from grabette_simgen.replay import scene_from_episode
+    from grabette_simgen.sampling import PAIR_K, nearest_styles
+    spec, g = _task()
+    monkeypatch.setattr(grounding, "grounded_target", lambda spec: (None, None))
+    i = g.style_pool[7]
+    own = scene_from_episode(spec, g.episodes[i])
+    near = nearest_styles(g, list(g.style_pool), own, spec)
+    assert len(near) == PAIR_K and near[0] == i
+    # only the start -> object vector counts: moving the tray changes nothing
+    moved = scene_from_episode(spec, g.episodes[i])
+    tname = next(n for n, p in spec.placement.items() if p.from_grounding == "target_pose")
+    moved.poses[tname] = [moved.poses[tname][0] + 0.2, moved.poses[tname][1] - 0.2, 1.0]
+    assert nearest_styles(g, list(g.style_pool), moved, spec) == near
+
+
+def test_nearest_scenes():
+    """nearest_scenes sorts candidate scenes by their pairing distance to an episode: the
+    scene bootstrapped from that episode comes first, and it is the inverse of
+    nearest_styles (the style of that episode is the nearest to that scene)."""
+    from grabette_simgen.replay import scene_from_episode
+    from grabette_simgen.sampling import nearest_scenes, nearest_styles
+    spec, g = _task()
+    rng = np.random.default_rng(3)
+    i = g.style_pool[4]
+    scenes = {s: sample_scene(spec, g, rng) for s in range(20)}
+    scenes[99] = scene_from_episode(spec, g.episodes[i])
+    order = nearest_scenes(g.episodes[i], scenes, spec)
+    assert sorted(order) == sorted(scenes) and order[0] == 99
+    assert nearest_styles(g, list(g.style_pool), scenes[order[0]], spec)[0] == i
+
+
 def test_style_keeps_distal_modes():
     """Both real distal modes are sampled (low ~0: 34/163 demos, main ~0.74)."""
     _, g = _task()

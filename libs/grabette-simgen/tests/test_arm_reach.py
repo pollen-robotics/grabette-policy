@@ -230,8 +230,8 @@ def test_solve_fails_when_redraws_run_out(monkeypatch):
 
 
 def test_style_sweep_redraws_unreachable(monkeypatch):
-    """The style-pool sweep rejects an unreachable draw and redraws with the next seed after
-    the requested ones (as generation draws the next seed)."""
+    """The style-pool sweep rejects an unreachable draw and redraws with the next spare seed
+    (the next nearest scene, style_pool.sweep)."""
     import grabette_simgen.runner as runner
     from grabette_simgen.style_pool import _sweep_one
     calls = []
@@ -242,9 +242,9 @@ def test_style_sweep_redraws_unreachable(monkeypatch):
             return None, False, {"reason": UNREACHABLE_ARM, "arm_reach": _infeasible().to_json()}
         return None, True, {"reason": None, "max_table_penetration": 0.0}
     monkeypatch.setattr(runner, "run_episode", fake)
-    r = _sweep_one((RED_CUBE, "floating", 0, [0, 1, 2], None))
-    assert calls == [0, 1, 2, 3]
-    assert [x["seed"] for x in r["runs"]] == [0, 2, 3] and all(x["ok"] for x in r["runs"])
+    r = _sweep_one((RED_CUBE, "floating", 0, [0, 1, 2], None, [7, 5]))
+    assert calls == [0, 1, 2, 7]
+    assert [x["seed"] for x in r["runs"]] == [0, 2, 7] and all(x["ok"] for x in r["runs"])
     assert [u["seed"] for u in r["unreachable"]] == [1] and r["seeds"] == [0, 1, 2]
 
 
