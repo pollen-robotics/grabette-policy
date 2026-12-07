@@ -64,6 +64,16 @@ class FakePolicy:
         return self.action.unsqueeze(0)
 
 
+class FakeClient:
+    def __init__(self, action):
+        self.action = np.asarray(action, np.float32)
+        self.obs = []
+
+    def infer(self, obs):
+        self.obs.append(obs)
+        return {"actions": np.tile(self.action, (4, 1))}
+
+
 class FakeArm:
     def __init__(self):
         self.deltas = []
@@ -94,13 +104,15 @@ class FakeCamera:
         return 0.0, 0.0
 
 
-def test_each_arm_gets_its_own_half(ev):
+@pytest.mark.parametrize("remote", [False, True])
+def test_each_arm_gets_its_own_half(ev, remote):
     from grabette_dataset_tools.grasp_projection import GraspProjection, clamp_to_command_limits
 
     eye6 = [1.0, 0, 0, 0, 1.0, 0]
     left = np.array([0.001, 0.002, 0.003, *eye6, 0.2, 0.9])
     right = np.array([-0.004, 0.005, -0.006, *eye6, 0.7, 0.1])
     policy = FakePolicy(np.concatenate([left, right]))
+    client = FakeClient(np.concatenate([left, right])) if remote else None
     proj = GraspProjection()
     arms = [{"name": n, "arm_stub": FakeArm(), "gripper_stub": FakeGripper(),
              "camera": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
@@ -113,7 +125,8 @@ def test_each_arm_gets_its_own_half(ev):
         motor1_goal=motor1_goal, motor2_goal=motor2_goal))
 
     result = ev.run_episode(
-        policy=policy, preprocessor=lambda b: b, postprocessor=lambda a: a,
+        policy=None if remote else policy, preprocessor=lambda b: b, postprocessor=lambda a: a,
+        client=client, remote_k=2, remote_img_wh=(8, 6), remote_frames=1,
         arm_stub=None, gripper_stub=None, camera=None, arms=arms,
         arm_pb2=pb2, gripper_pb2=grip_pb2, device=torch.device("cpu"),
         max_steps=3, fps=500.0, success_check_freq=1000, debug=False,
@@ -129,8 +142,16 @@ def test_each_arm_gets_its_own_half(ev):
         want = clamp_to_command_limits(*proj.decode(a[9], a[10]))[:2]
         assert np.allclose(arm["gripper_stub"].goals[0], want, atol=1e-6)
 
-    batch = policy.batches[0]
     want_state = [*proj.encode(0.1, 0.2), *proj.encode(0.5, 0.6)]
+    if remote:
+        assert len(client.obs) == 2  # 3 steps, 2 actions kept per reply
+        obs = client.obs[0]
+        assert np.allclose(obs["observation.state"], want_state, atol=1e-6)
+        assert (obs["observation.images.left_cam0"] == 10).all()
+        assert (obs["observation.images.right_cam0"] == 200).all()
+        assert obs["task"] == "open the grey bottle"
+        return
+    batch = policy.batches[0]
     assert np.allclose(batch["observation.state"][0].numpy(), want_state, atol=1e-6)
     assert torch.allclose(batch["observation.images.left_cam0"], torch.tensor(10 / 255))
     assert torch.allclose(batch["observation.images.right_cam0"], torch.tensor(200 / 255))

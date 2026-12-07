@@ -22,6 +22,7 @@ import math
 import threading
 import time
 from collections import deque
+from types import SimpleNamespace
 
 import cv2
 import grpc
@@ -33,6 +34,7 @@ import json as _json
 from pathlib import Path as _Path
 
 from lerobot.policies import get_policy_class
+from lerobot.configs import PreTrainedConfig
 
 
 def _load_policy_any(checkpoint: str):
@@ -46,8 +48,6 @@ def _load_policy_any(checkpoint: str):
     float32 — their checkpoints are saved bf16, and the pi05 port's flow
     path has a bf16 dtype clash at inference.
     """
-    from lerobot.configs import PreTrainedConfig
-
     cfg = PreTrainedConfig.from_pretrained(checkpoint)
     if hasattr(cfg, "compile_model"):
         cfg.compile_model = False
@@ -1386,7 +1386,7 @@ def run_episode(
     chunk_relative), replacing the single-arm arguments of the same names. Each
     arm's camera is `observation.images.<name>_cam0`, the states concatenate
     in arm order and the action splits into one block per arm. Cartesian
-    deltas with a 2D gripper state per arm, local policy only."""
+    deltas with a 2D gripper state per arm."""
     if arms is None:
         arms = [{"name": None, "arm_stub": arm_stub, "gripper_stub": gripper_stub,
                  "camera": camera, "grip_ref": grip_ref, "grip_assist": grip_assist,
@@ -1628,26 +1628,27 @@ def run_episode(
                             s_, c_ = grasp_projection.encode(float(g[0]), float(g[1]))
                             return [0.0 if math.isnan(s_) else s_, c_]
 
+                        def _img(img):
+                            return cv2.resize(img, remote_img_wh, interpolation=cv2.INTER_AREA)
+
+                        # One camera per arm under its own key; the gripper
+                        # states concatenate in arm order (one arm: cam0, 2D).
+                        obs = {"task": task}
                         if remote_frames == 2:
-                            (img_prev, grip_prev, _ts_prev), (img_now, grip_now, _ts_now) = camera.get_pair()
-                            img_prev_r = cv2.resize(img_prev, remote_img_wh, interpolation=cv2.INTER_AREA)
-                            img_now_r = cv2.resize(img_now, remote_img_wh, interpolation=cv2.INTER_AREA)
-                            obs = {
-                                "observation.images.cam0": np.stack([img_prev_r, img_now_r]),
-                                "observation.state": np.stack(
-                                    [_state(grip_prev), _state(grip_now)]).astype(np.float32),
-                                "task": task,
-                            }
+                            pairs = [arm["camera"].get_pair() for arm in arms]
+                            for arm, ((img_prev, _, _), (img_now, _, _)) in zip(arms, pairs):
+                                obs[arm["image_key"]] = np.stack([_img(img_prev), _img(img_now)])
+                            obs["observation.state"] = np.stack(
+                                [np.concatenate([_state(p[k][1]) for p in pairs]) for k in (0, 1)]
+                            ).astype(np.float32)
                         else:
                             # Single-frame policies (Pi0/Pi0.5): freshest frame
                             # at replan time, unstacked wire shapes.
-                            img_now, grip_now, _ts_now = camera.get()
-                            img_now_r = cv2.resize(img_now, remote_img_wh, interpolation=cv2.INTER_AREA)
-                            obs = {
-                                "observation.images.cam0": img_now_r,
-                                "observation.state": np.asarray(_state(grip_now), dtype=np.float32),
-                                "task": task,
-                            }
+                            frames = [arm["camera"].get() for arm in arms]
+                            for arm, (img_now, _, _) in zip(arms, frames):
+                                obs[arm["image_key"]] = _img(img_now)
+                            obs["observation.state"] = np.concatenate(
+                                [_state(g) for _, g, _ in frames]).astype(np.float32)
                         reply = client.infer(obs)
                         action_queue.extend(list(reply["actions"][:remote_k]))
                         for rel in rels:
@@ -2338,23 +2339,35 @@ def main():
         client = open_client(args.policy_addr, **client_kw)
         metadata = client.metadata
         state_spec = metadata.get("observations", {}).get("observation.state", {})
+        # The server's metadata has the cameras but not the action names, which
+        # set the arm order the action splits in: read them from --checkpoint
+        # (config only, no weights) when given, else fall back to camera order.
+        arms = checkpoint_arms(PreTrainedConfig.from_pretrained(args.checkpoint) if args.checkpoint
+                               else SimpleNamespace(input_features=metadata.get("observations", {})))
+        n_arms = len(arms) if arms else 1
+        if arms:
+            logger.info(f"Multi-arm remote policy: arms {arms} (this order for --home_joints "
+                        f"and --start_gripper)"
+                        + ("" if args.checkpoint else
+                           " — camera order; pass --checkpoint too to take it from the action names"))
         # 11D = per-step cartesian deltas [dp(3), dr6d(6), gripper(2)].
         #  8D = chunk-relative offsets [pos(3), rotvec(3), gripper(2)], which this
         #       loop differences into deltas itself — so the width that is correct
         #       here depends on --chunk_relative, exactly as for a local
         #       checkpoint. Checking against the server's metadata is the only
         #       cross-check available on this path: there is no local checkpoint.
-        want_dim = 8 if chunk_relative is not None else 11
+        # Widths are per arm, times the number of arms.
+        want_dim = (8 if chunk_relative is not None else 11) * n_arms
         if (metadata.get("action_dim") != want_dim
-                or list(state_spec.get("frame_shape", [])) != [2]
+                or list(state_spec.get("frame_shape", [])) != [2 * n_arms]
                 or metadata.get("n_obs_steps") not in (1, 2)):
             served = metadata.get("action_dim")
             hint = ""
-            if served == 8 and chunk_relative is None:
-                hint = ("\nThis server is chunk-relative (8D). Pass "
+            if served == 8 * n_arms and chunk_relative is None:
+                hint = ("\nThis server is chunk-relative (8D per arm). Pass "
                         "--chunk_relative on.")
-            elif served == 11 and chunk_relative is not None:
-                hint = ("\nThis server serves per-step deltas (11D), but "
+            elif served == 11 * n_arms and chunk_relative is not None:
+                hint = ("\nThis server serves per-step deltas (11D per arm), but "
                         "--chunk_relative is on. Pass --chunk_relative off.")
             raise SystemExit(
                 f"--policy_addr server at {args.policy_addr} reports action_dim="
@@ -2362,7 +2375,7 @@ def main():
                 f"{state_spec.get('frame_shape')}, n_obs_steps={metadata.get('n_obs_steps')} "
                 f"— expected action_dim={want_dim}.{hint}\n"
                 "This eval supports 11D-cartesian (or 8D chunk-relative) actions "
-                "with 2D gripper state, and n_obs_steps 1 (Pi0/Pi0.5 single "
+                "with 2D gripper state per arm, and n_obs_steps 1 (Pi0/Pi0.5 single "
                 "frame) or 2 (Diffusion pair)."
             )
         joint_mode = False
@@ -2373,7 +2386,8 @@ def main():
         server_n_action_steps = metadata["n_action_steps"]
         remote_k = (min(args.n_action_steps, server_n_action_steps)
                     if args.n_action_steps is not None else server_n_action_steps)
-        h, w, _c = metadata["observations"]["observation.images.cam0"]["frame_shape"]
+        h, w, _c = metadata["observations"][
+            f"observation.images.{arms[0]}_cam0" if arms else "observation.images.cam0"]["frame_shape"]
         remote_img_wh = (w, h)
         logger.info(
             f"Remote policy: {metadata.get('policy_type')} from {metadata.get('checkpoint')} "

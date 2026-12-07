@@ -399,6 +399,22 @@ applies per arm; only `--async_exec` is refused. The left arm server mirrors the
 right arm (`grpc_server_real.py --side left --mirror_joint_signs ...`, see its
 `--help`). Validate the left arm with `cartesian_square.py` before any policy run.
 
+Bimanual checkpoints also run in mode B. Chunk-relative checkpoints (single- or
+multi-arm) need `serve_chunkrel.py` instead of `serve.py`: it registers the
+chunk-relative steps and drops their inverse, which needs the live arm pose that
+only the robot side has. Run it from the Ficelle checkout:
+
+```bash
+uv run --with-editable <grabette-policy>/libs/grabette-chunkrel \
+    python <grabette-policy>/policies/Pi05/serve_chunkrel.py \
+    --checkpoint <user>/<task>-chunkrel --dtype float32 --transport iroh
+```
+
+On the robot side, pass `--checkpoint` next to `--policy_addr`. Only the config
+is read, no weights are loaded. It supplies the arm order from the action names
+and the chunk-relative and grasp-projection detection. Without it, arms follow
+camera order.
+
 Deployment settings that matter (each traced to a measured failure):
 
 - `--grasp_projection on` (both modes) — the dataset's gripper channels are
