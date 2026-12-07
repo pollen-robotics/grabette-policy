@@ -96,11 +96,19 @@ def test_compact_layout_raises_instead_of_eating_a_parent_tag():
         pp.remove_free_bodies(text)
 
 
-L_GRABETTE = Path("/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/onshape_exports/"
-                  "2026-12-03/l_grabette/mjcf")
+def _l_grabette_export():
+    """The frozen export, found next to the repo (an `onshape_exports/` dir in a
+    parent of this file, as test_dcam_depth), or None on other machines."""
+    for p in Path(__file__).resolve().parents:
+        if (p / "onshape_exports" / "2026-12-03").is_dir():
+            return p / "onshape_exports" / "2026-12-03" / "l_grabette" / "mjcf"
+    return None
 
 
-@pytest.mark.skipif(not (L_GRABETTE / "export (82).zip").exists(),
+L_GRABETTE = _l_grabette_export()
+
+
+@pytest.mark.skipif(L_GRABETTE is None or not (L_GRABETTE / "export (82).zip").exists(),
                     reason="frozen onshape export not on this machine")
 def test_real_l_grabette_raw_export_matches_the_hand_fix():
     """The real failing export (empty free body camera_flex_l nested in the
