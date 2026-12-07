@@ -398,6 +398,11 @@ applies per arm; only `--async_exec` is refused. The left arm server loads the
 `openarm_left` model (`grpc_server_real.py --side left`). Validate the left arm
 with `cartesian_square.py` before any policy run.
 
+Bimanual checkpoints also run in mode B. On the robot side, pass `--checkpoint`
+next to `--policy_addr`. Only the config is read, no weights are loaded. It
+supplies the arm order from the action names and the chunk-relative and
+grasp-projection detection. Without it, arms follow camera order.
+
 Deployment settings that matter (each traced to a measured failure):
 
 - `--grasp_projection on` (both modes) — the dataset's gripper channels are
