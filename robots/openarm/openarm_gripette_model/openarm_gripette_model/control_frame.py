@@ -43,6 +43,12 @@ DEFAULT_FILES = {
 }
 CALIBRATED = {s: f is not None for s, f in DEFAULT_FILES.items()}
 NONE = "none"                       # explicit identity (no calibration)
+# The model frames a calibration must be expressed in: the FIRST word of its
+# "model" field. Since D1 (2026-12-07) the dcam eyes sit 13.240 mm further
+# back along their optical axis than in the 2026-12-03 export, under the SAME
+# frame names, so a file measured in the 2026-12-03 frames would count that
+# depth twice. Such a file is refused, never reinterpreted.
+MODEL_FRAMES = "2026-12-07-dcam-depth"
 _REQUIRED = ("format", "device", "date", "method", "side", "parent_frame",
              "model", "t_mm", "rotvec_deg")
 
@@ -59,6 +65,13 @@ def load_calibration(path) -> dict:
         raise ValueError(f"hand-eye calibration {path}: missing {missing}")
     if cal["format"] != 1:
         raise ValueError(f"hand-eye calibration {path}: unsupported format {cal['format']!r}")
+    model = cal["model"].split()[0] if isinstance(cal["model"], str) and cal["model"].split() else None
+    if model != MODEL_FRAMES:
+        raise ValueError(
+            f"hand-eye calibration {path}: model {cal['model']!r} is not {MODEL_FRAMES!r}, the frames "
+            f"this package's dcam_left is in. A file measured in the 2026-12-03 frames converts "
+            f"exactly: t_mm z += 13.240 (the eye moved -13.240 mm along its own z; rotation "
+            f"unchanged), then set model to {MODEL_FRAMES!r}")
     side = cal["side"]
     if side not in names.SIDES or cal["parent_frame"] != names.depth_camera_frame(side):
         raise ValueError(f"hand-eye calibration {path}: parent_frame {cal['parent_frame']!r} "

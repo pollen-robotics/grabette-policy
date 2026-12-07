@@ -59,6 +59,13 @@ def _write(tmp_path, **change):
     return p
 
 
+def test_model_frames_are_checked(tmp_path):
+    """The shipped file declares the depth-corrected frames (first word of model);
+    a file that names them is accepted whatever its free-text tail."""
+    assert cf.load_calibration(cf.DEFAULT_FILES["r"])["model"].split()[0] == cf.MODEL_FRAMES
+    assert cf.offset_mm_deg("r", _write(tmp_path, model=cf.MODEL_FRAMES)) == cf.offset_mm_deg("r")
+
+
 def test_override_path_is_used(tmp_path):
     p = _write(tmp_path, t_mm=[1.0, 2.0, 3.0], rotvec_deg=[0.0, 0.0, 90.0])
     M = cf.offset_matrix("r", p)
@@ -73,6 +80,12 @@ def test_override_path_is_used(tmp_path):
     ({"format": 2}, "format"),
     ({"parent_frame": names.camera_frame("r")}, "parent_frame"),
     ({"side": "l"}, "parent_frame"),
+    ({"model": None}, "missing"),
+    ({"model": ""}, "model"),
+    ({"model": 7}, "model"),
+    # D1 review I1: a file measured in the pre-D1 frames would count the depth twice.
+    ({"model": "2026-12-03", "t_mm": list(PRE_D1[0])}, r"t_mm z \+= 13\.240"),
+    ({"model": "2026-12-07-dcam-depth-v2"}, "model"),
 ])
 def test_invalid_file_fails_loudly(tmp_path, change, msg):
     with pytest.raises(ValueError, match=msg):
