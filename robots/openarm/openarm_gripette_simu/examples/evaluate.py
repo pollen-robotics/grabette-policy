@@ -1236,8 +1236,11 @@ class PoseFrameArmStub:
     The servers drive P. For a policy of another frame X, every Cartesian
     delta is moved to P at the boundary (dC = T_P_X d T_X_P,
     pose_frames.delta_to_current_frame) and every reported pose is moved back
-    to X (T_world_X = T_world_P T_P_X), so the client sees exactly the arm the
-    pre-N2 evaluate saw, about the same physical point. Everything else passes
+    to X (T_world_X = T_world_P T_P_X): the client drives the same point as
+    the pre-N2 evaluate, relative to the Grabette-scene cad_oak_l
+    (pose_frames.GRIP_IN_ROOT); the arm model itself moved ~1 mm / 0.38 deg vs
+    the pre-N2 model, so old-checkpoint evals differ from the historical runs
+    at that level. Everything else passes
     through. A P policy never gets this wrapper (wrap_pose_frame returns the
     stub itself), so the P path is untouched."""
 

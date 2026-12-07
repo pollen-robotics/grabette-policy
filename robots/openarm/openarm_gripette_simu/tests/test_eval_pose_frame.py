@@ -3,9 +3,11 @@
 Since N2 the arm servers drive P. A pre-N2 checkpoint emits body-local deltas
 of the CAD oak_l (cad_oak_l), 17.7 mm / 1.57 deg away. evaluate.py converts
 them at the arm stub with pose_frames' constants (the same grip_r-through
-pattern as the cad_oak_l replay, test_pose_frames), so the physical cad_oak_l
-point moves exactly as the pre-N2 evaluate moved it (the pre-N2 server applied
-the delta at cad oak_l: X' = X . d). A P policy gets the stub itself.
+pattern as the cad_oak_l replay, test_pose_frames), so the cad_oak_l point moves
+as the pre-N2 evaluate moved it (the pre-N2 server applied the delta at cad
+oak_l: X' = X . d), relative to the Grabette-scene cad_oak_l; the arm model
+itself moved ~1 mm / 0.38 deg vs the pre-N2 model. A P policy gets the stub
+itself.
 
 Needs the `eval` extra (evaluate.py imports lerobot/torch).
 """

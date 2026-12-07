@@ -289,7 +289,8 @@ The servers drive the control frame P (since #42 N2). A Cartesian policy's
 dataset's `meta/pose_frame.json` tag (local checkpoint). Without either,
 evaluate.py refuses. A `cad_oak_l` policy (pre-N2 OpenArm sim data, OAK-era
 real data) has its deltas and poses converted to/from P at the arm stub, so
-it moves the same physical point as before N2.
+it moves the same point as before N2, relative to the Grabette-scene
+cad_oak_l (the arm model itself moved ~1 mm / 0.38 deg vs the pre-N2 model).
 
 
 `examples/evaluate.py` loads a trained policy (Diffusion / ACT / Pi0…, the type
