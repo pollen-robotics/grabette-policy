@@ -215,7 +215,8 @@ Dataset format (matches the real Grabette recordings):
 - `observation.images.cam0`: **h264** video, **960×720** fisheye (distorted at the
   calibration resolution then downscaled), **30 fps**.
 - `action`: `[8]` float32 — `[x, y, z, ax, ay, az, proximal, distal]`: the absolute
-  `oak_l` (SLAM/control) pose + gripper joint **position** at the next step.
+  pose of the scene root (the dataset's pose frame: P since N2, `cad_oak_l` before; see
+  `meta/pose_frame.json`) + gripper joint **position** at the next step.
   `DiffusionPolicy/convert_dataset.py` turns these into the camera-local deltas the
   policy trains on.
 
@@ -252,7 +253,7 @@ copied into `scenes/assets/grabette_right/` — copy them again after a re-expor
 # Free-floating gripper + the recorded cam0 frames (check the data itself)
 uv run python examples/replay_dataset.py --repo_id user/sim_grabette_grasp
 
-# Replay the recorded oak_l poses on the FULL ARM (IK + physics) and report grasp
+# Replay the recorded poses (P, or cad_oak_l converted) on the FULL ARM (IK + physics) and report grasp
 # success — confirms the saved episodes are arm-executable
 uv run python examples/replay_dataset.py --repo_id user/sim_grabette_grasp --arm
 ```
@@ -282,6 +283,13 @@ vector. So where 8D is ambiguous, `resolve_action_space` asks the checkpoint's
 own preprocessor config — evidence, not a guess — and **refuses** when that
 cannot answer, naming both readings and the flag that settles it. Nothing about
 the 7-DoF behaviour changes.
+
+The servers drive the control frame P (since #42 N2). A Cartesian policy's
+**pose frame** comes from `--pose_frame P|cad_oak_l`, or from the training
+dataset's `meta/pose_frame.json` tag (local checkpoint). Without either,
+evaluate.py refuses. A `cad_oak_l` policy (pre-N2 OpenArm sim data, OAK-era
+real data) has its deltas and poses converted to/from P at the arm stub, so
+it moves the same physical point as before N2.
 
 
 `examples/evaluate.py` loads a trained policy (Diffusion / ACT / Pi0…, the type
