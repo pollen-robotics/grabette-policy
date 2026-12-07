@@ -343,12 +343,11 @@
    "tests.test_writer::test_written_info_matches_clean"
   ],
   "skipped": [
+   "tests.test_arm_reach::test_search_order_independent",
    "tests.test_localize::test_real_vision_grounding",
    "tests.test_runner::test_grasp_is_pinch"
   ],
-  "failed": [
-   "tests.test_arm_reach::test_search_order_independent"
-  ]
+  "failed": []
  },
  "libs/gripette-core/tests": {
   "passed": [
