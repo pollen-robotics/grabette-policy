@@ -37,6 +37,8 @@ GRIPETTE_CAM = "gripette_cam"
 # Default name of the calibrated camera SITE the camera is injected at.
 CAMERA_SITE = "camera"
 
+_INCLUDE_RE = re.compile(r'<include\s+file="([^"]*)"\s*/>')
+
 
 def camera_id(model: mujoco.MjModel, camera_name: str) -> int:
     """Id of the named camera, or raise. Never -1: MuJoCo renders camera -1 as
@@ -51,9 +53,12 @@ def camera_id(model: mujoco.MjModel, camera_name: str) -> int:
     return cid
 
 
-def _load_model(scene_xml: Path, camera_site: str = CAMERA_SITE,
-                camera_name: str = GRIPETTE_CAM) -> mujoco.MjModel:
-    """Load a MuJoCo model, resolving the robot include's mesh paths.
+def inline_scene_xml(scene_xml: Path, camera_site: str = CAMERA_SITE,
+                     camera_name: str = GRIPETTE_CAM) -> str:
+    """Scene XML with the robot include inlined (and the Gripette camera injected).
+
+    Returns the XML string; meshdir is absolute so it can be compiled from any
+    directory. A scene without an <include> is returned unchanged.
 
     MuJoCo ignores `meshdir` from <include>d files and resolves their bare
     mesh filenames relative to the included file's own directory — missing
@@ -68,9 +73,9 @@ def _load_model(scene_xml: Path, camera_site: str = CAMERA_SITE,
     already defines `camera_name` or has no such site.
     """
     xml = scene_xml.read_text()
-    inc = re.search(r'<include\s+file="([^"]*)"\s*/>', xml)
+    inc = _INCLUDE_RE.search(xml)
     if inc is None:
-        return mujoco.MjModel.from_xml_path(str(scene_xml))
+        return xml
 
     robot_path = (scene_xml.parent / inc.group(1)).resolve()
     robot_xml = robot_path.read_text()
@@ -107,6 +112,16 @@ def _load_model(scene_xml: Path, camera_site: str = CAMERA_SITE,
                       f'fovy="130"/>')
             xml = xml.replace(site_el, site_el + cam_el)
 
+    return xml
+
+
+def _load_model(scene_xml: Path, camera_site: str = CAMERA_SITE,
+                camera_name: str = GRIPETTE_CAM) -> mujoco.MjModel:
+    """Load a MuJoCo model, via `inline_scene_xml` when the scene has an include."""
+    if _INCLUDE_RE.search(scene_xml.read_text()) is None:
+        return mujoco.MjModel.from_xml_path(str(scene_xml))
+    xml = inline_scene_xml(scene_xml, camera_site=camera_site, camera_name=camera_name)
+    # Temp file lives in the scene dir so relative asset paths resolve.
     with tempfile.NamedTemporaryFile(
         mode='w', suffix='.xml', dir=scene_xml.parent, delete=False
     ) as f:
@@ -145,14 +160,34 @@ class Simulation:
             raise ValueError(
                 "Simulation needs a scene: pass scene_xml, or bind a "
                 "default_scene in the arm's subclass.")
+        scene_xml = Path(scene_xml).resolve() if scene_xml else Path(default_scene)
+        self._setup(_load_model(scene_xml, camera_site=camera_site, camera_name=camera_name),
+                    arm_joint_names, mimic_joints, gripper_joint_names, camera_name)
+
+    @classmethod
+    def from_model(cls, model: mujoco.MjModel, *, arm_joint_names: list[str],
+                   mimic_joints: dict[str, str] | None = None,
+                   gripper_joint_names: list[str] | None = None,
+                   camera_name: str = GRIPETTE_CAM) -> "Simulation":
+        """Simulation over an already-compiled model (e.g. built with MjSpec).
+
+        Same setup as the path constructor, minus the XML loading — so model
+        fields changed after compile (lights, camera jitter, ...) are kept.
+        """
+        sim = cls.__new__(cls)
+        sim._setup(model, arm_joint_names, mimic_joints, gripper_joint_names, camera_name)
+        return sim
+
+    def _setup(self, model: mujoco.MjModel, arm_joint_names: list[str],
+               mimic_joints: dict[str, str] | None,
+               gripper_joint_names: list[str] | None, camera_name: str):
+        """Model-dependent setup shared by __init__ and from_model."""
         self.arm_joint_names = list(arm_joint_names)
         self.gripper_joint_names = list(gripper_joint_names or GRIPPER_JOINT_NAMES)
         self.actuator_names = [*self.arm_joint_names, *self.gripper_joint_names]
         self._mimic_joints = dict(mimic_joints or {})
-        scene_xml = Path(scene_xml).resolve() if scene_xml else Path(default_scene)
         self.camera_name = camera_name
-        self.model = _load_model(scene_xml, camera_site=camera_site,
-                                 camera_name=camera_name)
+        self.model = model
         self.data = mujoco.MjData(self.model)
 
         # Actuator name -> index mapping

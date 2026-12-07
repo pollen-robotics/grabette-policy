@@ -1,0 +1,99 @@
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_3 collides with r_link1_3
+  -r_link1_2 collides with r_link2_2
+  -r_link2_0 collides with r_link3_0
+  -r_link3_1 collides with r_link4_1
+  -r_link3_2 collides with r_link4_0
+  -r_link3_4 collides with r_link4_1
+  -r_link4_3 collides with r_link5_5
+  -r_link5_2 collides with r_link6_6
+  -r_link5_3 collides with r_link6_4
+  -r_link6_3 collides with r_link7_28
+  -r_link7_0 collides with r_cross_bar_6
+  -r_link7_0 collides with r_cross_bar_13
+  -r_link7_12 collides with r_cross_bar_0
+  -r_link7_12 collides with r_cross_bar_1
+  -r_link7_12 collides with r_cross_bar_2
+  -r_link7_12 collides with r_cross_bar_3
+  -r_link7_12 collides with r_cross_bar_4
+  -r_link7_12 collides with r_cross_bar_5
+  -r_link7_12 collides with r_cross_bar_7
+  -r_link7_12 collides with r_cross_bar_11
+  -r_link7_12 collides with r_cross_bar_16
+  -r_link7_20 collides with r_cross_bar_2
+  -r_link7_20 collides with r_cross_bar_6
+  -r_cross_bar_2 collides with r_distal_part_10
+  -r_cross_bar_6 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_1
+  -r_cross_bar_19 collides with r_distal_part_2
+  -r_cross_bar_19 collides with r_distal_part_3
+  -r_cross_bar_19 collides with r_distal_part_4
+  -r_cross_bar_19 collides with r_distal_part_5
+  -r_cross_bar_19 collides with r_distal_part_6
+  -r_cross_bar_19 collides with r_distal_part_8
+  -r_cross_bar_19 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_11
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_3 collides with r_link1_3
+  -r_link1_2 collides with r_link2_2
+  -r_link2_0 collides with r_link3_0
+  -r_link3_1 collides with r_link4_1
+  -r_link3_2 collides with r_link4_0
+  -r_link3_4 collides with r_link4_1
+  -r_link4_3 collides with r_link5_5
+  -r_link5_2 collides with r_link6_6
+  -r_link5_3 collides with r_link6_4
+  -r_link6_3 collides with r_link7_28
+  -r_link7_0 collides with r_cross_bar_6
+  -r_link7_0 collides with r_cross_bar_13
+  -r_link7_12 collides with r_cross_bar_0
+  -r_link7_12 collides with r_cross_bar_1
+  -r_link7_12 collides with r_cross_bar_2
+  -r_link7_12 collides with r_cross_bar_3
+  -r_link7_12 collides with r_cross_bar_4
+  -r_link7_12 collides with r_cross_bar_5
+  -r_link7_12 collides with r_cross_bar_7
+  -r_link7_12 collides with r_cross_bar_11
+  -r_link7_12 collides with r_cross_bar_16
+  -r_link7_20 collides with r_cross_bar_2
+  -r_link7_20 collides with r_cross_bar_6
+  -r_cross_bar_2 collides with r_distal_part_10
+  -r_cross_bar_6 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_1
+  -r_cross_bar_19 collides with r_distal_part_2
+  -r_cross_bar_19 collides with r_distal_part_3
+  -r_cross_bar_19 collides with r_distal_part_4
+  -r_cross_bar_19 collides with r_distal_part_5
+  -r_cross_bar_19 collides with r_distal_part_6
+  -r_cross_bar_19 collides with r_distal_part_8
+  -r_cross_bar_19 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_11
+embodiment: openarm (control frame control, placement t23 (0.42, 0.05, -0.2875, -11.25))
+contract: image (720, 960), gripper (strategy, closure), absolute poses, action frame P
+seed 100000: ok (10.9 s sim, 6.1 s wall, track p95 21.0 mm)
+seed 100005: ok (6.8 s sim, 3.1 s wall, track p95 35.8 mm)
+seed 100011: ok (8.5 s sim, 3.8 s wall, track p95 24.1 mm, arm ['ik_limit'])
+seed 100018: ok (6.4 s sim, 3.5 s wall, track p95 32.8 mm, arm ['ik_limit'])
+seed 100023: ok (7.3 s sim, 6.0 s wall, track p95 33.6 mm, arm ['driver_clip'])
+seed 100028: ok (7.8 s sim, 4.3 s wall, track p95 30.0 mm, arm ['ik_limit'])
+seed 100033: timeout:not_lifted:cube (12.3 s sim, 5.7 s wall, track p95 45.8 mm, arm ['unreachable', 'driver_clip', 'ik_limit'])
+seed 100039: ok (7.2 s sim, 3.2 s wall, track p95 31.0 mm)
+seed 100048: timeout:not_lifted:cube (11.4 s sim, 5.7 s wall, track p95 118.9 mm, table contact 45 frames, max 1.5 mm from 2.0 s, arm ['rejected', 'unreachable', 'driver_clip'])
+seed 100053: arm_frozen (1.2 s sim, 1.2 s wall, track p95 35.8 mm, arm ['frozen', 'rejected', 'unreachable', 'driver_clip', 'ik_limit'])
+seed 100058: ok (6.7 s sim, 4.5 s wall, track p95 28.9 mm)
+seed 100063: ok (9.2 s sim, 3.8 s wall, track p95 22.8 mm, arm ['unreachable', 'ik_limit'])
+seed 100070: ok (8.3 s sim, 5.1 s wall, track p95 31.8 mm, arm ['ik_limit'])
+seed 100075: ok (7.3 s sim, 3.1 s wall, track p95 29.5 mm)
+seed 100080: ok (7.4 s sim, 3.1 s wall, track p95 48.9 mm, arm ['rejected', 'unreachable', 'driver_clip', 'ik_limit'])
+seed 100085: ok (10.3 s sim, 4.2 s wall, track p95 23.1 mm)
+seed 100090: ok (6.8 s sim, 4.4 s wall, track p95 28.6 mm)
+seed 100097: ok (7.2 s sim, 4.5 s wall, track p95 36.3 mm)
+seed 100102: ok (7.3 s sim, 3.1 s wall, track p95 31.4 mm, arm ['ik_limit'])
+seed 100107: timeout:not_lifted:cube (12.7 s sim, 5.1 s wall, track p95 63.7 mm, arm ['driver_clip', 'ik_limit'])
+red_cube_green_tray: task success 16/20 = 80.0% (95 % CI 58.4%-91.9%), mean episode 8.1 s
+  task success with no table contact > 1 mm: 16/20 = 80.0% (95 % CI 58.4%-91.9%)
+  table contact > 1 mm in 1/20 episodes (5%; 0 of them succeed), depth p50 1.48 mm, max 1.48 mm
+     3  timeout:not_lifted:cube
+     1  arm_frozen
+  arm: placement corrected on 7/20 seeds; failures {'kinematic': 4, 'physics': 0}; flags on failed episodes {'unreachable': 3, 'driver_clip': 4, 'ik_limit': 3, 'rejected': 2, 'frozen': 1}, on all {'ik_limit': 10, 'driver_clip': 6, 'unreachable': 5, 'rejected': 3, 'frozen': 1}
+-> /home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/grabette-policy/.claude/worktrees/simgen-models/libs/grabette-simgen/scripts/model_update/after/arm_t23

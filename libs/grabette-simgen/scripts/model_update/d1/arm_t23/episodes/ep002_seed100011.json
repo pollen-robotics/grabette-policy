@@ -1,0 +1,119 @@
+{
+ "success": true,
+ "reason": null,
+ "predicates": {
+  "inside": true,
+  "released": true,
+  "settled": true
+ },
+ "seed": 100011,
+ "steps": 254,
+ "time_s": 8.466666666666667,
+ "n_inferences": 0,
+ "wall_s": 10.849419299978763,
+ "max_table_penetration": 0.0,
+ "max_track_rot_deg": 4.774102652507764,
+ "table_contact": {
+  "frames": 0,
+  "max_depth_mm": 0.0,
+  "first_s": null
+ },
+ "max_lift": {
+  "cube": 0.14338865528899603
+ },
+ "track_pos_mm": {
+  "p50": 1.873156602576728,
+  "p95": 24.33648338270999,
+  "max": 32.914652667746125
+ },
+ "track_rot_deg": {
+  "p50": 0.8792717456561552,
+  "p95": 3.3804988887914402,
+  "max": 4.77353426579384
+ },
+ "arm": {
+  "control_frame": "control",
+  "placement": {
+   "nominal": "t23",
+   "feasible": true,
+   "delta": [
+    -0.025,
+    0.0,
+    0.0
+   ],
+   "corrected": true,
+   "reasons": {},
+   "start_joint_margin": 0.3564738821496696,
+   "per_episode": null,
+   "per_episode_source": null
+  },
+  "rejects": {
+   "ik_jump": 0,
+   "target_lead": 0,
+   "contact_relax": 0,
+   "ik_error": 0,
+   "other": 0
+  },
+  "frozen": false,
+  "cmd_divergence": {
+   "max_mm": 1.5039347375638497e-06,
+   "max_deg": 0.0001620821303623369,
+   "unreachable_frames": 0
+  },
+  "ik_limit_frames": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "driver_limit_clips": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "driver_relative_clips": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "arm_link_contact_frames": {},
+  "arm_link_contact_first_s": null,
+  "pedestal_min_clearance_mm": 20.0,
+  "pedestal_penetration_frames": 0,
+  "gate": {
+   "margin_mm": 10.0,
+   "violation_frames": {},
+   "first_s": null,
+   "min_gap_mm": 17.00008641855016,
+   "min_gap_kind": "self",
+   "min_gap_pair": [
+    "r_link1",
+    "r_link3"
+   ],
+   "collision": null
+  },
+  "ctrl_track_pos_mm": {
+   "p50": 1.8739803289044907,
+   "p95": 24.335773182955283,
+   "max": 32.91793583191028
+  },
+  "ctrl_track_rot_deg": {
+   "p50": 0.8795200624044601,
+   "p95": 3.3804398174316153,
+   "max": 4.774102652507764
+  },
+  "flags": []
+ },
+ "episode": 2
+}

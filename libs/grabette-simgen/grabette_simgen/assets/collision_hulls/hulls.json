@@ -1,0 +1,89 @@
+{
+ "generator": "grabette_simgen/gen_floating_scene.py --decompose",
+ "method": "CoACD (Wei et al. 2022) convex decomposition, run_coacd defaults except threshold/seed",
+ "coacd_version": "1.0.14",
+ "threshold": 0.05,
+ "threshold_note": "default; a mesh's own threshold (COACD_THRESHOLD_MESH) is in its entry",
+ "seed": 0,
+ "frame": "each hull is in its source mesh's STL frame (placed with that mesh's geom pos/quat)",
+ "meshes": {
+  "proximal_bend_r": {
+   "source": "proximal_bend_r.stl",
+   "source_sha256": "62550b2e3c1239ac263a650dcebbf1adf4823a8e46cf96a8868b33e1c147a862",
+   "hulls": 32,
+   "threshold": 0.05,
+   "equivalent_sources": {
+    "0e98f046284402a3a5140da4de23a1b144e2e5b72d5795360565968550ce4485": {
+     "export": "onshape_exports/2026-12-03/r_grabette (= grabette refactor/grabette-side-names fc01886)",
+     "max_vertex_distance_mm": 0.0,
+     "p99_vertex_distance_mm": 0.0
+    }
+   }
+  },
+  "proximal_shell_r": {
+   "source": "proximal_shell_r.stl",
+   "source_sha256": "fddc962985ff48fe6ac4c9179d087894dcddf67caed91083c78c3d7a4305701e",
+   "hulls": 22,
+   "threshold": 0.05
+  },
+  "distal_r": {
+   "source": "distal_r.stl",
+   "source_sha256": "362d4667e9227b7962c76bb62d552213d164ce646d566c51ec614197c63ce9b0",
+   "hulls": 49,
+   "threshold": 0.05,
+   "equivalent_sources": {
+    "de70b712efd94ae2512995be336f4db90bcb2d3d43341cab3cdc6c1d6c90ab97": {
+     "export": "onshape_exports/2026-12-03/r_grabette (= grabette refactor/grabette-side-names fc01886)",
+     "max_vertex_distance_mm": 0.0,
+     "p99_vertex_distance_mm": 0.0
+    }
+   }
+  },
+  "pivot_bot_r": {
+   "source": "pivot_bot_r.stl",
+   "source_sha256": "e921f5c5136a3c4aea5469387fbeabb41e0989e09b653132aae8409f6dad6734",
+   "hulls": 19,
+   "threshold": 0.05,
+   "equivalent_sources": {
+    "951dbf94ff7c096518fefbe342caa6b472d7c07384df22a205bab657d9e11e3f": {
+     "export": "onshape_exports/2026-12-03/r_grabette (= grabette refactor/grabette-side-names fc01886)",
+     "max_vertex_distance_mm": 0.0001,
+     "p99_vertex_distance_mm": 0.0
+    }
+   }
+  },
+  "grip_r": {
+   "source": "grip_r.stl",
+   "source_sha256": "f8b1214aa50fc7084e099ef2f5f551b97709bb78fd29258e0ab1aca328f31437",
+   "hulls": 71,
+   "threshold": 0.05,
+   "equivalent_sources": {
+    "b23f5a99476c7888ea7bc768f0f2d4b36a140e9f8e71040c6091f37e4501b230": {
+     "export": "onshape_exports/2026-12-03/r_grabette (= grabette refactor/grabette-side-names fc01886)",
+     "max_vertex_distance_mm": 0.1197,
+     "p99_vertex_distance_mm": 0.0101
+    }
+   }
+  },
+  "grip_soft_tip_r": {
+   "source": "grip_soft_tip_r.stl",
+   "source_sha256": "31f1008317de9ac94448f6b32477cc1b9fa69c838cde672725e8585b076e9ce1",
+   "hulls": 156,
+   "threshold": 0.012,
+   "equivalent_sources": {
+    "6268a329005e3f62f4f886e1ff20139e5f5bdc44db930c4f4c105eff4ed50519": {
+     "export": "onshape_exports/2026-12-03/r_grabette (= grabette refactor/grabette-side-names fc01886)",
+     "max_vertex_distance_mm": 0.0093,
+     "p99_vertex_distance_mm": 0.0001
+    }
+   }
+  },
+  "distal_soft_tip": {
+   "source": "distal_soft_tip.stl",
+   "source_sha256": "f14ba434010cf30492af4bc5dfe5009342498d306f12cca7919986e14066223b",
+   "hulls": 156,
+   "threshold": 0.015
+  }
+ },
+ "equivalent_sources_note": "#42 S1: a re-tessellated export of the same CAD part; the hulls were kept, the distance is vertex to nearest vertex in the body frame (scripts/model_update/hulls_equivalent.py)"
+}

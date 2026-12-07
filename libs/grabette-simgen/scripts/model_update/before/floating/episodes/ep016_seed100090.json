@@ -1,0 +1,35 @@
+{
+ "success": true,
+ "reason": null,
+ "predicates": {
+  "inside": true,
+  "released": true,
+  "settled": true
+ },
+ "seed": 100090,
+ "steps": 189,
+ "time_s": 6.3,
+ "n_inferences": 0,
+ "wall_s": 2.4274807270267047,
+ "max_table_penetration": 9.84788556945837e-06,
+ "max_track_rot_deg": 3.0574718603266744,
+ "table_contact": {
+  "frames": 0,
+  "max_depth_mm": 0.0,
+  "first_s": null
+ },
+ "max_lift": {
+  "cube": 0.09688299927141697
+ },
+ "track_pos_mm": {
+  "p50": 0.49126698486400566,
+  "p95": 9.235408200429205,
+  "max": 10.635403507119996
+ },
+ "track_rot_deg": {
+  "p50": 0.6413963574264495,
+  "p95": 2.0660701035641096,
+  "max": 3.0574718603266744
+ },
+ "episode": 16
+}

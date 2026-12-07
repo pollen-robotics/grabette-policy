@@ -1,0 +1,74 @@
+{
+ "generator": "grabette_simgen/gen_floating_scene.py",
+ "rig": "dcam_left",
+ "root_frame": "fixed pose in r_grip: the 2026-12-03 export's r_dcam_right eye (pre-D1 depth; = r_dcam_right . Trans(0, 0, +13.240 mm))",
+ "model_robot_xml_sha256": "da615613d250869921b0183f7e10750caaaa3d9fde843d23ef92998d4a844620",
+ "template": "openarm_gripette_simu/scenes/grabette_grasp.xml",
+ "proximal": "hinge flipped: sim proximal = -model proximal (sim closes toward negative)",
+ "meshes": [
+  "arducam_fisheye.stl",
+  "ase01187_elec_rpi_hat.stl",
+  "box.stl",
+  "bushing_6x8x4.stl",
+  "button.stl",
+  "cameras_holder_r.stl",
+  "distal_r.stl",
+  "distal_soft_tip.stl",
+  "grip_r.stl",
+  "grip_shell_r.stl",
+  "grip_soft_tip_r.stl",
+  "hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl",
+  "hexalobular_socket_pan_head_screw_m2_5x0_45_x_16__d027c88750a7a6e541e7a7a21ff46b0b.stl",
+  "hmi.stl",
+  "lid.stl",
+  "orbbec_gemini_305.stl",
+  "part_1__configuration_copy_of_2x5.stl",
+  "pisugar3plus.stl",
+  "pivot_bot_r.stl",
+  "plain_washer_normal_grade_a_m4__69c500a05bd97449cdbc310c67ad03bb.stl",
+  "proximal_bend_r.stl",
+  "proximal_shell_r.stl",
+  "pz_pan_head_screw_m2_5x0_45_x_6__1594e833f5b11f4fecc3a0ad0b729b46.stl",
+  "radial_magnet__configuration__4x2mm.stl",
+  "raspberry_pi_4_model_b.stl",
+  "raspi_box_r.stl",
+  "sensor.stl",
+  "spacer_h8_5.stl",
+  "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl"
+ ],
+ "collision_hulls": {
+  "source": "grabette_simgen/assets/collision_hulls/hulls.json",
+  "pad_hulls_vs_world": [
+   "grip_soft_tip_r",
+   "distal_soft_tip"
+  ],
+  "link_hulls_vs_world": [
+   "proximal_bend_r",
+   "proximal_shell_r",
+   "distal_r",
+   "pivot_bot_r"
+  ],
+  "self_hulls": [
+   "grip_r"
+  ],
+  "pad_pad_pairs": false,
+  "pad_solref": "0.005 1",
+  "hulls": {
+   "proximal_bend_r": 32,
+   "proximal_shell_r": 22,
+   "distal_r": 49,
+   "pivot_bot_r": 19,
+   "grip_r": 71,
+   "grip_soft_tip_r": 156,
+   "distal_soft_tip": 156
+  },
+  "self_collision_pairs": 598,
+  "pair_prune_m": 0.004
+ },
+ "urdf": {
+  "file": "grabette_right.urdf",
+  "source": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/onshape_exports/2026-12-07-dcam-depth/r_grabette/urdf/robot.urdf",
+  "sha256": "e5d943de9ea53c4a986ab2162c1c98bf00b02819ea7870e3588e064f7c280403"
+ },
+ "model_source": "onshape_exports/2026-12-07-dcam-depth/r_grabette (the 2026-12-03 export with the dcam eyes moved -13.240 mm along their optical axis by openarm_gripette_model/dcam_depth.py, #42 D1; = grabette repo branch refactor/grabette-side-names 7cd8a8d packages/grabette/urdf/grabette_right: robot.urdf sha256 e5d943de..., robot.xml da615613...). Before D1: 2026-12-03, robot.urdf 7cc08b5e..., robot.xml a374a575...; the regenerated scene differs only in the two group-4 dcam reference sites and the header (the root is a fixed pose, names.SCENE_ROOT_IN_GRIP)"
+}

@@ -1,0 +1,27 @@
+embodiment: floating
+contract: image (720, 960), gripper raw angles, absolute poses, action frame P
+seed 100000: timeout:not_lifted:cube (16.7 s sim, 3.5 s wall, track p95 6.9 mm)
+seed 100005: ok (6.4 s sim, 1.9 s wall, track p95 11.4 mm)
+seed 100011: ok (8.0 s sim, 2.0 s wall, track p95 8.7 mm)
+seed 100018: ok (5.9 s sim, 2.0 s wall, track p95 11.7 mm)
+seed 100023: ok (6.7 s sim, 3.3 s wall, track p95 11.0 mm)
+seed 100028: ok (7.4 s sim, 3.3 s wall, track p95 10.3 mm)
+seed 100033: timeout:failed:inside (12.3 s sim, 4.1 s wall, track p95 9.6 mm)
+seed 100039: ok (6.7 s sim, 2.5 s wall, track p95 10.8 mm)
+seed 100048: ok (6.2 s sim, 1.6 s wall, track p95 10.2 mm)
+seed 100053: ok (7.3 s sim, 2.2 s wall, track p95 10.0 mm)
+seed 100058: ok (6.7 s sim, 2.1 s wall, track p95 9.4 mm)
+seed 100063: ok (8.8 s sim, 2.4 s wall, track p95 10.2 mm)
+seed 100070: ok (7.9 s sim, 6.2 s wall, track p95 10.4 mm)
+seed 100075: ok (6.8 s sim, 3.9 s wall, track p95 10.3 mm)
+seed 100080: ok (6.3 s sim, 2.7 s wall, track p95 11.7 mm)
+seed 100085: ok (9.8 s sim, 4.1 s wall, track p95 7.7 mm)
+seed 100090: ok (6.3 s sim, 2.6 s wall, track p95 9.2 mm)
+seed 100097: ok (6.6 s sim, 2.7 s wall, track p95 12.2 mm)
+seed 100102: ok (6.8 s sim, 3.6 s wall, track p95 10.2 mm)
+seed 100107: timeout:not_lifted:cube (12.7 s sim, 4.1 s wall, track p95 8.8 mm)
+red_cube_green_tray: task success 17/20 = 85.0% (95 % CI 64.0%-94.8%), mean episode 8.1 s
+  task success with no table contact > 1 mm: 17/20 = 85.0% (95 % CI 64.0%-94.8%)
+     2  timeout:not_lifted:cube
+     1  timeout:failed:inside
+-> /home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/grabette-policy/.claude/worktrees/simgen-models/libs/grabette-simgen/scripts/model_update/d1/floating

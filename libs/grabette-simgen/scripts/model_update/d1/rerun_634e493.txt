@@ -1,0 +1,9 @@
+Re-run check (#42 D1), 2026-12-07: the S1 tree (634e493, pre-D1 models) checked out in the S1 worktree,
+run_evals.py arm_stored arm_t23 arm_search re-run and compared with its stored after/ (episode JSONs,
+wall_s excluded):
+arm_stored: rerun of 634e493 vs its stored after/: 20/20 identical; success 19
+arm_t23: rerun of 634e493 vs its stored after/: 20/20 identical; success 16
+arm_search: rerun of 634e493 vs its stored after/: 20/20 identical; success 17
+This shows only that the same context, run again, gave the same answers. The same code run from
+another install path gives other answers (d1_bisect/README.md, claim 4), so it does NOT show that the
+D1 differences come from the D1 input change alone (an earlier version of this note said so; withdrawn).

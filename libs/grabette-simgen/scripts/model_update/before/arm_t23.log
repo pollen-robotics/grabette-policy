@@ -1,0 +1,102 @@
+WARNING: Robot has the following self collisions in neutral position:
+  -hfsb6_6060_750_1_step_2 collides with dm_j8009p_2_step_1_3
+  -dm_j8009p_2_step_1_0 collides with j2_b_2_step_0
+  -j2_b_2_step_2 collides with dm_j4340_2_step_0
+  -dm_j4340_2_step_1 collides with dm_j4310_1_2_step_0
+  -dm_j4340_2_step_2 collides with dm_j4310_1_2_step_1
+  -dm_j4340_2_step_3 collides with dm_j4310_1_2_step_1
+  -dm_j4310_1_2_step_2 collides with j6_a_3_step_3
+  -j6_a_3_step_1 collides with j7_e_2_step_0
+  -j6_a_3_step_2 collides with dm_j4310_1_2_step_2_5
+  -j6_a_3_step_4 collides with dm_j4310_1_2_step_2_0
+  -dm_j4310_1_2_step_2_1 collides with j8_a_2_step_25
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_1
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_2
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_5
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_7
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_10
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_11
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_12
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_13
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_17
+  -j8_a_2_step_15 collides with feetech_sts3215__configuration_default_0
+  -j8_a_2_step_15 collides with feetech_sts3215__configuration_default_1
+  -j8_a_2_step_36 collides with feetech_sts3215__configuration_default_0
+  -j8_a_2_step_36 collides with feetech_sts3215__configuration_default_8
+  -feetech_sts3215__configuration_default_0 collides with distal_soft_tip_12
+  -feetech_sts3215__configuration_default_1 collides with distal_soft_tip_12
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_0
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_1
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_2
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_4
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_5
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_8
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_10
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_11
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_12
+WARNING: Robot has the following self collisions in neutral position:
+  -hfsb6_6060_750_1_step_2 collides with dm_j8009p_2_step_1_3
+  -dm_j8009p_2_step_1_0 collides with j2_b_2_step_0
+  -j2_b_2_step_2 collides with dm_j4340_2_step_0
+  -dm_j4340_2_step_1 collides with dm_j4310_1_2_step_0
+  -dm_j4340_2_step_2 collides with dm_j4310_1_2_step_1
+  -dm_j4340_2_step_3 collides with dm_j4310_1_2_step_1
+  -dm_j4310_1_2_step_2 collides with j6_a_3_step_3
+  -j6_a_3_step_1 collides with j7_e_2_step_0
+  -j6_a_3_step_2 collides with dm_j4310_1_2_step_2_5
+  -j6_a_3_step_4 collides with dm_j4310_1_2_step_2_0
+  -dm_j4310_1_2_step_2_1 collides with j8_a_2_step_25
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_1
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_2
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_5
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_7
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_10
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_11
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_12
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_13
+  -j8_a_2_step_12 collides with feetech_sts3215__configuration_default_17
+  -j8_a_2_step_15 collides with feetech_sts3215__configuration_default_0
+  -j8_a_2_step_15 collides with feetech_sts3215__configuration_default_1
+  -j8_a_2_step_36 collides with feetech_sts3215__configuration_default_0
+  -j8_a_2_step_36 collides with feetech_sts3215__configuration_default_8
+  -feetech_sts3215__configuration_default_0 collides with distal_soft_tip_12
+  -feetech_sts3215__configuration_default_1 collides with distal_soft_tip_12
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_0
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_1
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_2
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_4
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_5
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_8
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_10
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_11
+  -feetech_sts3215__configuration_default_21 collides with distal_soft_tip_12
+embodiment: openarm (control frame oak_l, placement t23 (0.42, 0.05, -0.2875, -11.25))
+contract: image (720, 960), gripper (strategy, closure), absolute poses, action frame P
+seed 100000: ok (10.9 s sim, 5.6 s wall, track p95 24.8 mm, arm ['driver_clip'])
+seed 100005: ok (6.8 s sim, 3.9 s wall, track p95 39.8 mm)
+seed 100011: ok (8.5 s sim, 6.3 s wall, track p95 30.3 mm)
+seed 100018: ok (6.4 s sim, 4.1 s wall, track p95 32.9 mm, arm ['driver_clip', 'ik_limit'])
+seed 100023: ok (7.3 s sim, 4.4 s wall, track p95 43.8 mm, arm ['driver_clip'])
+seed 100028: ok (7.9 s sim, 6.5 s wall, track p95 31.4 mm)
+seed 100033: arm_frozen (1.7 s sim, 4.0 s wall, track p95 26.7 mm, arm ['frozen', 'rejected', 'unreachable', 'driver_clip'])
+seed 100039: ok (7.2 s sim, 4.1 s wall, track p95 37.7 mm)
+seed 100048: timeout:not_lifted:cube (11.4 s sim, 8.7 s wall, track p95 101.0 mm, arm ['gate', 'rejected', 'unreachable', 'driver_clip'])
+seed 100053: arm_frozen (1.2 s sim, 1.6 s wall, track p95 39.1 mm, arm ['frozen', 'rejected', 'unreachable', 'driver_clip', 'ik_limit'])
+seed 100058: timeout:not_lifted:cube (11.5 s sim, 6.7 s wall, track p95 30.9 mm)
+seed 100063: ok (9.2 s sim, 5.2 s wall, track p95 36.1 mm, arm ['unreachable', 'ik_limit'])
+seed 100070: ok (8.3 s sim, 4.5 s wall, track p95 31.0 mm)
+seed 100075: ok (7.3 s sim, 5.4 s wall, track p95 37.1 mm)
+seed 100080: ok (7.6 s sim, 3.9 s wall, track p95 56.0 mm, arm ['rejected', 'unreachable', 'driver_clip', 'ik_limit'])
+seed 100085: ok (10.3 s sim, 5.0 s wall, track p95 32.5 mm)
+seed 100090: ok (6.8 s sim, 3.6 s wall, track p95 36.5 mm)
+seed 100097: ok (7.1 s sim, 3.7 s wall, track p95 40.4 mm, table contact 36 frames, max 1.5 mm from 1.6 s)
+seed 100102: ok (7.3 s sim, 3.9 s wall, track p95 38.7 mm)
+seed 100107: timeout:failed:inside (12.7 s sim, 6.3 s wall, track p95 89.4 mm, arm ['rejected', 'unreachable', 'driver_clip'])
+red_cube_green_tray: task success 15/20 = 75.0% (95 % CI 53.1%-88.8%), mean episode 7.9 s
+  task success with no table contact > 1 mm: 14/20 = 70.0% (95 % CI 48.1%-85.5%)
+  table contact > 1 mm in 1/20 episodes (5%; 1 of them succeed), depth p50 1.46 mm, max 1.46 mm
+     2  arm_frozen
+     2  timeout:not_lifted:cube
+     1  timeout:failed:inside
+  arm: placement corrected on 5/20 seeds; failures {'kinematic': 4, 'physics': 1}; flags on failed episodes {'frozen': 2, 'rejected': 4, 'unreachable': 4, 'driver_clip': 4, 'gate': 1, 'ik_limit': 1}, on all {'driver_clip': 8, 'ik_limit': 4, 'frozen': 2, 'rejected': 5, 'unreachable': 6, 'gate': 1}
+-> /home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/grabette-policy/.claude/worktrees/simgen-models/libs/grabette-simgen/scripts/model_update/before/arm_t23

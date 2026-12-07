@@ -1,0 +1,11 @@
+{
+ "_doc": "Measured RPi wrist camera (cam0) mount rotation per Grabette unit (rig.Rig.cam0_mount, frames.apply_cam0_mount). rotvec_deg: rotation vector in degrees, in the NOMINAL cam0 optical frame (the floating scene's gripette_cam; OpenCV: x right, y down, z forward). Convention: true camera = nominal camera rotated by R, i.e. R_root_cam_true = R_root_cam_nominal @ Rot(rotvec). No translation (not identifiable). Devices not listed use the nominal mount [0, 0, 0] (one log warning per device).",
+ "grabette-14aafbf5": {
+  "rotvec_deg": [-0.47, -2.07, -0.75],
+  "_provenance": "Task 10a-cam0, 2026-11-28: direct fit of the sim gripper-body outline (r < 400 px) vs the real persistent edges, rotation only; chamfer 4.07 -> 0.20 px, 4/5 episodes within 0.1 deg. Source: /tmp/claude-1000/cam0_mount/results.txt (results.json), task-10a-cam0-report.md, scratchpad c0_fit2.py."
+ },
+ "grabette-35ed8c08": {
+  "rotvec_deg": [-3.99, -0.06, -1.03],
+  "_provenance": "Task 10a-cam0, 2026-11-28: the 14aafbf5 fit composed with the real-vs-real unit rotation [-3.54, 1.99, -0.21] deg (35ed8c08 rel. 14aafbf5, 5/5 episodes); the direct fit [-3.62, -0.49, -1.53] agrees within 0.6 deg but is the weaker one (2/5 episodes). Source: /tmp/claude-1000/cam0_mount/results.txt (results.json), task-10a-cam0-report.md, scratchpad c0_fit2.py / c0_rr.py."
+ }
+}

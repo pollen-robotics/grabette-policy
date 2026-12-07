@@ -154,10 +154,17 @@ def dataset_pose_frame(root, override: str | None = None) -> str:
                              f"{POSE_FRAME_FILE} ({tagged!r})")
         return tagged
     if override is None:
+        if (Path(root) / "meta" / "simgen.json").exists():
+            # a grabette-simgen dataset: its poses are its RIG's pose frame (#42 S1), not OAK-era
+            raise ValueError(
+                f"simgen dataset at {root} has no {POSE_FRAME_FILE}: its poses are in its rig's "
+                "pose frame (meta/simgen.json pose_frame: dcam_left -> P, oak_l -> cad_oak_l). Tag it "
+                "with libs/grabette-simgen/scripts/model_update/tag_pose_frame.py DATASET, or pass "
+                "--pose_frame P (dcam_left) / cad_oak_l (oak_l) explicitly.")
         raise ValueError(
-            f"dataset at {root} has no {POSE_FRAME_FILE}: it predates task N2 and is "
-            "most likely in the OAK-era frame. Pass --pose_frame cad_oak_l (or P) "
-            "explicitly.")
+            f"dataset at {root} has no {POSE_FRAME_FILE}: an openarm_gripette_simu collector's "
+            "dataset from before task N2, most likely in the OAK-era frame. Pass --pose_frame "
+            "cad_oak_l (or P) explicitly.")
     return _check(override)
 
 

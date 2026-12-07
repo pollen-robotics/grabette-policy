@@ -1,0 +1,86 @@
+{
+ "episodes": 20,
+ "successes": 15,
+ "success_rate": 0.75,
+ "ci95": [
+  0.5312949900419365,
+  0.888139947210597
+ ],
+ "failure_reasons": {
+  "arm_frozen": 2,
+  "timeout:not_lifted:cube": 2,
+  "timeout:failed:inside": 1
+ },
+ "clean_successes": 14,
+ "clean_success_rate": 0.7,
+ "clean_ci95": [
+  0.4810232237710206,
+  0.854524726031006
+ ],
+ "table_contact_episodes": 1,
+ "table_contact_share": 0.05,
+ "table_contact_depth_mm_p50": 1.4580072869608274,
+ "table_contact_depth_mm_max": 1.4580072869608274,
+ "table_contact_successes": 1,
+ "invalid_start_seeds": [],
+ "infeasible_start_seeds": [],
+ "unreachable_arm_seeds": [],
+ "mean_time_s": 7.87,
+ "mean_time_success_s": 7.928888888888888,
+ "mean_wall_s": 4.876206529996125,
+ "track_pos_mm_median_of_p50": 11.084605678903271,
+ "track_pos_mm_median_of_p95": 36.761299241905874,
+ "track_pos_mm_max": 101.84409485457347,
+ "track_rot_deg_median_of_p50": 1.1330923893106997,
+ "track_rot_deg_median_of_p95": 5.217118969109334,
+ "arm": {
+  "control_frame": "oak_l",
+  "nominal_placement": "t23",
+  "placed_seeds": 20,
+  "corrected_seeds": [
+   100011,
+   100028,
+   100033,
+   100048,
+   100075
+  ],
+  "corrected_share": 0.25,
+  "infeasible_start_seeds": [],
+  "flags_all_episodes": {
+   "driver_clip": 8,
+   "ik_limit": 4,
+   "frozen": 2,
+   "rejected": 5,
+   "unreachable": 6,
+   "gate": 1
+  },
+  "flags_failed_episodes": {
+   "frozen": 2,
+   "rejected": 4,
+   "unreachable": 4,
+   "driver_clip": 4,
+   "gate": 1,
+   "ik_limit": 1
+  },
+  "failure_class": {
+   "kinematic": 4,
+   "physics": 1
+  },
+  "ctrl_track_pos_mm_median_of_p50": 2.4288730744876617,
+  "ctrl_track_pos_mm_median_of_p95": 30.97827992199758,
+  "ctrl_track_rot_deg_median_of_p50": 0.7505247001960177,
+  "ctrl_track_rot_deg_median_of_p95": 4.851906554136667,
+  "cmd_divergence_mm_median_of_max": 4.371401768898723e-06,
+  "pedestal_min_clearance_mm": 0.0,
+  "gate_violation_seeds": [
+   100048
+  ],
+  "gate_violation_kinds": {
+   "body": 1
+  },
+  "arm_collision_seeds": [],
+  "gate_min_gap_mm_median": 17.00010931438984
+ },
+ "replay_dataset": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/ceiling_v16_evalseeds_graspproj",
+ "action_frame": "P"
+}

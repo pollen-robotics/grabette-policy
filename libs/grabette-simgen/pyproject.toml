@@ -1,0 +1,44 @@
+[project]
+name = "grabette-simgen"
+version = "0.1.0"
+description = "Synthetic MuJoCo task and data generation from Grabette robot datasets: task spec, scene builder, scripted solvers, clean-schema LeRobot writer"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "click",
+    "pyyaml",
+    "pydantic>=2",
+    "mujoco>=3.6",
+    "lerobot[dataset]>=0.6.1,<0.7.0 ; python_version >= '3.12'",
+    "gripette-sim",
+    "openarm-gripette-simu",
+]
+
+[project.optional-dependencies]
+# `simgen eval` (simeval.py): the grasp projection and the chunk-relative processor steps
+eval = [
+    "grabette-dataset-tools",
+]
+test = [
+    "pytest>=8",
+    "grabette-dataset-tools",
+]
+
+[project.scripts]
+simgen = "grabette_simgen.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["grabette_simgen"]
+
+[tool.uv.sources]
+gripette-sim = { workspace = true }
+openarm-gripette-simu = { workspace = true }
+grabette-dataset-tools = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

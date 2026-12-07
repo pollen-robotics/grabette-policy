@@ -85,8 +85,13 @@ def test_old_pose_converts_to_the_same_physical_gripper():
 
 
 def test_dataset_frame_is_never_guessed(tmp_path):
-    with pytest.raises(ValueError, match="no meta/pose_frame.json"):
+    with pytest.raises(ValueError, match="collector's dataset from before task N2.*cad_oak_l"):
         pf.dataset_pose_frame(tmp_path)
+    simgen = tmp_path / "simgen"                  # a grabette-simgen dataset: its rig's frame, never OAK-era
+    (simgen / "meta").mkdir(parents=True)
+    (simgen / "meta" / "simgen.json").write_text("{}")
+    with pytest.raises(ValueError, match="simgen dataset.*tag_pose_frame.py"):
+        pf.dataset_pose_frame(simgen)
     assert pf.dataset_pose_frame(tmp_path, "cad_oak_l") == "cad_oak_l"
     with pytest.raises(ValueError, match="unknown pose frame"):
         pf.dataset_pose_frame(tmp_path, "oak_l")

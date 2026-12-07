@@ -1,0 +1,149 @@
+name: red_cube_green_tray
+# exactly the real dataset's task string (SteveNguyen/put_red_cube_green_box_merged_*,
+# meta/tasks.parquet), so sim and real episodes share one language instruction
+language: "put the red cube in the green box"
+grounding: grounding.json
+frame: level_start
+objects:
+  cube:
+    shape: box
+    size: [0.025, 0.025, 0.025]
+    mass: 0.015
+    rgba: [0.85, 0.15, 0.1, 1]
+    friction: [0.8, 0.01, 0.001]
+    # grounded pose measured in the wrist images (localize.py); enabled in Task 10a-fix
+    # (21-episode drift: slope p50 -0.005, spread p50 3.3 mm)
+    detect: {method: color}
+  tray:
+    # ESTIMATED from the real wrist videos (2026-11-29, Task 10d; not measured): joint
+    # silhouette fit `simgen tray-shape <task> <clean> --episodes 40` -> near-square,
+    # ~120 x 116 rim, ~48 mm tall (L/W not resolved to 5 mm), adopted as a square:
+    # OUTER rim 122 x 122, OUTER base 110 x 110 (top / base below are wall centre lines
+    # = outer - wall), H 48 mm; uncertainty +-5 mm L/W, +-3 mm H; wall 3 mm assumed
+    # (not observable). Replace these four lines with measured values when available.
+    # (The previous 180x120x30 tray was the blue tray of another dataset.)
+    shape: tray
+    base: [0.107, 0.107]
+    top: [0.119, 0.119]
+    height: 0.048
+    wall: 0.003
+    rgba: [0.1, 0.7, 0.2, 1]
+    fixed: true
+    # grounded pose measured in the wrist images around the release (Task 10d)
+    detect: {method: color}
+placement:
+  # Bootstrapped from the demos (grounding.json): one real episode per scene, its
+  # cube / tray pose (vision; fallbacks fingertip / release point), + jitter of 0.2 x the demo std.
+  cube: {from_grounding: object_pose, inflate: 1.2}
+  tray: {from_grounding: target_pose, inflate: 1.2, min_distance: {cube: 0.15}}
+environment:
+  # FALLBACK table (hand-set, used only where the demos do not show the table edge): centred
+  # at L (0.25, 0), x in [-0.15, 0.65], y in [-0.6, 0.6], holds every demo pose (cube x
+  # 0.08-0.38, y -0.17-0.27; tray release point up to y 0.44). With textures.table:
+  # from_demos the table extent of the episode's look (realism/s*/look.json table_rect,
+  # estimated from the demos by `simgen realism build`) replaces it.
+  table: {size: [0.8, 1.2], height_from_grounding: true}
+  randomize:
+    # Task 11a look built from the demos (realism.py): real tablecloth, table extent, room
+    # skybox (floor hidden), object colours, lens vignette and tone, per recording session;
+    # mild lighting jitter around its nominal light (the prototype's; was [0.6, 1.4] / 20 deg
+    # with procedural textures)
+    lighting:
+      # with the rig: intensity = the episode's exposure factor; dir_jitter_deg is unused (its
+      # draw is kept so the random streams stay the same)
+      intensity: [0.85, 1.15]
+      dir_jitter_deg: 15
+      # Task 11e light rig (user ruling 2026-11-30, randomize.sample_light_rig; spec.LightRigSpec):
+      # a key light (always on, casts a shadow) + 2 side lights (on 50 %, low elevations: long
+      # shadows) + a bounce fill from the table (its colour), headlight ambient; at most 2 shadow
+      # casters (render cost). Directional or (80 %) inverse-square spot lamps aimed at the
+      # workspace. The table top gets table_light x intensity x the look's nominal light. Bright
+      # room: ambient share 0.3-0.6 (11e: 0.5-0.95; visible shadows), lamps 1-2 m.
+      # Task 11f (user ruling 2026-12-01): room regimes. Each look's real sessions mix a bright room
+      # and a dark one (room lights off, near lamps; the camera's auto-exposure then shows a darker
+      # room and a brighter housing at the same table brightness). Per episode the regime is drawn
+      # with the look's real dark-room share (look.json "room", `simgen realism room`: s1 0.46,
+      # s2 0.77, s3 0); the skybox is toned per look to the real bright room (sky_gain) and dimmed
+      # in the dark room (dark_sky x sky_scale). Spot lamps keep lamp_min_dist_m from the hand's way.
+      # Calibrated (task-11f report, 30 sim episodes per set, every 6th frame, 480x360; real: 60 s1,
+      # 40 s2, 40 s3 episodes), median (p5-p95), sim vs real:
+      #   housing grey  s1 164.5 (115.6-201.0) vs 160.7 (134.6-204.9); s2 184.8 (142.0-208.7) vs
+      #                 184.5 (173.3-193.0); s3 138.7 (101.7-188.6) vs 131.8 (122.1-142.3)
+      #   frame grey    s1 123.0 (101.0-140.7) vs 124.9 (115.5-130.4); s2 117.7 (101.5-138.8) vs
+      #                 119.8 (115.2-123.1); s3 133.4 (117.7-162.6) vs 137.4 (132.5-148.0)
+      #   s1 bright / dark room: housing 144 / 181 vs 143 / 198, frame 134 / 116 vs 128 / 117
+      # The sim spread is wider than the real one (lighting randomization); s3 sits 7 levels bright
+      # on the housing and 4 dark on the frame (one global rig for every look).
+      rig:
+        table_light: 1.08
+        ambient: [0.3, 0.6]
+        key_elevation_deg: [50, 88]
+        side_lights: 2
+        side_on_prob: 0.5
+        side_elevation_deg: [10, 60]
+        side_weight: [0.2, 0.8]
+        shadow_prob: 0.5
+        spot_prob: 0.8
+        spot_distance_m: [1.0, 2.0]
+        lamp_min_dist_m: 0.4
+        spot_cutoff_deg: [55, 80]
+        specular: [0.0, 0.3]
+        color_temp_k: [4000, 6500]
+        bounce: [0.3, 0.9]
+        bounce_tilt_deg: 30
+        # the dark room (share: without a demo look): table light x1.2 (auto-exposure), a low key
+        # lamp (from above, the gripper's body shadows its housing), lamps only, more ambient
+        dark_room:
+          share: 0.0
+          table_light: 1.2
+          sky_scale: 0.65
+          ambient: [0.45, 0.7]
+          key_elevation_deg: [25, 55]
+          spot_prob: 1.0
+          spot_distance_m: [0.5, 0.8]
+    textures: {table: from_demos, floor: from_demos}
+    # Task 11b look mix (controller ruling 2026-11-30, a knob for co-training sweeps): per
+    # episode a source by weight, then an asset in it. green_box: the task's two sessions
+    # (s1, s2, by real episode count); blue_box: the white-table kitchen of
+    # glannuzel/red-cube-blue-box-4 (s3: table, room, tone, cube colour; its tray colour is
+    # not used, the sim tray stays green); library: CC0 table x room (texture_library.py,
+    # `simgen library fetch`), drawn independently. A missing set or library is an error (no
+    # silent fallback); without s3, edit this to green_box 0.6 / library 0.4.
+    # User ruling 2026-11-30: blue_box lowered 0.2 -> 0.1 (green_box 0.5 -> 0.6) while the s3
+    # look registers poorly (Task 11b concerns).
+    look_mix:
+      green_box: {weight: 0.6, sets: [s1, s2]}
+      blue_box: {weight: 0.1, sets: [s3]}
+      library: {weight: 0.3, library: true}
+    distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [cube, tray]}
+    # wrist-camera position noise, uniform per axis in the camera's parent body (grip_r) frame.
+    # Task 11d (user ruling 2026-11-30): 2 mm, the plausible build tolerance of the rigid mount;
+    # the former 0.01 (+-1 cm) put the camera behind / inside the housing (test_wrist_view)
+    camera_jitter_m: 0.002
+    # wrist-camera mount noise (Task 10a-mount): per episode, a measured unit mount
+    # (rig cam0 mounts) + uniform [-1, 1] deg per axis (optical frame)
+    camera_rot_jitter_deg: 1.0
+solver:
+  # approach_roll_cap_deg (Task 22, user ruling 2026-12-01): the demos grasp rolled about the
+  # approach axis (p10/p50/p90 -54/-36/-25 deg at the grasp, -63/-49/-38 at the release; task-20
+  # report), which drives the OpenArm wrist roll into its limit. Rolls within +-30 deg are kept,
+  # larger ones are brought back to +-30 (skills._roll_target); rolling to 0 breaks the pinch.
+  - pick: {object: cube, style: grounding, approach_roll_cap_deg: 30}
+  - place: {object: cube, target: tray, style: grounding, approach_roll_cap_deg: 30}
+success:
+  all:
+    - inside: {object: cube, container: tray}
+    - released: cube
+    - settled: {object: cube, vel_below: 0.02}
+embodiments: [floating, openarm]
+cameras: [wrist]
+# Task 24 (user ruling 2026-12-02): every generated episode is reachable by the OpenArm with its
+# driver limits at a placement searched per episode (arm_reach.py, Task 23's box); a draw no
+# placement reaches fails as `unreachable_arm` (the next seed is drawn); the placement is stored
+# in meta/simgen.json "arm_placement".
+arm_reachable: true
+# Task 25 (user, 2026-12-02: "the most important is to avoid collisions"): the placement must also
+# pass the OpenArm collision gate on every frame (openarm_gripette_simu.collision_gate: arm vs arm,
+# vs its base / pedestal, vs the table, with GATE_MARGIN); a draw whose reaching placements all
+# collide fails as `arm_collision` (the next seed is drawn).
+arm_collision_gate: true
