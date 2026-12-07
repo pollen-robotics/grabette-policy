@@ -80,13 +80,6 @@ def test_search_feasible():
     assert "time_s" not in j and _same(ArmReach.from_json(j), a)       # metadata: no wall time, round trip
 
 
-@pytest.mark.xfail(strict=False, reason=(
-    "#42 D1: placo IK answers depend on the process context in which a Kinematics is built "
-    "(pre-existing, arm_reach.py Task 24 note; pre-D1 code shows it too from another install "
-    "path: scripts/model_update/d1_bisect/README.md). On the D1 heads, in the S1 worktree, "
-    "the three search processes of this test disagreed (seed 7 margin -1.656e-09 in the last "
-    "bits, seed 55 placement). Follow-up: deterministic placo task order or margin snap / "
-    "tie-breaks, a canonical IK process context, then make this strict again."))
 def test_search_order_independent():
     """Review C1: a seed's search does not depend on what was searched before, nor on the
     process: two search processes, seeds in opposite orders (and the caller's own history in
@@ -111,6 +104,70 @@ def test_search_order_independent():
         assert ga[s].gate and not ra[s].gate
         if ga[s].feasible:                                       # a gated placement clears the margin
             assert ga[s].gap["min_mm"] >= 10.0 - 1e-9
+
+
+# Task 29: one search + start chain per seed in a fresh client process (and its search process),
+# every package imported from ROOT (argv[1]); prints one line per seed.
+_INSTALL_PROBE = """
+import hashlib, sys
+import numpy as np
+root = sys.argv[1]
+sys.path.insert(0, root + "/libs/grabette-simgen/tests")
+import grabette_simgen, gripette_core, openarm_gripette_model, openarm_gripette_simu
+for m in (grabette_simgen, gripette_core, openarm_gripette_model, openarm_gripette_simu):
+    assert m.__file__.startswith(root), m.__file__
+from test_arm_reach import _traj
+from grabette_simgen.arm_reach import SearchProcess
+sp = SearchProcess()
+try:
+    for s in (5, 7, 55):
+        r = sp.search(_traj(s))
+        q = sp.chain_at_base(_traj(s), r.T_L_base, r.placement[0]).q if r.feasible else np.zeros(0)
+        print(s, repr(r.to_json()), hashlib.sha1(np.asarray(q).tobytes()).hexdigest(), flush=True)
+finally:
+    sp.close()
+"""
+
+
+def test_search_install_path_independent(tmp_path):
+    """Task 29: the same search and start chain are bit-identical whatever the process's heap
+    layout (placo's task order canonicalised in gripette_core.Kinematics). Three runs: two install
+    paths of different lengths (symlinks to this checkout's libs/ and robots/, imported via
+    PYTHONPATH by the client and the search process), the second also under other glibc malloc
+    tunables (no tcache / no fastbins: other task addresses). On the stock base (bfd8f8f) the
+    tunables runs moved 3/3 seeds (placement, margin or start chain); an extracted tree at
+    another path moved 5/5 feasible seeds (task-29 report)."""
+    import os
+    import subprocess
+    import sys
+
+    import gripette_core
+    import gripette_sim
+    import openarm_gripette
+    import openarm_gripette_model
+    import openarm_gripette_simu
+    repo = Path(grabette_simgen.__file__).resolve().parents[3]
+    mods = (grabette_simgen, gripette_core, gripette_sim, openarm_gripette, openarm_gripette_model,
+            openarm_gripette_simu)
+    projects = [Path(m.__file__).resolve().parents[1].relative_to(repo) for m in mods]
+    out = []
+    runs = (("a", None), ("b" + "x" * 150, "glibc.malloc.tcache_count=0"),
+            ("b" + "x" * 150, "glibc.malloc.mxfast=0"))
+    for name, tunables in runs:
+        root = tmp_path / name
+        if not root.exists():
+            root.mkdir()
+            for top in ("libs", "robots"):
+                (root / top).symlink_to(repo / top, target_is_directory=True)
+        env = dict(os.environ, PYTHONPATH=":".join(str(root / p) for p in projects))
+        env.pop("GLIBC_TUNABLES", None)
+        if tunables:
+            env["GLIBC_TUNABLES"] = tunables
+        r = subprocess.run([sys.executable, "-c", _INSTALL_PROBE, str(root)], env=env, capture_output=True,
+                           text=True, cwd=tmp_path, timeout=900)
+        assert r.returncode == 0, r.stderr[-2000:]
+        out.append(r.stdout.splitlines())
+    assert len(out[0]) == 3 and out[0] == out[1] == out[2], out
 
 
 def test_search_process_death_and_threads():
