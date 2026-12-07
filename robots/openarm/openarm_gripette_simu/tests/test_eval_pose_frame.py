@@ -149,6 +149,30 @@ def test_the_frame_is_never_guessed(ev, tmp_path):
     assert ev.resolve_pose_frame("P", None) == "P"
 
 
+def test_the_rebot_is_not_converted_and_needs_no_flag(ev, tmp_path):
+    """F1 fix 1 (I-1): --pose_frame is OpenArm-only. A 6-joint arm (the reBot,
+    whose server drives oak_l) runs with no flag and no conversion, even from
+    an untagged or remote checkpoint; P is accepted as a no-op."""
+    for ck in (None, _checkpoint(tmp_path, None)):
+        assert ev.pose_frame_for_arm(None, ck, 6) is None
+    assert ev.pose_frame_for_arm("P", None, 6) is None
+
+
+def test_cad_oak_l_on_the_rebot_is_an_error(ev):
+    with pytest.raises(SystemExit, match="OpenArm only"):
+        ev.pose_frame_for_arm("cad_oak_l", None, 6)
+
+
+def test_the_openarm_behaviour_is_unchanged(ev, tmp_path):
+    """7 joints: exactly resolve_pose_frame (flag, else tag, else refuse)."""
+    assert ev.OPENARM_DOF == 7
+    with pytest.raises(SystemExit, match="--pose_frame"):
+        ev.pose_frame_for_arm(None, None, 7)
+    assert ev.pose_frame_for_arm("cad_oak_l", None, 7) == "cad_oak_l"
+    assert ev.pose_frame_for_arm("P", None, 7) == "P"
+    assert ev.pose_frame_for_arm(None, _checkpoint(tmp_path, "cad_oak_l"), 7) == "cad_oak_l"
+
+
 def test_the_training_dataset_tag_is_the_default(ev, tmp_path):
     ck = _checkpoint(tmp_path, "cad_oak_l")
     assert ev.resolve_pose_frame(None, ck) == "cad_oak_l"
