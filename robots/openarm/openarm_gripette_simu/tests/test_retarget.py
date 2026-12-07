@@ -16,7 +16,6 @@ from openarm_gripette_simu.kinematics import CONTROL_FRAME, Kinematics
 from openarm_gripette_simu.retarget import (
     ChainResult,
     Limits,
-    Placement,
     Retargeter,
     fit_table_plane,
     joint_state_action,

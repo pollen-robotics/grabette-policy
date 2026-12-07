@@ -79,6 +79,11 @@ jobs:
         # ran in no lane before: the model postprocess tests, the shared sim
         # wrapper, the reBot sim package, and the ArmServicer tests (skipped
         # in the gripette-core lane, which has no placo).
+        # MUJOCO_GL must be set before the first `import mujoco` of the run:
+        # a per-module setdefault comes too late once an earlier test module
+        # has imported mujoco (it then picks GLFW, which needs a display).
+        env:
+          MUJOCO_GL: egl
         run: |
           uv run --no-sync --with pytest python -m pytest -q \
             robots/openarm/openarm_gripette_simu/tests \
