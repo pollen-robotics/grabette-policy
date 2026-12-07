@@ -2,14 +2,15 @@
 
 The hand-eye correction (T_P<-D = [dR | -t_off], frames._T_pose_root) is relative to the floating
 scene root D, which stays the pre-#42 URDF's `dcam_left` label = the r_dcam_right eye
-(names.SCENE_ROOT_FRAME). With Delta = T_D<-r_dcam_left (the scene's r_dcam_left site in its
+(names.SCENE_ROOT_IN_GRIP, a fixed pose since #42 D1). With Delta = T_D<-r_dcam_left (the scene's r_dcam_left site in its
 root), the same physical P is
 
     T_P<-r_dcam_left = T_P<-D . Delta = [dR . R_Delta | dR . t_Delta - t_off]
     => dR' = dR . R_Delta,  t_off' = t_off - dR . t_Delta.
 
-Prints Delta, (t_off', dR') and P in r_dcam_left (T_r_dcam_left<-P) next to the plan's /
-control_frame.py value t (0.451, -3.579, -13.240) mm, rotvec (-1.164, -0.593, -0.872) deg.
+Prints Delta, (t_off', dR') and P in r_dcam_left (T_r_dcam_left<-P) next to the
+value control_frame.py reads (the default hand-eye calibration file; since D1 in the
+depth-corrected r_dcam_left: t (0.451, -3.579, 0.000) mm, rotvec (-1.164, -0.593, -0.872) deg).
 
 Usage: python reexpress_rig.py [SCENE_XML [RIG_CORRECTIONS_JSON]]   (default: the package's)
 """
@@ -23,8 +24,9 @@ from scipy.spatial.transform import Rotation
 from grabette_simgen import names
 from grabette_simgen.rig import RIG_CORRECTIONS, SCENES
 
-PLAN_T_MM = np.array([0.451, -3.579, -13.240])
-PLAN_RV_DEG = np.array([-1.164, -0.593, -0.872])
+from openarm_gripette_model.control_frame import offset_mm_deg  # noqa: E402
+
+PLAN_T_MM, PLAN_RV_DEG = (np.array(v) for v in offset_mm_deg("r"))   # the calibration file
 
 
 def T_of(R, p):

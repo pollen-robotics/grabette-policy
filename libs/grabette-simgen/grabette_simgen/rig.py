@@ -11,7 +11,7 @@ Gemini 305, `oak_l` for the older OAK-D. The rig decides
   ship one, else the vendored canonical file (assets/rpi_camera_intrinsics.json,
   see its .provenance.json);
 * `pose_origin_rotvec_deg` / `pose_origin_offset_m`: dR, t_off, where the SLAM
-  pose origin P really is relative to the scene root D (names.SCENE_ROOT_FRAME: for
+  pose origin P really is relative to the scene root D (names.SCENE_ROOT_IN_GRIP: for
   "dcam_left" the r_dcam_right eye, the pre-#42 URDF's "dcam_left" label), in D's optical
   frame: T_P<-D = [dR | -t_off] (`frames.root_from_pose` / `pose_from_root`);
 * `cam0_time_offset_s`: dt, cam0 frame k was captured at t_k + dt on the pose clock.
@@ -34,9 +34,10 @@ its meta (`Rig.to_meta`), and every later stage reads it back from there
 
 Rig ids vs model frames (#42 S1). `pose_frame` ("dcam_left", "oak_l") is a RIG id (the
 recording's SLAM stream, stored in grounding meta and as the rig_corrections.json key), not a
-model name. names.SCENE_ROOT_FRAME maps it to the model frame its floating scene is rooted at:
+model name. names.SCENE_ROOT_IN_GRIP gives the fixed pose its floating scene is rooted at:
 the same physical point as before #42 (so every stored root pose, correction and dataset stays
-valid as is), r_dcam_right for "dcam_left".
+valid as is), the 2026-12-03 r_dcam_right eye for "dcam_left" (a fixed pose in r_grip since #42
+D1 moved the model eyes 13.240 mm back along their optical axis).
 """
 import dataclasses
 import json

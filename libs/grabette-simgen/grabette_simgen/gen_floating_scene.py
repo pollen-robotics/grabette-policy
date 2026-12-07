@@ -4,7 +4,7 @@ Adapted from openarm_gripette_simu/scenes/gen_grabette_grasp.py (which roots the
 gripper at the old OAK `oak_l` site). Structure (names: grabette_simgen.names, #42 S1; the
 model's and the scene's are the same registry names, r_ = the right hand):
 
-  grabette_root            frame == the rig's scene root (names.SCENE_ROOT_FRAME: the r_dcam_right
+  grabette_root            frame == the rig's scene root (names.SCENE_ROOT_IN_GRIP: the pre-D1 r_dcam_right
   │                        eye for the rig id "dcam_left", = the pre-#42 URDF's dcam_left label),
   │                        freejoint, welded to the mocap
   └─ r_grip                fixed (body/thumb side, carries the camera + grip_soft_tip_r pad, and
@@ -32,7 +32,8 @@ ruling for openarm_gripette_simu's Grabette scene, the same "sim proximal = -mod
 recorded data is unchanged. One convention for every model is an open user decision.
 
 Input: the r_grabette export (robot.xml + assets/; the frozen copy
-onshape_exports/2026-12-03/r_grabette/mjcf, = the grabette repo's packages/grabette/urdf/
+onshape_exports/2026-12-07-dcam-depth/r_grabette/mjcf (the 2026-12-03 export, dcam eyes at the
+measured depth, #42 D1), = the grabette repo's packages/grabette/urdf/
 grabette_right on branch refactor/grabette-side-names).
 Usage:
     python -m grabette_simgen.gen_floating_scene MODEL_DIR [--rig dcam_left] [--urdf URDF] [--decompose]
@@ -141,8 +142,11 @@ def _fmt(v) -> str:
 
 def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = None) -> Path:
     """Write the scene (+ meshes, provenance) to out_dir, rooted at the rig id's scene root
-    (names.SCENE_ROOT_FRAME); returns the scene path."""
-    root_site = names.SCENE_ROOT_FRAME[rig_id]
+    (names.SCENE_ROOT_IN_GRIP: a fixed pose in the grip link, NOT a model frame, so moving the
+    model's eyes (#42 D1) cannot move it); returns the scene path."""
+    root_pos, root_quat = (np.array(v, float) for v in names.SCENE_ROOT_IN_GRIP[rig_id])
+    root_quat = root_quat / np.linalg.norm(root_quat)       # as MuJoCo normalises a site quat
+    root_site = names.SCENE_ROOT_DOC[rig_id]
     model_dir, out_dir = Path(model_dir), Path(out_dir)
     hulls = load_hulls(model_dir)
     m = mujoco.MjModel.from_xml_path(str(model_dir / "robot.xml"))
@@ -157,7 +161,7 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
         i = m.site(n).id
         return d.site_xpos[i].copy(), _q_of(d.site_xmat[i])
 
-    grip_in_root = _rel(bpose(names.GRIP), spose(root_site))
+    grip_in_root = _rel(bpose(names.GRIP), _mul(*bpose(names.GRIP), root_pos, root_quat))
     cam_in_grip = _rel(spose(names.CAMERA_SITE), bpose(names.GRIP))
     camq = np.zeros(4)
     mujoco.mju_mulQuat(camq, cam_in_grip[1], CAM_CORRECTION)
@@ -400,7 +404,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("model_dir", type=Path, help="grabette_right export (robot.xml + assets/)")
     ap.add_argument("--rig", default="dcam_left", choices=sorted(names.RIG_MODEL_FRAME),
-                    help="rig id; the scene is rooted at its scene root (names.SCENE_ROOT_FRAME)")
+                    help="rig id; the scene is rooted at its scene root (names.SCENE_ROOT_IN_GRIP)")
     ap.add_argument("--out-dir", type=Path, default=None,
                     help="[default: grabette_simgen/assets/grabette_right_<rig id>]")
     ap.add_argument("--urdf", type=Path, default=None, help="URDF of the same model, vendored for tests")

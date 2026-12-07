@@ -1,8 +1,8 @@
 {
  "generator": "grabette_simgen/gen_floating_scene.py",
  "rig": "dcam_left",
- "root_frame": "r_dcam_right",
- "model_robot_xml_sha256": "a374a5753901fa3911289b553e740e6c9d5add6efb358817b0b6e6b7e8d0a8a0",
+ "root_frame": "fixed pose in r_grip: the 2026-12-03 export's r_dcam_right eye (pre-D1 depth; = r_dcam_right . Trans(0, 0, +13.240 mm))",
+ "model_robot_xml_sha256": "da615613d250869921b0183f7e10750caaaa3d9fde843d23ef92998d4a844620",
  "template": "openarm_gripette_simu/scenes/grabette_grasp.xml",
  "proximal": "hinge flipped: sim proximal = -model proximal (sim closes toward negative)",
  "meshes": [
@@ -67,8 +67,8 @@
  },
  "urdf": {
   "file": "grabette_right.urdf",
-  "source": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/onshape_exports/2026-12-03/r_grabette/urdf/robot.urdf",
-  "sha256": "7cc08b5e38a7bd2e3c140f295826ad7ee5661505fcf0d030b1ae53b970289ef9"
+  "source": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/onshape_exports/2026-12-07-dcam-depth/r_grabette/urdf/robot.urdf",
+  "sha256": "e5d943de9ea53c4a986ab2162c1c98bf00b02819ea7870e3588e064f7c280403"
  },
- "model_source": "onshape_exports/2026-12-03/r_grabette (export of 2026-12-03, = grabette repo branch refactor/grabette-side-names fc01886 packages/grabette/urdf/grabette_right: robot.urdf sha256 7cc08b5e..., robot.xml a374a575...)"
+ "model_source": "onshape_exports/2026-12-07-dcam-depth/r_grabette (the 2026-12-03 export with the dcam eyes moved -13.240 mm along their optical axis by openarm_gripette_model/dcam_depth.py, #42 D1; = grabette repo branch refactor/grabette-side-names 7cd8a8d packages/grabette/urdf/grabette_right: robot.urdf sha256 e5d943de..., robot.xml da615613...). Before D1: 2026-12-03, robot.urdf 7cc08b5e..., robot.xml a374a575...; the regenerated scene differs only in the two group-4 dcam reference sites and the header (the root is a fixed pose, names.SCENE_ROOT_IN_GRIP)"
 }
