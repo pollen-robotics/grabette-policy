@@ -284,9 +284,11 @@
                     <!-- Frame r_thumb_tip -->
                     <site group="3" name="r_thumb_tip" pos="-0 -0.159661 -0.0777992" quat="0.655166 0.266002 -0.266002 0.655166"/>
                     <!-- Frame r_dcam_right -->
-                    <site group="3" name="r_dcam_right" pos="0.0554486 -0.0806279 -0.0545486" quat="0.5 0.5 -0.5 0.5"/>
+                    <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "0.0554486 -0.0806279 -0.0545486" -->
+                    <site group="3" name="r_dcam_right" pos="0.0554486 -0.0673879 -0.0545486" quat="0.5 0.5 -0.5 0.5"/>
                     <!-- Frame r_dcam_left -->
-                    <site group="3" name="r_dcam_left" pos="0.0554229 -0.0806279 -0.0365487" quat="0.5 0.5 -0.5 0.5"/>
+                    <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "0.0554229 -0.0806279 -0.0365487" -->
+                    <site group="3" name="r_dcam_left" pos="0.0554229 -0.0673879 -0.0365487" quat="0.5 0.5 -0.5 0.5"/>
                     <!-- Link r_cross_bar -->
                     <body name="r_cross_bar" pos="-0.01905 -0.1045 0.0133" quat="0.5 0.5 0.5 0.5">
                       <!-- Joint from r_link7 to r_cross_bar -->
@@ -654,9 +656,11 @@
                     <!-- Frame l_thumb_tip -->
                     <site group="3" name="l_thumb_tip" pos="-1e-06 0.159662 -0.0777992" quat="0.655166 -0.266002 0.266002 0.655166"/>
                     <!-- Frame l_dcam_right -->
-                    <site group="3" name="l_dcam_right" pos="0.0554504 0.0806284 -0.0545486" quat="0.5 -0.5 0.5 0.5"/>
+                    <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "0.0554504 0.0806284 -0.0545486" -->
+                    <site group="3" name="l_dcam_right" pos="0.0554504 0.0673884 -0.0545486" quat="0.5 -0.5 0.5 0.5"/>
                     <!-- Frame l_dcam_left -->
-                    <site group="3" name="l_dcam_left" pos="0.0554761 0.0806284 -0.0365487" quat="0.5 -0.5 0.5 0.5"/>
+                    <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "0.0554761 0.0806284 -0.0365487" -->
+                    <site group="3" name="l_dcam_left" pos="0.0554761 0.0673884 -0.0365487" quat="0.5 -0.5 0.5 0.5"/>
                     <!-- Link l_cross_bar -->
                     <body name="l_cross_bar" pos="-0.019051 0.1045 0.0133" quat="0.5 0.5 -0.5 -0.5">
                       <!-- Joint from l_link7 to l_cross_bar -->

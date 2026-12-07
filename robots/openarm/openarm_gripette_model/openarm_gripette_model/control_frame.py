@@ -1,49 +1,102 @@
 """THE control frame offset: the data pose frame P in the left depth camera.
 
 The policy, the SLAM data and the arm servers all speak about ONE frame, the
-data pose frame P. It is not a model frame: it is `names.control_frame(side)`
+data pose frame P. It is not a model frame: it is `names.depth_camera_frame(side)`
 (the Orbbec left eye, `<side>_dcam_left`, a site/frame of the model) composed
-with the fixed offset below,
+with a fixed offset,
 
     T_world_P = T_world_dcamleft @ T_dcamleft_P.
 
-This module is the ONE place that offset lives (issue #42 / task N2). The
-kinematics applies it (openarm_gripette_simu.kinematics -> ArmSpec
-.control_offset), so the sim server, the real server and every IK / FK on the
-control frame use it; nothing else may re-derive it. Plain numbers, no numpy:
-this package has no dependencies.
+The offset is an OPTIONAL PER-DEVICE HAND-EYE CALIBRATION FILE (JSON, `calibration/`),
+never a number in code. This module is the ONE place that reads it (issue #42
+N2, D1). The kinematics applies it (openarm_gripette_simu.kinematics ->
+ArmSpec.control_offset), so the sim server, the real server and every IK / FK
+on the control frame use it; nothing else may re-derive it. Plain Python, no
+numpy: this package has no dependencies.
 
-Right (provenance): ChArUco hand-eye of the Grabette rig, 2026-11-28
-(grabette_simgen assets/rig_corrections.json "dcam_left", Task 21), expressed
-in the 2026-12-03 export's r_dcam_left (the Orbbec left eye at the Grabette
-lens opening; same offset on the Grabette and on the Gripette, user decision
-2026-12-03). Checked against the hand-edited oak_l of branch
-fix/gripette-control-frame-orbbec (975de17), both in r_link7:
-0.0004 mm / 0.0006 deg (test_control_frame_P.py).
-
-Left: IDENTITY, NOT CALIBRATED. No left rig has been calibrated yet; the left
-control frame is the bare l_dcam_left until then.
+Default files (DEFAULT_FILES):
+  right: the one measured Grabette (grabette-6867809a, ChArUco hand-eye
+         2026-11-28), assumed for the Gripette. Since 2026-12-07 the models'
+         dcam frames sit at the measured optical depth (dcam_depth.py), so the
+         file holds only the lateral part and the rotation (z = 0).
+  left:  none -> IDENTITY, NOT CALIBRATED (one warning): l_control is the bare
+         (depth-corrected) l_dcam_left until a left rig is calibrated.
+Measure each Gripette on the arm (ChArUco) and pass its own file
+(grpc_server_real --camera_calib PATH; "none" = identity). Without a file (none
+for the side, or the default absent) the offset is identity with a warning; an
+EXPLICIT path that is missing or invalid raises.
 """
 
-# side -> (translation in mm, rotation vector in deg), both in dcam_left axes.
-_OFFSETS = {
-    "r": ((0.451, -3.579, -13.240), (-1.164, -0.593, -0.872)),
-    "l": ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),   # NOT CALIBRATED: identity
+import json
+import logging
+import math
+from pathlib import Path
+
+from . import names
+
+log = logging.getLogger(__name__)
+
+CALIBRATION_DIR = Path(__file__).parent / "calibration"
+DEFAULT_FILES = {
+    "r": CALIBRATION_DIR / "hand_eye_grabette-6867809a_2026-11-28.json",
+    "l": None,                      # NOT CALIBRATED: identity
 }
-CALIBRATED = {"r": True, "l": False}
+CALIBRATED = {s: f is not None for s, f in DEFAULT_FILES.items()}
+NONE = "none"                       # explicit identity (no calibration)
+_REQUIRED = ("format", "device", "date", "method", "side", "parent_frame",
+             "model", "t_mm", "rotvec_deg")
 
 
-def offset_mm_deg(side: str):
-    """(t_mm, rotvec_deg) of P in `side`'s dcam_left frame."""
-    if side not in _OFFSETS:
-        raise ValueError(f"side must be one of {tuple(_OFFSETS)}, got {side!r}")
-    return _OFFSETS[side]
+def load_calibration(path) -> dict:
+    """Read and validate one hand-eye calibration file; raises ValueError."""
+    path = Path(path)
+    try:
+        cal = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        raise ValueError(f"hand-eye calibration {path}: cannot read ({e})") from e
+    missing = [k for k in _REQUIRED if k not in cal]
+    if missing:
+        raise ValueError(f"hand-eye calibration {path}: missing {missing}")
+    if cal["format"] != 1:
+        raise ValueError(f"hand-eye calibration {path}: unsupported format {cal['format']!r}")
+    side = cal["side"]
+    if side not in names.SIDES or cal["parent_frame"] != names.depth_camera_frame(side):
+        raise ValueError(f"hand-eye calibration {path}: parent_frame {cal['parent_frame']!r} "
+                         f"is not the {side!r} depth camera frame")
+    for k in ("t_mm", "rotvec_deg"):
+        v = cal[k]
+        if not (isinstance(v, list) and len(v) == 3
+                and all(isinstance(x, (int, float)) and math.isfinite(x) for x in v)):
+            raise ValueError(f"hand-eye calibration {path}: {k} must be 3 finite numbers")
+    return cal
 
 
-def offset_matrix(side: str):
+def offset_mm_deg(side: str, calib=None):
+    """(t_mm, rotvec_deg) of P in `side`'s dcam_left frame.
+
+    calib: None = the side's default file, if it exists; a path = that file
+    (must exist and be valid: a typo never silently becomes identity; its side
+    must match); "none" = identity. The file is OPTIONAL: with no file (no
+    default for the side, the default absent from an install, or "none") the
+    control frame is the bare depth-corrected dcam_left, with one warning."""
+    if side not in names.SIDES:
+        raise ValueError(f"side must be one of {names.SIDES}, got {side!r}")
+    path = DEFAULT_FILES[side] if calib is None else calib
+    if calib is None and path is not None and not Path(path).exists():
+        path = None                                  # default absent: optional
+    if path is None or str(path) == NONE:
+        log.warning("no hand-eye calibration for %s: using %s", side,
+                    names.depth_camera_frame(side))
+        return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+    cal = load_calibration(path)
+    if cal["side"] != side:
+        raise ValueError(f"hand-eye calibration {path} is for side {cal['side']!r}, not {side!r}")
+    return tuple(float(v) for v in cal["t_mm"]), tuple(float(v) for v in cal["rotvec_deg"])
+
+
+def offset_matrix(side: str, calib=None):
     """4x4 T_dcamleft_P (metres), as nested lists (Rodrigues' formula)."""
-    import math
-    t_mm, rv_deg = offset_mm_deg(side)
+    t_mm, rv_deg = offset_mm_deg(side, calib)
     rv = [math.radians(v) for v in rv_deg]
     th = math.sqrt(sum(v * v for v in rv))
     R = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]

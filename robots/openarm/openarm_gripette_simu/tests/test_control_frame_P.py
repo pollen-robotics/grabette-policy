@@ -117,18 +117,21 @@ def test_raw_dcam_left_is_the_urdf_frame(kin, q):
 
 def test_the_offset_is_applied_once_on_the_control_frame_only(kin):
     """forward(control) = raw dcam_left . offset, exactly once: IK to P then
-    the raw frame . offset lands on P, while the raw frame itself is ~14 mm
-    away (what a doubled or missing offset would show)."""
+    the raw frame . offset lands on P, while the raw frame itself is ~3.6 mm /
+    ~1.6 deg away (what a doubled or missing offset would show). Before D1
+    (2026-12-07) the raw eye was ~14 mm away: the 13.240 mm depth is now in
+    the model, the file keeps only the lateral part and the rotation."""
     q = QS[1]
     P = kin.forward(q)
     raw = kin.forward(q, frame=DEPTH_CAMERA_FRAME)
     np.testing.assert_allclose(P, raw @ np.array(CONTROL_OFFSET), atol=1e-12)
-    assert 13.0 < _err(raw, P)[0] < 15.0
+    mm, deg = _err(raw, P)
+    assert 3.5 < mm < 3.7 and 1.5 < deg < 1.7
     sol = kin.inverse(P, current_joint_positions=QS[1] + 0.05, n_iter=300)
     mm, _ = _err(kin.forward(sol, frame=DEPTH_CAMERA_FRAME) @ np.array(CONTROL_OFFSET), P)
     assert mm < 0.5
     doubled = kin.forward(sol) @ np.array(CONTROL_OFFSET)
-    assert _err(doubled, P)[0] > 10.0
+    assert _err(doubled, P)[0] > 3.0
     assert OPENARM_SPEC.control_offset == CONTROL_OFFSET
     t_mm, rv_deg = control_frame.offset_mm_deg("r")
     np.testing.assert_allclose(np.array(CONTROL_OFFSET)[:3, 3] * 1e3, t_mm, atol=1e-9)
@@ -148,3 +151,40 @@ def test_left_offset_is_identity_until_calibrated():
     """The left rig is not calibrated: P = l_dcam_left, said explicitly."""
     assert control_frame.CALIBRATED == {"r": True, "l": False}
     np.testing.assert_array_equal(np.array(control_frame.offset_matrix("l")), np.eye(4))
+
+
+# P in r_link7 BEFORE the dcam depth move (#42 D1), pinned from the cc4e997
+# models (2026-12-03 export + the in-code offset t (0.451, -3.579, -13.240) mm):
+# placo on robot.urdf and MuJoCo on robot.xml (the two files round the dcam
+# rotation differently, 0.01 mm apart, so each has its own pin).
+P_PRE_D1_PLACO = _T([0.05900184971010065, -0.06738788685368821, -0.03609768685378062],
+                    np.array([0.015108606201154036, -0.9996779752010808, -0.020388131756642253,
+                              -0.010503035620535974, 0.020230662844320412, -0.9997401695058739,
+                              0.9998306937984113, 0.015318817798615707, -0.010193996264499142]
+                             ).reshape(3, 3))
+P_PRE_D1_MUJOCO = _T([0.0590019, -0.06738789999999997, -0.03609770000000002],
+                     np.array([0.01511224020435335, -0.9996778446070587, -0.020391841451698953,
+                               -0.010503091130964676, 0.02023433486621772, -0.9997400946092021,
+                               0.9998306382946567, 0.01532248982075261, -0.010193921374640636]
+                              ).reshape(3, 3))
+
+
+@pytest.mark.parametrize("q", QS, ids=["zero", "q1", "q2"])
+def test_P_did_not_move_with_the_dcam_depth(kin, q):
+    """D1 gate: the eyes moved 13.240 mm back in the model and the calibration
+    file lost exactly that z, so P (what the servers drive) is physically the
+    same, to 1e-9 m / 1e-9 rad, in placo and in MuJoCo."""
+    T = np.linalg.inv(kin.forward(q, frame=LINK7)) @ kin.forward(q)
+    np.testing.assert_allclose(T, P_PRE_D1_PLACO, atol=1e-9)
+    np.testing.assert_allclose(_mujoco_link7_P(), P_PRE_D1_MUJOCO, atol=1e-9)
+
+
+def test_camera_calib_override():
+    """Kinematics(camera_calib=...): "none" = the bare depth-corrected eye; the
+    default file = the default Kinematics; the default spec is not mutated."""
+    q = QS[1]
+    bare = Kinematics(camera_calib="none")
+    np.testing.assert_allclose(bare.forward(q), bare.forward(q, frame=DEPTH_CAMERA_FRAME), atol=1e-12)
+    same = Kinematics(camera_calib=control_frame.DEFAULT_FILES["r"])
+    np.testing.assert_allclose(same.forward(q), Kinematics().forward(q), atol=1e-12)
+    assert OPENARM_SPEC.control_offset == CONTROL_OFFSET

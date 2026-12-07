@@ -260,6 +260,16 @@ def parse_args():
         "(above normal full-speed tracking lag).",
     )
     p.add_argument(
+        "--camera_calib",
+        type=str,
+        default=None,
+        help="Per-device hand-eye calibration JSON giving the control frame P in the "
+        "depth-corrected r_dcam_left (openarm_gripette_model/calibration/ format). "
+        "Default: the package's default file (the one measured Grabette, "
+        "grabette-6867809a). 'none' = identity (P = r_dcam_left). Measure each "
+        "Gripette on the arm (ChArUco) and pass its file here.",
+    )
+    p.add_argument(
         "--arm_joint_map",
         type=str,
         nargs="+",
@@ -321,7 +331,10 @@ def main():
     kin = Kinematics(
         position_weight=args.ik_position_weight,
         orientation_weight=args.ik_orientation_weight,
+        camera_calib=args.camera_calib,
     )
+    logger.info(f"Control frame offset (hand-eye calibration): "
+                f"{args.camera_calib or 'default file (openarm_gripette_model.control_frame)'}")
     logger.info("Kinematics loaded")
 
     # ---- gRPC server ----
