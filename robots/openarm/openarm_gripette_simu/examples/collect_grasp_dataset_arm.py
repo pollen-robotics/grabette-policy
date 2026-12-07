@@ -33,7 +33,8 @@ import mujoco
 import numpy as np
 
 from openarm_gripette_simu import Kinematics, Simulation
-from openarm_gripette_simu.kinematics import GRIPPER_FRAME
+from openarm_gripette_simu.kinematics import CAMERA_FRAME, GRIPPER_FRAME
+from openarm_gripette_simu.simulation import GRIPPER_JOINT_NAMES
 
 # LeRobot dataset writer + axis-angle helper (same imports as Stage 0).
 from lerobot.datasets import LeRobotDataset
@@ -116,7 +117,7 @@ def fk_state_8d(kin: Kinematics, arm_q: np.ndarray, gripper_rad: np.ndarray) -> 
 
     Matches Stage 0: rotation as axis-angle (rotvec), gripper in radians.
     """
-    T = kin.forward(arm_q, "camera")
+    T = kin.forward(arm_q, CAMERA_FRAME)
     pos = T[:3, 3]
     rotvec = LeRobotRotation.from_matrix(T[:3, :3]).as_rotvec()
     return np.concatenate([pos, rotvec, gripper_rad]).astype(np.float32)
@@ -158,8 +159,8 @@ def record_frame(sim, kin, arm_q, frames):
     8D state vector for inspection.
     """
     grip_actual = np.array([
-        sim.data.joint("proximal").qpos[0],
-        sim.data.joint("distal").qpos[0],
+        sim.data.joint(GRIPPER_JOINT_NAMES[0]).qpos[0],
+        sim.data.joint(GRIPPER_JOINT_NAMES[1]).qpos[0],
     ])
     state_8d = fk_state_8d(kin, arm_q, grip_actual)
     img_rgb = sim.render_camera()                # (H, W, 3) uint8
@@ -191,7 +192,7 @@ def phase_to_xyz(sim, kin, arm_q, target_xyz, R_down, n_frames, gripper_ctrl, fr
 
         sim.set_arm_commands(arm_q)
         sim.set_joint_commands(np.array([gripper_ctrl[0], gripper_ctrl[1]]),
-                               joint_names=["proximal", "distal"])
+                               joint_names=GRIPPER_JOINT_NAMES)
         for _ in range(SIM_SUBSTEPS):
             sim.step()
         arm_q = sim.get_arm_positions()
@@ -211,7 +212,7 @@ def phase_close(sim, arm_q, n_frames, kin, frames, viewer=None):
         dist_cmd = (1.0 - t) * DISTAL_OPEN + t * DISTAL_CLOSED
         sim.set_arm_commands(arm_q)
         sim.set_joint_commands(np.array([prox_cmd, dist_cmd]),
-                               joint_names=["proximal", "distal"])
+                               joint_names=GRIPPER_JOINT_NAMES)
         for _ in range(SIM_SUBSTEPS):
             sim.step()
         if viewer is not None:
@@ -224,7 +225,7 @@ def phase_hold(sim, arm_q, n_frames, gripper_ctrl, kin, frames, viewer=None):
         record_frame(sim, kin, arm_q, frames)
         sim.set_arm_commands(arm_q)
         sim.set_joint_commands(np.array([gripper_ctrl[0], gripper_ctrl[1]]),
-                               joint_names=["proximal", "distal"])
+                               joint_names=GRIPPER_JOINT_NAMES)
         for _ in range(SIM_SUBSTEPS):
             sim.step()
         if viewer is not None:
@@ -263,7 +264,7 @@ def run_episode(scene_xml, rng, use_viewer=False):
                         n_iter=200, frame=GRIPPER_FRAME)
     sim.reset_arm(arm_q)
     sim.set_joint_commands(np.array([PROXIMAL_OPEN, DISTAL_OPEN]),
-                           joint_names=["proximal", "distal"])
+                           joint_names=GRIPPER_JOINT_NAMES)
 
     frames: list[dict] = []
 

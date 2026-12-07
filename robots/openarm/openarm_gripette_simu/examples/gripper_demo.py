@@ -7,7 +7,7 @@ import time
 import numpy as np
 import cv2
 from openarm_gripette_simu import Simulation
-from openarm_gripette_simu.simulation import ACTUATOR_NAMES
+from openarm_gripette_simu.simulation import ACTUATOR_NAMES, GRIPPER_JOINT_NAMES
 
 CAMERA_FPS = 30
 
@@ -27,8 +27,8 @@ def main():
         sim.step()
     viewer.sync()
 
-    proximal_idx = ACTUATOR_NAMES.index("proximal")
-    distal_idx = ACTUATOR_NAMES.index("distal")
+    proximal_idx = ACTUATOR_NAMES.index(GRIPPER_JOINT_NAMES[0])
+    distal_idx = ACTUATOR_NAMES.index(GRIPPER_JOINT_NAMES[1])
 
     print("Cycling gripper... (press 'q' in camera window to quit)")
     t_wall = time.perf_counter()

@@ -58,6 +58,7 @@ Deps (auto): `lerobot[damiao]` from upstream PyPI, `openarm-gripette-simu` (loca
    > ⚠️ Upstream LeRobot's `OpenArmFollower.connect()` **re-zeros all motors at the current pose on every connect** (its own calibration convention). `OpenArm7Follower` overrides `connect()` to skip that — but if you ever ran a server version without this override, your firmware zeros were silently overwritten at each server start: re-run the calibration once.
 
 3. **Direction check** — *once per physical arm*: for each joint 1..7, command 30° alone and verify the physical direction matches the simulator. If a motor is wired reversed, set `joint_signs = {"joint_i": -1.0}` in the config so read/write symmetrically flip.
+   Without any motion command: `uv run python examples/mirror_arm.py --can_port <port> --side left|right` disables the motors (hold the arm), and the l_openarm / r_openarm model in a MuJoCo viewer follows the arm as you move it by hand. Run it on the machine with the CAN adapter (needs a display); no server running on that bus.
 
 ## Start the gRPC arm server
 
@@ -67,6 +68,8 @@ The server exposes `ArmService` on the CAN-connected machine:
 uv run python -m openarm_gripette.grpc_server_real \
     --can_port can0 --side right --arm_port 50052
 ```
+
+`--side` selects the model (r_openarm / l_openarm), its joint names (driver `joint_i` -> `<side>` arm joint i-1, as `mirror_arm.py`), the home pose and the control frame `<side>_control`. The left arm has no hand-eye calibration file yet: its control frame is the bare `l_dcam_left` (a warning says so) unless you pass `--camera_calib`.
 
 Client machines (running eval / teleop) connect to `arm_addr = <robot-ip>:50052` and to the gripette's own gRPC service ([`packages/gripette`](https://github.com/pollen-robotics/grabette/tree/develop/packages/gripette) in the grabette repo) for the gripper.
 

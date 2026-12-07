@@ -18,7 +18,7 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 
-from .simulation import Simulation
+from .simulation import GRIPPER_JOINT_NAMES, Simulation
 from .kinematics import Kinematics, CONTROL_FRAME
 from .gripper_servicer import GripperServicer
 from .arm_servicer import ArmServicer
@@ -83,8 +83,10 @@ class SimulationServer:
     """MuJoCo simulation with gRPC interfaces for the Gripette and arm."""
 
     def __init__(self, scene_xml: str | Path | None = None, initial_arm_joints=None,
-                 gripper_hold_open_duration: float = 0.0):
-        self._sim = Simulation(scene_xml)
+                 gripper_hold_open_duration: float = 0.0,
+                 camera_name: str | None = None):
+        # camera_name: the scene's rendered camera (None = the OpenArm's own).
+        self._sim = Simulation(scene_xml, camera_name=camera_name)
         self._kin = Kinematics(orientation_weight=10.0)
         self._lock = threading.Lock()
         self._start_time = time.monotonic()
@@ -121,12 +123,12 @@ class SimulationServer:
         # closed gripper and predicts "lift / hold" actions instead of
         # "approach / close". Match the dataset's start state explicitly.
         self._sim.set_joint_commands(
-            np.array([0.0, 0.0]), joint_names=["proximal", "distal"],
+            np.array([0.0, 0.0]), joint_names=GRIPPER_JOINT_NAMES,
         )
         # Also zero the gripper qpos so the very first observation reads
         # "open", before physics has a chance to settle.
         self._sim.reset_joints(
-            np.array([0.0, 0.0]), joint_names=["proximal", "distal"],
+            np.array([0.0, 0.0]), joint_names=GRIPPER_JOINT_NAMES,
         )
         logger.info("Gripper initialized to OPEN (proximal=0, distal=0)")
 
@@ -239,9 +241,9 @@ class SimulationServer:
                 return
             self._sim.reset_arm(joints)
             self._sim.set_joint_commands(np.array([0.0, 0.0]),
-                                          joint_names=["proximal", "distal"])
+                                          joint_names=GRIPPER_JOINT_NAMES)
             self._sim.reset_joints(np.array([0.0, 0.0]),
-                                    joint_names=["proximal", "distal"])
+                                    joint_names=GRIPPER_JOINT_NAMES)
             if hasattr(self, "_arm_servicer"):
                 self._arm_servicer._sync_target_from_sim()
             self._gripper_hold_open_until = time.monotonic() + self._gripper_hold_open_duration
@@ -265,9 +267,9 @@ class SimulationServer:
                 return None
             self._sim.reset_arm(joints)
             self._sim.set_joint_commands(np.array([0.0, 0.0]),
-                                          joint_names=["proximal", "distal"])
+                                          joint_names=GRIPPER_JOINT_NAMES)
             self._sim.reset_joints(np.array([0.0, 0.0]),
-                                    joint_names=["proximal", "distal"])
+                                    joint_names=GRIPPER_JOINT_NAMES)
             if hasattr(self, "_arm_servicer"):
                 self._arm_servicer._sync_target_from_sim()
             self._gripper_hold_open_until = time.monotonic() + self._gripper_hold_open_duration

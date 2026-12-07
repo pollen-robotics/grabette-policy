@@ -34,11 +34,13 @@ Example
         material_rgb_jitter=0.10,
         material_names=("wood",),
         camera_pos_jitter_m=0.01,
-        camera_names=("gripette_cam",),
+        # The scene's OWN camera name: sim.camera_name (r_gripette_cam on the
+        # OpenArm scenes, gripette_cam on the free-floating Grabette scene).
+        camera_names=(sim.camera_name,),
     )
     rng = np.random.default_rng(0)
 
-    sim = Simulation(scene_xml=...)
+    sim = Simulation(scene_xml=...)  # (built first, in real code)
     info = randomize_scene(sim.model, rng, cfg)  # returns the actual sampled values
     # ... run episode normally ...
 """

@@ -74,11 +74,19 @@ jobs:
         # Runs in this job because it already has the full workspace env
         # (MuJoCo, placo, lerobot, torch) and the LFS meshes. Test dirs are
         # named explicitly: examples/ holds bench scripts named test_*.py that
-        # talk to live servers and must not be collected.
+        # talk to live servers and must not be collected. The last four need
+        # this env too (placo + mujoco + both robot models + LFS meshes) and
+        # ran in no lane before: the model postprocess tests, the shared sim
+        # wrapper, the reBot sim package, and the ArmServicer tests (skipped
+        # in the gripette-core lane, which has no placo).
         run: |
           uv run --no-sync --with pytest python -m pytest -q \
             robots/openarm/openarm_gripette_simu/tests \
-            robots/openarm/openarm_gripette/tests
+            robots/openarm/openarm_gripette/tests \
+            robots/openarm/openarm_gripette_model/tests \
+            libs/gripette-sim/tests \
+            robots/rebot/rebot_gripette_simu/tests \
+            libs/gripette-core/tests/test_arm_service.py
 
   proto-sync:
     # The sim's gripper.proto must stay field-for-field identical to gripette's:

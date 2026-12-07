@@ -1,0 +1,786 @@
+{
+ "bodies": {
+  "base_link": {
+   "parent": "world",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "quat": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mass": 1e-09,
+   "inertia": [
+    1e-09,
+    1e-09,
+    1e-09
+   ],
+   "ipos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshes": [
+    "dm_j8009p_2_step",
+    "hfsb6_6060_750_1_step",
+    "j1_a_1_step",
+    "j1_b_2_step"
+   ],
+   "n_collision": 4
+  },
+  "r_link1": {
+   "parent": "base_link",
+   "pos": [
+    -1e-12,
+    -0.0925,
+    0.689
+   ],
+   "quat": [
+    0.7071067811865475,
+    0.7071067811865475,
+    0.0,
+    0.0
+   ],
+   "mass": 1e-09,
+   "inertia": [
+    1e-09,
+    1e-09,
+    1e-09
+   ],
+   "ipos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshes": [
+    "dm_j8009p_2_step_1",
+    "j1_c_1_step",
+    "j1_d_1_step",
+    "j1_e_1_step"
+   ],
+   "n_collision": 4
+  },
+  "r_link2": {
+   "parent": "r_link1",
+   "pos": [
+    -0.0301,
+    -0.0,
+    0.06
+   ],
+   "quat": [
+    0.0,
+    -0.7071067811865475,
+    -0.0,
+    0.7071067811865475
+   ],
+   "mass": 1e-09,
+   "inertia": [
+    1e-09,
+    1e-09,
+    1e-09
+   ],
+   "ipos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshes": [
+    "j2_a_1_step",
+    "j2_b_2_step",
+    "j2_c_2_step"
+   ],
+   "n_collision": 3
+  },
+  "r_link3": {
+   "parent": "r_link2",
+   "pos": [
+    -0.0,
+    0.06625,
+    -0.0301
+   ],
+   "quat": [
+    0.5,
+    -0.5,
+    0.5,
+    0.5
+   ],
+   "mass": 1e-09,
+   "inertia": [
+    1e-09,
+    1e-09,
+    1e-09
+   ],
+   "ipos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshes": [
+    "dm_j4340_2_step",
+    "dm_j4340p_2_step",
+    "fl6803zz_2_step",
+    "j4_a_2_step",
+    "j4_b_2_step"
+   ],
+   "n_collision": 5
+  },
+  "r_link4": {
+   "parent": "r_link3",
+   "pos": [
+    0.0,
+    0.03155,
+    0.15375
+   ],
+   "quat": [
+    0.7071067811865475,
+    -0.7071067811865475,
+    -0.0,
+    0.0
+   ],
+   "mass": 1e-09,
+   "inertia": [
+    1e-09,
+    1e-09,
+    1e-09
+   ],
+   "ipos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshes": [
+    "dm_j4310_1_2_step",
+    "j4_c_2_step",
+    "j4_d_2_step",
+    "j4_e_2_step"
+   ],
+   "n_collision": 4
+  },
+  "r_link5": {
+   "parent": "r_link4",
+   "pos": [
+    -0.0,
+    -0.0955,
+    -0.0315
+   ],
+   "quat": [
+    0.7071067811865475,
+    0.7071067811865475,
+    -0.0,
+    -0.0
+   ],
+   "mass": 1e-09,
+   "inertia": [
+    1e-09,
+    1e-09,
+    1e-09
+   ],
+   "ipos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshes": [
+    "dm_j4310_1_2_step_1",
+    "j5_a_3_step",
+    "j6_a_3_step",
+    "j6_b_3_step",
+    "j6_c_right_2_step",
+    "j6_d_3_step",
+    "j7_e_2_step"
+   ],
+   "n_collision": 7
+  },
+  "r_link6": {
+   "parent": "r_link5",
+   "pos": [
+    0.0343,
+    -0.0,
+    0.1205
+   ],
+   "quat": [
+    0.5,
+    0.5,
+    0.5,
+    0.5
+   ],
+   "mass": 1e-09,
+   "inertia": [
+    1e-09,
+    1e-09,
+    1e-09
+   ],
+   "ipos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshes": [
+    "dm_j4310_1_2_step_2",
+    "fl6700zz_2_step",
+    "fl6700zz_2_step_1",
+    "j7_a_2_step",
+    "j7_b_2_step",
+    "j7_b_2_step_2",
+    "j7_c_2_step"
+   ],
+   "n_collision": 7
+  },
+  "r_link7": {
+   "parent": "r_link6",
+   "pos": [
+    0.0205,
+    0.0,
+    -0.0343
+   ],
+   "quat": [
+    0.0,
+    -0.7071067811865475,
+    0.0,
+    -0.7071067811865475
+   ],
+   "mass": 0.225092,
+   "inertia": [
+    0.0005819302387385458,
+    0.00040901205240982935,
+    0.00033445770885162554
+   ],
+   "ipos": [
+    0.016737,
+    -0.0839143,
+    -0.0184425
+   ],
+   "meshes": [
+    "arducam_fisheye",
+    "bulkhead",
+    "cameras_holder_r",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_sts3215__configuration_default",
+    "grip_shell_r",
+    "grip_soft_tip_r",
+    "gripper_base_r",
+    "hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07",
+    "hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07",
+    "hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974",
+    "hexalobular_socket_pan_head_screw_m2_5x0_45_x_6__a0337967dd2415a96d32f4de9af75974",
+    "hub_dyn",
+    "j8_a_2_step",
+    "j8_b_2_step",
+    "orbbec_gemini_305",
+    "part_1__configuration_copy_of_2x8",
+    "part_1__configuration_copy_of_2x8",
+    "rasp_pi_0_2w__configuration_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default"
+   ],
+   "n_collision": 36
+  },
+  "r_cross_bar": {
+   "parent": "r_link7",
+   "pos": [
+    -0.01905,
+    -0.1045,
+    0.0133
+   ],
+   "quat": [
+    0.5,
+    0.5,
+    0.5,
+    0.5
+   ],
+   "mass": 0.0783612,
+   "inertia": [
+    4.40726634277469e-05,
+    3.378868768066699e-05,
+    2.269634889158612e-05
+   ],
+   "ipos": [
+    -0.0253871,
+    0.0238504,
+    0.0244876
+   ],
+   "meshes": [
+    "cross_bar",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_pt_screw_2x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_sts3215__configuration_default",
+    "proximal_bot_r",
+    "proximal_shell_r",
+    "proximal_top_r",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default"
+   ],
+   "n_collision": 22
+  },
+  "r_distal_part": {
+   "parent": "r_cross_bar",
+   "pos": [
+    -0.0383025,
+    0.0321391,
+    -0.0001
+   ],
+   "quat": [
+    0.9612618133167258,
+    0.0,
+    0.0,
+    -0.2756369464695186
+   ],
+   "mass": 0.0238009,
+   "inertia": [
+    1.0281011179141187e-05,
+    7.45031185196129e-06,
+    6.030066968897525e-06
+   ],
+   "ipos": [
+    -0.0238288,
+    -0.00197286,
+    0.0190584
+   ],
+   "meshes": [
+    "distal_part_r",
+    "distal_soft_tip",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "feetech_screw_m3x6__configuration_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default",
+    "std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default"
+   ],
+   "n_collision": 13
+  }
+ },
+ "joints": {
+  "r_arm_pitch": {
+   "body": "r_link1",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    -1.3962634015954636,
+    3.490658503988659
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_arm_roll": {
+   "body": "r_link2",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    -1.7453292519943295,
+    1.7453292519943295
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_arm_yaw": {
+   "body": "r_link3",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    -1.5707963267948966,
+    1.5707963267948966
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_elbow": {
+   "body": "r_link4",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    0.0,
+    2.443460952792061
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_wrist_yaw": {
+   "body": "r_link5",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    -1.5707963267948966,
+    1.5707963267948966
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_wrist_roll": {
+   "body": "r_link6",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    -0.785398,
+    0.785398
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_wrist_pitch": {
+   "body": "r_link7",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    -1.5707963267948966,
+    1.5707963267948966
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_proximal": {
+   "body": "r_cross_bar",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    0.0,
+    1.5707963267948966
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  },
+  "r_distal": {
+   "body": "r_distal_part",
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limited": 1,
+   "range": [
+    0.0,
+    1.5707963267948966
+   ],
+   "armature": 0.1,
+   "frictionloss": 0.1
+  }
+ },
+ "sites": {
+  "r_camera": {
+   "body": "r_link7",
+   "pos": [
+    0.0933847,
+    -0.0789583,
+    -0.0275486
+   ],
+   "quat": [
+    0.5792278769812796,
+    0.4055799138613248,
+    -0.5792278769812796,
+    0.4055799138613248
+   ]
+  },
+  "r_gripper_base": {
+   "body": "r_link7",
+   "pos": [
+    -0.0,
+    -0.0495,
+    -0.0205
+   ],
+   "quat": [
+    0.5,
+    -0.5,
+    -0.5,
+    -0.5
+   ]
+  },
+  "r_gripper_center": {
+   "body": "r_link7",
+   "pos": [
+    -0.0,
+    -0.138087,
+    -0.0240485
+   ],
+   "quat": [
+    0.5,
+    -0.5,
+    0.5,
+    -0.5
+   ]
+  },
+  "r_thumb_tip": {
+   "body": "r_link7",
+   "pos": [
+    -0.0,
+    -0.159661,
+    -0.0777992
+   ],
+   "quat": [
+    0.6551662938028386,
+    0.26600211928601714,
+    -0.26600211928601714,
+    0.6551662938028386
+   ]
+  },
+  "r_dcam_right": {
+   "body": "r_link7",
+   "pos": [
+    0.0554486,
+    -0.0806279,
+    -0.0545486
+   ],
+   "quat": [
+    0.5,
+    0.5,
+    -0.5,
+    0.5
+   ]
+  },
+  "r_dcam_left": {
+   "body": "r_link7",
+   "pos": [
+    0.0554229,
+    -0.0806279,
+    -0.0365487
+   ],
+   "quat": [
+    0.5,
+    0.5,
+    -0.5,
+    0.5
+   ]
+  },
+  "r_finger_tip": {
+   "body": "r_distal_part",
+   "pos": [
+    -0.0608298,
+    -0.00931139,
+    0.01905
+   ],
+   "quat": [
+    0.12969595399205452,
+    -0.12969595399205452,
+    -0.6951107534185403,
+    0.6951107534185403
+   ]
+  }
+ },
+ "actuators": {
+  "r_arm_pitch": {
+   "kp": 500.0,
+   "bias": [
+    0.0,
+    -500.0,
+    -19.749638884104414
+   ],
+   "ctrlrange": [
+    -1.3962634015954634,
+    3.490658503988659
+   ]
+  },
+  "r_arm_roll": {
+   "kp": 500.0,
+   "bias": [
+    0.0,
+    -500.0,
+    -19.76492919689639
+   ],
+   "ctrlrange": [
+    -1.7453292519943295,
+    1.7453292519943295
+   ]
+  },
+  "r_arm_yaw": {
+   "kp": 500.0,
+   "bias": [
+    0.0,
+    -500.0,
+    -14.216339433301899
+   ],
+   "ctrlrange": [
+    -1.5707963267948966,
+    1.5707963267948966
+   ]
+  },
+  "r_elbow": {
+   "kp": 500.0,
+   "bias": [
+    0.0,
+    -500.0,
+    -16.344751292352964
+   ],
+   "ctrlrange": [
+    0.0,
+    2.443460952792061
+   ]
+  },
+  "r_wrist_yaw": {
+   "kp": 500.0,
+   "bias": [
+    0.0,
+    -500.0,
+    -14.21629132657959
+   ],
+   "ctrlrange": [
+    -1.5707963267948966,
+    1.5707963267948966
+   ]
+  },
+  "r_wrist_roll": {
+   "kp": 500.0,
+   "bias": [
+    0.0,
+    -500.0,
+    -14.447485787253367
+   ],
+   "ctrlrange": [
+    -0.785398,
+    0.785398
+   ]
+  },
+  "r_wrist_pitch": {
+   "kp": 500.0,
+   "bias": [
+    0.0,
+    -500.0,
+    -14.426607891794838
+   ],
+   "ctrlrange": [
+    -1.5707963267948966,
+    1.5707963267948966
+   ]
+  },
+  "r_proximal": {
+   "kp": 120.0,
+   "bias": [
+    0.0,
+    -120.0,
+    -6.937157357715159
+   ],
+   "ctrlrange": [
+    0.0,
+    1.5707963267948966
+   ]
+  },
+  "r_distal": {
+   "kp": 120.0,
+   "bias": [
+    0.0,
+    -120.0,
+    -6.928883447264066
+   ],
+   "ctrlrange": [
+    0.0,
+    1.5707963267948966
+   ]
+  }
+ },
+ "collision_contype_conaffinity": [
+  [
+   2,
+   1
+  ]
+ ],
+ "neq": 0,
+ "placo_limits": {
+  "r_arm_pitch": [
+   -1.39626,
+   3.49066
+  ],
+  "r_arm_roll": [
+   -1.74533,
+   1.74533
+  ],
+  "r_arm_yaw": [
+   -1.5708,
+   1.5708
+  ],
+  "r_elbow": [
+   0.0,
+   2.44346
+  ],
+  "r_wrist_yaw": [
+   -1.5708,
+   1.5708
+  ],
+  "r_wrist_roll": [
+   -0.6457718232379019,
+   0.6457718232379019
+  ],
+  "r_wrist_pitch": [
+   -1.5708,
+   1.5708
+  ]
+ },
+ "control_frame": "r_dcam_left",
+ "sim_names": [
+  "r_arm_pitch",
+  "r_arm_roll",
+  "r_arm_yaw",
+  "r_elbow",
+  "r_wrist_yaw",
+  "r_wrist_roll",
+  "r_wrist_pitch",
+  "r_proximal",
+  "r_distal"
+ ],
+ "total_mass": 0.327254107
+}

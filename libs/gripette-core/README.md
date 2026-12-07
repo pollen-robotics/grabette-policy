@@ -15,10 +15,15 @@ present the *same* interface: the same proto, the same control frame, the same
 FK/IK conventions. Putting those in one place is what makes "same interface" a
 fact rather than an aspiration.
 
-The Gripette is the same physical gripper on every arm, so the frame names
-(`camera`, `gripper_center`, `oak_l`) are constants here, not per-arm
-configuration. `CONTROL_FRAME` is `oak_l` and is THE frame the whole pipeline
-agrees on.
+The Gripette is the same physical gripper on every arm, but the control frame
+is set per arm in its `ArmSpec`. The unprefixed constants here (`camera`,
+`gripper_center`, `CONTROL_FRAME` = `oak_l`) are the defaults, i.e. the reBot's
+spelling, where the control frame is still the OAK-era `oak_l`. The OpenArm
+prefixes every name by side and uses a virtual control frame `<side>_control` =
+P: its `<side>_dcam_left` (Orbbec left eye) composed with
+`ArmSpec.control_offset`, a per-device hand-eye calibration
+(`openarm_gripette_model/control_frame.py`). `forward`/`inverse` on the
+control frame then mean P.
 
 ## Binding an arm
 

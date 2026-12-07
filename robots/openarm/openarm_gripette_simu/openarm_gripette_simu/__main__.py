@@ -33,12 +33,19 @@ def main():
              "the default is now 0 (no override). Bump to 1.5 if you ever "
              "train a model again that gets stuck closed after a reset.",
     )
+    parser.add_argument(
+        "--camera-name", type=str, default=None,
+        help="MuJoCo camera streamed as the Gripette image. Default: the "
+             "OpenArm's (names.gripette_camera('r'), injected at the camera "
+             "site). A scene without that camera refuses to start.",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
     server = SimulationServer(
         scene_xml=args.scene,
+        camera_name=args.camera_name,
         initial_arm_joints=args.initial_joints,
         gripper_hold_open_duration=args.gripper_hold_open_duration,
     )

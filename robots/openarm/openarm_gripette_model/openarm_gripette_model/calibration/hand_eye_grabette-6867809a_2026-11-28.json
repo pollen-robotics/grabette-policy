@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "device": "grabette-6867809a",
+ "date": "2026-11-28",
+ "method": "ChArUco hand-eye (s=1 joint), simgen Task 21; grabette_simgen assets/rig_corrections.json \"dcam_left\"",
+ "side": "r",
+ "parent_frame": "r_dcam_left",
+ "model": "2026-12-07-dcam-depth (the 2026-12-03 export with the dcam eyes moved -13.240 mm along their optical axis by dcam_depth.py)",
+ "t_mm": [0.451, -3.579, 0.0],
+ "rotvec_deg": [-1.164, -0.593, -0.872],
+ "note": "T_dcamleft_P: the data pose frame P (the camera origin found by the hand-eye) in the depth-corrected r_dcam_left. The measured offset was t (0.451, -3.579, -13.240) mm in the 2026-12-03 r_dcam_left; its axial part (-13.240 mm) moved into the models on 2026-12-07, so z = 0 here. Measured on a Grabette, assumed for the Gripette (same Orbbec mount in CAD). Per-device: measure each Gripette on the arm (ChArUco) and pass its own file (--camera_calib)."
+}

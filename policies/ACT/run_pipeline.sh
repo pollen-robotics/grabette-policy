@@ -181,7 +181,7 @@ uv run python train.py --policy.type=act \\
     --dataset.repo_id=$TRAIN_ID --dataset.root=$TRAIN_ROOT \\
     --batch_size=16 --num_workers=12 --steps=80000 --save_freq=10000 --log_freq=50 \\
     --output_dir=\$PWD/outputs/${BASE}_act --job_name=${BASE}_act
-# evaluate with: evaluate.py --checkpoint <ckpt>/pretrained_model --chunk_relative auto --fps $FPS
+# evaluate with: evaluate.py --checkpoint <ckpt>/pretrained_model --chunk_relative auto --fps $FPS --pose_frame P
 EOF
 echo
 echo "  Train with (also saved to $TRAIN_CMD_FILE):"

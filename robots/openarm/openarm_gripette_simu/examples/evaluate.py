@@ -6,12 +6,12 @@ from the checkpoint.
 
 Usage:
   uv run python examples/evaluate.py \\
-      --checkpoint outputs/gripette/diffusion \\
+      --checkpoint outputs/gripette/diffusion --pose_frame P \\
       --num_episodes 20
 
   # With debug visualization:
   uv run python examples/evaluate.py \\
-      --checkpoint outputs/gripette/diffusion \\
+      --checkpoint outputs/gripette/diffusion --pose_frame P \\
       --num_episodes 5 --debug
 """
 
@@ -630,6 +630,15 @@ def parse_args():
                         "its frame) rather than per-step deltas. 8D actions. "
                         "'auto' reads the checkpoint's processor config, which is "
                         "exact — the step is either registered there or it is not.")
+    p.add_argument("--pose_frame", choices=["P", "cad_oak_l"], default=None,
+                   help="OPENARM ONLY (a 7-joint arm). Pose frame of the policy's Cartesian "
+                        "actions/states. The OpenArm servers drive P (since #42 N2); a "
+                        "cad_oak_l policy (pre-N2 OpenArm sim data, OAK-era real data) has "
+                        "its deltas and poses converted to P at the arm stub. Default: the "
+                        "training dataset's meta/pose_frame.json tag (local checkpoint); "
+                        "without one an OpenArm eval refuses. Other arms (the reBot, whose "
+                        "server drives oak_l): no conversion, flag not needed, cad_oak_l is "
+                        "an error. Not needed for joint-space policies.")
     p.add_argument("--grasp_projection", choices=["auto", "on", "off"], default="auto",
                    help="Interpret the policy's last two action channels as "
                         "(strategy, closure) from the grasp projection rather than "
@@ -1143,6 +1152,143 @@ def detect_chunk_relative(checkpoint):
     logger.info(f"Chunk-relative auto-detect: preprocessor steps = {names} -> "
                 f"{'CHUNK-RELATIVE' if found else 'per-step deltas'}")
     return found
+
+
+def detect_pose_frame(checkpoint):
+    """The pose frame tag of the dataset a LOCAL checkpoint was trained on, or None.
+
+    Checkpoints carry no frame tag of their own; their train_config.json names
+    the dataset, whose meta/pose_frame.json (openarm_gripette_simu.pose_frames)
+    is the tag. Only local files are read (the dataset's explicit root, else
+    the LeRobot cache): no tag found = None, and the caller refuses."""
+    from openarm_gripette_simu import pose_frames
+
+    if not checkpoint or not (_Path(checkpoint) / "train_config.json").is_file():
+        return None
+    try:
+        ds = _json.loads((_Path(checkpoint) / "train_config.json").read_text()).get("dataset") or {}
+    except Exception as e:  # noqa: BLE001 — an unreadable config is "no tag"
+        logger.warning(f"Could not read the checkpoint's train_config.json ({e})")
+        return None
+    roots = []
+    if ds.get("root"):
+        roots.append(_Path(ds["root"]))
+    if ds.get("repo_id"):
+        from lerobot.utils.constants import HF_LEROBOT_HOME
+
+        roots.append(HF_LEROBOT_HOME / ds["repo_id"])
+    for root in roots:
+        if (root / pose_frames.POSE_FRAME_FILE).is_file():
+            frame = pose_frames.dataset_pose_frame(root)
+            logger.info(f"Pose frame from the training dataset's tag {root / pose_frames.POSE_FRAME_FILE}: {frame}")
+            return frame
+    return None
+
+
+def resolve_pose_frame(flag, checkpoint):
+    """--pose_frame, else the training dataset's tag; never guessed (I1, #42).
+
+    Pre-N2 checkpoints (OpenArm sim data recorded about the CAD oak_l, OAK-era
+    real data) emit deltas of `cad_oak_l`; since N2 the servers drive P, 17.7 mm
+    / 1.57 deg away, so the frame must be known to convert them."""
+    tagged = detect_pose_frame(checkpoint)
+    if flag is not None:
+        if tagged is not None and tagged != flag:
+            raise SystemExit(f"--pose_frame {flag} contradicts the training dataset's "
+                             f"pose frame tag ({tagged}).")
+        return flag
+    if tagged is None:
+        raise SystemExit(
+            "OpenArm: could not determine the policy's pose frame: the checkpoint's training "
+            "dataset has no local meta/pose_frame.json tag"
+            + (" (remote inference — there is no local checkpoint)" if not checkpoint else "")
+            + ".\nPass --pose_frame P (Orbbec-era data and OpenArm sim data recorded "
+            "since #42 N2) or --pose_frame cad_oak_l (pre-N2 OpenArm sim data, "
+            "OAK-era real data) explicitly. (--pose_frame applies to the OpenArm only.)")
+    return tagged
+
+
+# The OpenArm is the 7-joint arm; its servers drive P. Every other arm (the
+# 6-joint reBot) drives its own control frame (oak_l), which is what its data
+# and policies are in: --pose_frame does not apply there.
+OPENARM_DOF = 7
+
+
+def pose_frame_for_arm(flag, checkpoint, arm_dof):
+    """The pose frame to convert from on this arm, or None for "no conversion".
+
+    OpenArm (arm_dof 7): resolve_pose_frame (flag, else tag, else refuse).
+    Any other arm: None, no refusal; `--pose_frame cad_oak_l` is an error there
+    (it would conjugate the deltas of a server that already drives oak_l)."""
+    if arm_dof == OPENARM_DOF:
+        return resolve_pose_frame(flag, checkpoint)
+    if flag == "cad_oak_l":
+        raise SystemExit(
+            f"--pose_frame cad_oak_l applies to the OpenArm only (7 joints); this arm "
+            f"reports {arm_dof} joints and its server drives its own control frame, "
+            "which is what its policies are in. Drop --pose_frame.")
+    return None
+
+
+class PoseFrameArmStub:
+    """The arm stub as a policy of pose frame `frame` expects it (I1, #42).
+
+    The servers drive P. For a policy of another frame X, every Cartesian
+    delta is moved to P at the boundary (dC = T_P_X d T_X_P,
+    pose_frames.delta_to_current_frame) and every reported pose is moved back
+    to X (T_world_X = T_world_P T_P_X): the client drives the same point as
+    the pre-N2 evaluate, relative to the Grabette-scene cad_oak_l
+    (pose_frames.GRIP_IN_ROOT); the arm model itself moved ~1 mm / 0.38 deg vs
+    the pre-N2 model, so old-checkpoint evals differ from the historical runs
+    at that level. Everything else passes
+    through. A P policy never gets this wrapper (wrap_pose_frame returns the
+    stub itself), so the P path is untouched."""
+
+    def __init__(self, stub, arm_pb2, frame):
+        self._stub, self._pb2, self._frame = stub, arm_pb2, frame
+
+    def __getattr__(self, name):
+        return getattr(self._stub, name)
+
+    def SendCartesianDelta(self, req, *a, **kw):  # noqa: N802 — gRPC method name
+        from openarm_gripette_simu import pose_frames
+        from openarm_gripette_simu.rotation import delta_6d_to_matrix
+
+        if len(req.dr6d) != 6:  # malformed: let the server reject it with its own message
+            return self._stub.SendCartesianDelta(req, *a, **kw)
+        d = np.eye(4)
+        # The server's own reading of a delta: a degenerate dr6d means "hold".
+        d[:3, :3] = delta_6d_to_matrix(np.array(req.dr6d))[0]
+        d[:3, 3] = (req.dx, req.dy, req.dz)
+        dC = pose_frames.delta_to_current_frame(d, self._frame)
+        return self._stub.SendCartesianDelta(self._pb2.CartesianDelta(
+            dx=float(dC[0, 3]), dy=float(dC[1, 3]), dz=float(dC[2, 3]),
+            dr6d=rotation_matrix_to_rotation_6d_numpy(dC[:3, :3].reshape(1, 3, 3))[0].tolist(),
+        ), *a, **kw)
+
+    def GetArmState(self, req, *a, **kw):  # noqa: N802 — gRPC method name
+        from openarm_gripette_simu import pose_frames
+
+        s = self._stub.GetArmState(req, *a, **kw)
+        T = np.eye(4)
+        T[:3, :3] = rotation_6d_to_rotation_matrix_numpy(np.array(s.r6d).reshape(1, 6))[0]
+        T[:3, 3] = (s.x, s.y, s.z)
+        T = pose_frames.from_current_frame(T, self._frame)
+        return self._pb2.ArmState(
+            x=float(T[0, 3]), y=float(T[1, 3]), z=float(T[2, 3]),
+            r6d=rotation_matrix_to_rotation_6d_numpy(T[:3, :3].reshape(1, 3, 3))[0].tolist(),
+            joint_positions=list(s.joint_positions))
+
+
+def wrap_pose_frame(arm_stub, arm_pb2, frame):
+    """The arm stub for a policy of pose frame `frame`: P = the stub itself."""
+    from openarm_gripette_simu import pose_frames
+
+    if frame == pose_frames.CURRENT_POSE_FRAME:
+        return arm_stub
+    logger.info(f"Pose frame {frame}: Cartesian deltas and arm poses converted to/from P "
+                "at the arm stub (openarm_gripette_simu.pose_frames)")
+    return PoseFrameArmStub(arm_stub, arm_pb2, frame)
 
 
 def policy_action_queue(policy):
@@ -2295,6 +2441,18 @@ def main():
             f"state_dim={state_dim}, action_dim={action_dim}, "
             f"n_action_steps={policy.config.n_action_steps}"
         )
+
+    # Cartesian policies on the OpenArm: the frame their deltas/poses are in
+    # (I1, #42). Joint space has no Cartesian frame; other arms (reBot) drive
+    # their own frame, no conversion. Everything below talks to the arm
+    # through this stub (P / no conversion: the stub itself).
+    if not joint_mode:
+        pose_frame = pose_frame_for_arm(args.pose_frame, args.checkpoint, arm_dof)
+        if pose_frame is None:
+            logger.info(f"{arm_dof}-joint arm (not the OpenArm): no pose-frame conversion")
+        else:
+            logger.info(f"Policy pose frame: {pose_frame}")
+            arm_stub = wrap_pose_frame(arm_stub, arm_pb2, pose_frame)
 
     # Persistent camera stream: opened ONCE for the whole run. Opening a fresh
     # gRPC stream per observation blocked ~200 ms/step (measured), silently

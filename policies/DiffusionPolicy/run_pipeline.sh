@@ -251,7 +251,7 @@ echo "    root    : $TRAIN_ROOT"
 # both directions and is the single most expensive mistake available here.
 if [[ "$DO_PROJECTION" == 1 ]]; then
   echo "    gripper : (strategy, closure) — projected"
-  echo "              eval with: evaluate.py --grasp_projection on"
+  echo "              eval with: evaluate.py --grasp_projection on --pose_frame P (OpenArm)"
 else
   echo "    gripper : RAW JOINT ANGLES (radians) — not projected"
   echo

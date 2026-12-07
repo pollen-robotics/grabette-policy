@@ -19,6 +19,7 @@ import numpy as np
 
 from openarm_gripette_simu import Simulation, Kinematics
 from openarm_gripette_simu.kinematics import GRIPPER_FRAME
+from openarm_gripette_simu.simulation import GRIPPER_JOINT_NAMES
 
 
 # Cube placement region. The original 15x15 cm region (x∈[0.40,0.55],
@@ -101,7 +102,7 @@ def run_phase_to_xyz(sim, kin, arm_q, target_xyz, R_down, n_steps,
 
         sim.set_arm_commands(arm_q)
         sim.set_joint_commands(np.array([gripper_ctrl[0], gripper_ctrl[1]]),
-                               joint_names=["proximal", "distal"])
+                               joint_names=GRIPPER_JOINT_NAMES)
         sim.step()
         if viewer is not None:
             viewer.sync()
@@ -118,7 +119,7 @@ def run_close_phase(sim, arm_q, n_steps, viewer=None):
         dist_cmd = (1.0 - t) * DISTAL_OPEN + t * DISTAL_CLOSED
         sim.set_arm_commands(arm_q)
         sim.set_joint_commands(np.array([prox_cmd, dist_cmd]),
-                               joint_names=["proximal", "distal"])
+                               joint_names=GRIPPER_JOINT_NAMES)
         sim.step()
         if viewer is not None:
             viewer.sync()
@@ -129,7 +130,7 @@ def hold_phase(sim, arm_q, n_steps, gripper_ctrl, viewer=None):
     for _ in range(n_steps):
         sim.set_arm_commands(arm_q)
         sim.set_joint_commands(np.array([gripper_ctrl[0], gripper_ctrl[1]]),
-                               joint_names=["proximal", "distal"])
+                               joint_names=GRIPPER_JOINT_NAMES)
         sim.step()
         if viewer is not None:
             viewer.sync()
@@ -167,7 +168,7 @@ def run_trial(scene_xml, rng, use_viewer=False):
 
     # Open the gripper from the start
     sim.set_joint_commands(np.array([PROXIMAL_OPEN, DISTAL_OPEN]),
-                           joint_names=["proximal", "distal"])
+                           joint_names=GRIPPER_JOINT_NAMES)
 
     # 3. Settle the arm at the pre-grasp pose
     hold_phase(sim, arm_q, STEPS_PRE_SETTLE, (PROXIMAL_OPEN, DISTAL_OPEN), viewer_handle)

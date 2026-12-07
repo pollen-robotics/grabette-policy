@@ -337,7 +337,7 @@ server needed:
 
 ```bash
 uv run python examples/evaluate.py \
-    --checkpoint <user>/<task>_pi05 \
+    --checkpoint <user>/<task>_pi05 --pose_frame P \
     --task "<training task string>" \
     --grasp_projection on \
     --n_action_steps 15 --fps 30 \
@@ -363,7 +363,7 @@ On the robot machine — same command as A with `--policy_addr` replacing
 
 ```bash
 uv run python examples/evaluate.py \
-    --policy_addr endpointv1... --jpeg_quality 90 \
+    --policy_addr endpointv1... --jpeg_quality 90 --pose_frame P \
     --task "<training task string>" \
     --grasp_projection on \
     --n_action_steps 15 --fps 30 \
