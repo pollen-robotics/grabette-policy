@@ -1,0 +1,169 @@
+per_episode placement: 0 recorded in the dataset, the other seeds searched
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_3 collides with r_link1_3
+  -r_link1_2 collides with r_link2_2
+  -r_link2_0 collides with r_link3_0
+  -r_link3_1 collides with r_link4_1
+  -r_link3_2 collides with r_link4_0
+  -r_link3_4 collides with r_link4_1
+  -r_link4_3 collides with r_link5_5
+  -r_link5_2 collides with r_link6_6
+  -r_link5_3 collides with r_link6_4
+  -r_link6_3 collides with r_link7_28
+  -r_link7_0 collides with r_cross_bar_6
+  -r_link7_0 collides with r_cross_bar_13
+  -r_link7_12 collides with r_cross_bar_0
+  -r_link7_12 collides with r_cross_bar_1
+  -r_link7_12 collides with r_cross_bar_2
+  -r_link7_12 collides with r_cross_bar_3
+  -r_link7_12 collides with r_cross_bar_4
+  -r_link7_12 collides with r_cross_bar_5
+  -r_link7_12 collides with r_cross_bar_7
+  -r_link7_12 collides with r_cross_bar_11
+  -r_link7_12 collides with r_cross_bar_16
+  -r_link7_20 collides with r_cross_bar_2
+  -r_link7_20 collides with r_cross_bar_6
+  -r_cross_bar_2 collides with r_distal_part_10
+  -r_cross_bar_6 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_1
+  -r_cross_bar_19 collides with r_distal_part_2
+  -r_cross_bar_19 collides with r_distal_part_3
+  -r_cross_bar_19 collides with r_distal_part_4
+  -r_cross_bar_19 collides with r_distal_part_5
+  -r_cross_bar_19 collides with r_distal_part_6
+  -r_cross_bar_19 collides with r_distal_part_8
+  -r_cross_bar_19 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_11
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_3 collides with r_link1_3
+  -r_link1_2 collides with r_link2_2
+  -r_link2_0 collides with r_link3_0
+  -r_link3_1 collides with r_link4_1
+  -r_link3_2 collides with r_link4_0
+  -r_link3_4 collides with r_link4_1
+  -r_link4_3 collides with r_link5_5
+  -r_link5_2 collides with r_link6_6
+  -r_link5_3 collides with r_link6_4
+  -r_link6_3 collides with r_link7_28
+  -r_link7_0 collides with r_cross_bar_6
+  -r_link7_0 collides with r_cross_bar_13
+  -r_link7_12 collides with r_cross_bar_0
+  -r_link7_12 collides with r_cross_bar_1
+  -r_link7_12 collides with r_cross_bar_2
+  -r_link7_12 collides with r_cross_bar_3
+  -r_link7_12 collides with r_cross_bar_4
+  -r_link7_12 collides with r_cross_bar_5
+  -r_link7_12 collides with r_cross_bar_7
+  -r_link7_12 collides with r_cross_bar_11
+  -r_link7_12 collides with r_cross_bar_16
+  -r_link7_20 collides with r_cross_bar_2
+  -r_link7_20 collides with r_cross_bar_6
+  -r_cross_bar_2 collides with r_distal_part_10
+  -r_cross_bar_6 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_1
+  -r_cross_bar_19 collides with r_distal_part_2
+  -r_cross_bar_19 collides with r_distal_part_3
+  -r_cross_bar_19 collides with r_distal_part_4
+  -r_cross_bar_19 collides with r_distal_part_5
+  -r_cross_bar_19 collides with r_distal_part_6
+  -r_cross_bar_19 collides with r_distal_part_8
+  -r_cross_bar_19 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_11
+embodiment: openarm (control frame control, placement per_episode (searched per seed))
+contract: image (720, 960), gripper (strategy, closure), absolute poses, action frame P
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_3 collides with r_link1_3
+  -r_link1_2 collides with r_link2_2
+  -r_link2_0 collides with r_link3_0
+  -r_link3_1 collides with r_link4_1
+  -r_link3_2 collides with r_link4_0
+  -r_link3_4 collides with r_link4_1
+  -r_link4_3 collides with r_link5_5
+  -r_link5_2 collides with r_link6_6
+  -r_link5_3 collides with r_link6_4
+  -r_link6_3 collides with r_link7_28
+  -r_link7_0 collides with r_cross_bar_6
+  -r_link7_0 collides with r_cross_bar_13
+  -r_link7_12 collides with r_cross_bar_0
+  -r_link7_12 collides with r_cross_bar_1
+  -r_link7_12 collides with r_cross_bar_2
+  -r_link7_12 collides with r_cross_bar_3
+  -r_link7_12 collides with r_cross_bar_4
+  -r_link7_12 collides with r_cross_bar_5
+  -r_link7_12 collides with r_cross_bar_7
+  -r_link7_12 collides with r_cross_bar_11
+  -r_link7_12 collides with r_cross_bar_16
+  -r_link7_20 collides with r_cross_bar_2
+  -r_link7_20 collides with r_cross_bar_6
+  -r_cross_bar_2 collides with r_distal_part_10
+  -r_cross_bar_6 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_1
+  -r_cross_bar_19 collides with r_distal_part_2
+  -r_cross_bar_19 collides with r_distal_part_3
+  -r_cross_bar_19 collides with r_distal_part_4
+  -r_cross_bar_19 collides with r_distal_part_5
+  -r_cross_bar_19 collides with r_distal_part_6
+  -r_cross_bar_19 collides with r_distal_part_8
+  -r_cross_bar_19 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_11
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_3 collides with r_link1_3
+  -r_link1_2 collides with r_link2_2
+  -r_link2_0 collides with r_link3_0
+  -r_link3_1 collides with r_link4_1
+  -r_link3_2 collides with r_link4_0
+  -r_link3_4 collides with r_link4_1
+  -r_link4_3 collides with r_link5_5
+  -r_link5_2 collides with r_link6_6
+  -r_link5_3 collides with r_link6_4
+  -r_link6_3 collides with r_link7_28
+  -r_link7_0 collides with r_cross_bar_6
+  -r_link7_0 collides with r_cross_bar_13
+  -r_link7_12 collides with r_cross_bar_0
+  -r_link7_12 collides with r_cross_bar_1
+  -r_link7_12 collides with r_cross_bar_2
+  -r_link7_12 collides with r_cross_bar_3
+  -r_link7_12 collides with r_cross_bar_4
+  -r_link7_12 collides with r_cross_bar_5
+  -r_link7_12 collides with r_cross_bar_7
+  -r_link7_12 collides with r_cross_bar_11
+  -r_link7_12 collides with r_cross_bar_16
+  -r_link7_20 collides with r_cross_bar_2
+  -r_link7_20 collides with r_cross_bar_6
+  -r_cross_bar_2 collides with r_distal_part_10
+  -r_cross_bar_6 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_1
+  -r_cross_bar_19 collides with r_distal_part_2
+  -r_cross_bar_19 collides with r_distal_part_3
+  -r_cross_bar_19 collides with r_distal_part_4
+  -r_cross_bar_19 collides with r_distal_part_5
+  -r_cross_bar_19 collides with r_distal_part_6
+  -r_cross_bar_19 collides with r_distal_part_8
+  -r_cross_bar_19 collides with r_distal_part_10
+  -r_cross_bar_19 collides with r_distal_part_11
+seed 100000: ok (10.9 s sim, 47.6 s wall, track p95 21.3 mm)
+seed 100005: ok (6.8 s sim, 3.6 s wall, track p95 35.8 mm)
+seed 100011: ok (8.5 s sim, 4.6 s wall, track p95 24.3 mm)
+seed 100018: ok (6.4 s sim, 5.6 s wall, track p95 32.9 mm)
+seed 100023: ok (7.3 s sim, 4.5 s wall, track p95 34.3 mm)
+seed 100028: ok (7.8 s sim, 4.1 s wall, track p95 30.2 mm)
+seed 100033: ok (7.4 s sim, 4.0 s wall, track p95 29.2 mm)
+seed 100039: ok (7.2 s sim, 4.2 s wall, track p95 31.2 mm)
+seed 100048: timeout:not_lifted:cube (11.4 s sim, 6.4 s wall, track p95 59.7 mm, table contact 45 frames, max 1.3 mm from 2.0 s, arm ['gate', 'driver_clip'])
+seed 100053: ok (7.8 s sim, 4.9 s wall, track p95 32.7 mm)
+seed 100058: ok (6.7 s sim, 4.3 s wall, track p95 28.8 mm)
+seed 100063: ok (9.3 s sim, 5.6 s wall, track p95 31.2 mm)
+seed 100070: ok (8.3 s sim, 4.6 s wall, track p95 30.6 mm)
+seed 100075: ok (7.2 s sim, 4.0 s wall, track p95 30.3 mm)
+seed 100080: ok (6.8 s sim, 4.0 s wall, track p95 33.9 mm)
+seed 100085: ok (10.3 s sim, 4.7 s wall, track p95 22.9 mm)
+seed 100090: ok (6.8 s sim, 4.9 s wall, track p95 28.4 mm)
+seed 100097: ok (7.2 s sim, 5.4 s wall, track p95 36.4 mm)
+seed 100102: ok (7.3 s sim, 4.1 s wall, track p95 30.8 mm)
+seed 100107: timeout:not_lifted:cube (12.7 s sim, 7.5 s wall, track p95 27.8 mm, table contact 12 frames, max 1.0 mm from 2.5 s, arm ['driver_clip'])
+red_cube_green_tray: task success 18/20 = 90.0% (95 % CI 69.9%-97.2%), mean episode 8.2 s
+  task success with no table contact > 1 mm: 18/20 = 90.0% (95 % CI 69.9%-97.2%)
+  table contact > 1 mm in 2/20 episodes (10%; 0 of them succeed), depth p50 1.16 mm, max 1.31 mm
+     2  timeout:not_lifted:cube
+  arm: placement corrected on 0/20 seeds; failures {'kinematic': 2, 'physics': 0}; flags on failed episodes {'gate': 1, 'driver_clip': 2}, on all {'gate': 1, 'driver_clip': 2}
+-> /home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/grabette-policy/.claude/worktrees/simgen-models/libs/grabette-simgen/scripts/model_update/d1/arm_search

@@ -1,0 +1,71 @@
+{
+ "episodes": 20,
+ "successes": 18,
+ "success_rate": 0.9,
+ "ci95": [
+  0.6989617935882066,
+  0.9721341060158468
+ ],
+ "failure_reasons": {
+  "timeout:not_lifted:cube": 2
+ },
+ "clean_successes": 18,
+ "clean_success_rate": 0.9,
+ "clean_ci95": [
+  0.6989617935882066,
+  0.9721341060158468
+ ],
+ "table_contact_episodes": 2,
+ "table_contact_share": 0.1,
+ "table_contact_depth_mm_p50": 1.1640150482986888,
+ "table_contact_depth_mm_max": 1.3099836573297607,
+ "table_contact_successes": 0,
+ "invalid_start_seeds": [],
+ "infeasible_start_seeds": [],
+ "unreachable_arm_seeds": [],
+ "mean_time_s": 8.196666666666667,
+ "mean_time_success_s": 7.772222222222222,
+ "mean_wall_s": 6.927194325940218,
+ "track_pos_mm_median_of_p50": 2.1164175207667046,
+ "track_pos_mm_median_of_p95": 30.696734148809607,
+ "track_pos_mm_max": 63.93446466390855,
+ "track_rot_deg_median_of_p50": 0.6544937241178433,
+ "track_rot_deg_median_of_p95": 4.61943364625038,
+ "arm": {
+  "control_frame": "control",
+  "nominal_placement": "per_episode",
+  "placed_seeds": 20,
+  "corrected_seeds": [],
+  "corrected_share": 0.0,
+  "infeasible_start_seeds": [],
+  "flags_all_episodes": {
+   "gate": 1,
+   "driver_clip": 2
+  },
+  "flags_failed_episodes": {
+   "gate": 1,
+   "driver_clip": 2
+  },
+  "failure_class": {
+   "kinematic": 2,
+   "physics": 0
+  },
+  "ctrl_track_pos_mm_median_of_p50": 2.1176501465559716,
+  "ctrl_track_pos_mm_median_of_p95": 30.697438690423425,
+  "ctrl_track_rot_deg_median_of_p50": 0.6548428257023279,
+  "ctrl_track_rot_deg_median_of_p95": 4.619906024659009,
+  "cmd_divergence_mm_median_of_max": 2.35300814001708e-06,
+  "pedestal_min_clearance_mm": 0.0,
+  "gate_violation_seeds": [
+   100048
+  ],
+  "gate_violation_kinds": {
+   "body": 1
+  },
+  "arm_collision_seeds": [],
+  "gate_min_gap_mm_median": 17.0000987823355
+ },
+ "replay_dataset": "/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/ceiling_v16_evalseeds_graspproj",
+ "action_frame": "P",
+ "action_frame_requested": null
+}

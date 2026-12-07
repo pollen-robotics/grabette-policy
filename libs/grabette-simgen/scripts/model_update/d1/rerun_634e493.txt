@@ -1,0 +1,8 @@
+Determinism check (#42 D1), 2026-12-07: the S1 tree (634e493, pre-D1 models) checked out in this
+worktree and run_evals.py arm_stored arm_t23 arm_search re-run, compared with its stored after/
+(episode JSONs, wall_s excluded):
+arm_stored: rerun of 634e493 vs its stored after/: 20/20 identical; success 19
+arm_t23: rerun of 634e493 vs its stored after/: 20/20 identical; success 16
+arm_search: rerun of 634e493 vs its stored after/: 20/20 identical; success 17
+=> the arm replays are deterministic; the D1 differences (d1/gate.txt) come from the D1 input change
+alone (P equal to 3.6e-14 m, not bit-equal).
