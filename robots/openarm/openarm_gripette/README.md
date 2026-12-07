@@ -58,6 +58,7 @@ Deps (auto): `lerobot[damiao]` from upstream PyPI, `openarm-gripette-simu` (loca
    > ⚠️ Upstream LeRobot's `OpenArmFollower.connect()` **re-zeros all motors at the current pose on every connect** (its own calibration convention). `OpenArm7Follower` overrides `connect()` to skip that — but if you ever ran a server version without this override, your firmware zeros were silently overwritten at each server start: re-run the calibration once.
 
 3. **Direction check** — *once per physical arm*: for each joint 1..7, command 30° alone and verify the physical direction matches the simulator. If a motor is wired reversed, set `joint_signs = {"joint_i": -1.0}` in the config so read/write symmetrically flip.
+   Without any motion command: `uv run python examples/mirror_arm.py --can_port <port> --side left|right` disables the motors (hold the arm), and the l_openarm / r_openarm model in a MuJoCo viewer follows the arm as you move it by hand. Run it on the machine with the CAN adapter (needs a display); no server running on that bus.
 
 ## Start the gRPC arm server
 

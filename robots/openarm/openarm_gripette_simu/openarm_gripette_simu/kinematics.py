@@ -31,7 +31,8 @@ GRIPPER_FRAME = names.gripper_frame(SIDE)
 DEPTH_CAMERA_FRAME = names.depth_camera_frame(SIDE)
 CONTROL_FRAME = names.control_frame(SIDE)
 OAKL_FRAME = CONTROL_FRAME
-# T_dcamleft_P: the ONE calibrated offset (openarm_gripette_model.control_frame).
+# T_dcamleft_P: the default hand-eye calibration file of the right side
+# (openarm_gripette_model.control_frame; Kinematics(camera_calib=...) overrides).
 CONTROL_OFFSET = tuple(tuple(row) for row in control_frame.offset_matrix(SIDE))
 
 # The 7 arm joints in MuJoCo ordering (excludes the gripper joints).
@@ -100,11 +101,18 @@ class Kinematics(_Kinematics):
     behave exactly as they did. joint_limits: IK limit overrides (joint, lo, hi)
     in rad replacing OPENARM_SPEC's (default None = OPENARM_SPEC's: the wrist roll
     at ROLL_IK_LIMIT), e.g. `driver_ik_limits(...)`.
+
+    camera_calib: None = the default hand-eye calibration file (OPENARM_SPEC,
+    CONTROL_OFFSET); a path = that per-device file; "none" = identity (the
+    control frame is the bare depth-corrected r_dcam_left).
     """
 
     def __init__(self, model_dir=None, position_weight: float = 100.0,
-                 orientation_weight: float = 1.0, joint_limits=None):
+                 orientation_weight: float = 1.0, joint_limits=None, camera_calib=None):
         spec = OPENARM_SPEC if joint_limits is None else replace(OPENARM_SPEC, joint_limits=tuple(joint_limits))
+        if camera_calib is not None:
+            spec = replace(spec, control_offset=tuple(
+                tuple(row) for row in control_frame.offset_matrix(SIDE, camera_calib)))
         super().__init__(
             spec,
             model_dir=model_dir,

@@ -398,7 +398,7 @@ def test_no_openarm_name_literal_outside_the_registry():
 # --------------------------------------------------------------------------- #
 
 REF = REPO / "robots/openarm/openarm_gripette_model/tests/reference"
-EXPORT = REF / "export_2026-12-03"
+EXPORT = REF / "export_2026-12-07-dcam-depth"
 # Tolerances for a run inside pytest, on ANY machine (CI: other CPU, Mesa).
 # The exact proofs are machine-independent or local: the pure-XML comparison
 # below (exact) and model_diff.py (old vs new tree side by side). Numbers
@@ -413,10 +413,11 @@ SUMMARY_RTOL, SUMMARY_ATOL = 1e-9, 1e-12
 
 @pytest.mark.parametrize("model", MODELS)
 def test_committed_models_are_the_export(model):
-    """Exact and machine-independent: robot.urdf is the 2026-12-03 export
+    """Exact and machine-independent: robot.urdf is the 2026-12-07-dcam-depth export
+    (the 2026-12-03 export + dcam_depth.py)
     byte for byte (sha256 in the manifest), and robot.xml is the raw export
     (committed copy) run through postprocess_mujoco.py, nothing else. A new
-    Onshape export must replace export_2026-12-03/ on purpose."""
+    Onshape export (+ dcam_depth.py) must replace export_2026-12-07-dcam-depth/ on purpose."""
     import hashlib
     import json
     manifest = json.loads((EXPORT / "manifest.json").read_text())[model]
@@ -456,10 +457,14 @@ def _assert_summary_close(a, b, path=""):
         assert a == b, path
 
 
-def test_snapshot_matches_the_n2_reference():
+def test_snapshot_matches_the_d1_reference():
     """FK (placo + MuJoCo), repo FK/IK, pedestal, scripted sim and compiled
-    model summary of the right model vs snapshot_n2 (taken on the 2026-12-03
-    export, task N2). The pre-N2 references (snapshot_before/after) are the
+    model summary of the right model vs snapshot_d1 (2026-12-07-dcam-depth
+    models, task D1). snapshot_d1 vs snapshot_n2 (2026-12-03, task N2) differs
+    ONLY in the dcam eyes (placo / repo FK of r_dcam_left, r_dcam_right and
+    their _frame links, MuJoCo sites, site pos in the summaries: 13.240 mm
+    along their own z); the control pose repo/fk_control_pose is unchanged
+    (<= 1e-9). The pre-N2 references (snapshot_before/after) are the
     record of the rename only: the geometry changed since, every difference
     is listed by model_diff.py."""
     sys.path.insert(0, str(REF))
@@ -467,7 +472,7 @@ def test_snapshot_matches_the_n2_reference():
         import snapshot
     finally:
         sys.path.remove(str(REF))
-    ref_a, ref_s = snapshot.load(REF / "snapshot_n2")
+    ref_a, ref_s = snapshot.load(REF / "snapshot_d1")
     now_a, now_s = snapshot.build()
     for k in ("placo_frame_order", "repo_frame_order"):
         assert sorted(ref_s[k]) == sorted(now_s[k])

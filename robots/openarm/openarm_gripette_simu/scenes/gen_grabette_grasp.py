@@ -1,6 +1,7 @@
 """Regenerate grabette_grasp.xml's free-floating gripper from the r_grabette model.
 
-Source: the 2026-12-03 Onshape export of the right Grabette (r_grabette/mjcf,
+Source: the 2026-12-03 Onshape export of the right Grabette with the dcam eyes at the
+measured depth (onshape_exports/2026-12-07-dcam-depth, dcam_depth.py; r_grabette/mjcf,
 side-prefixed names, Orbbec Gemini). Structure, re-rooted at the control pose
 P = r_dcam_left . T_dcamleft_P (the SAME offset the arm's kinematics applies,
 openarm_gripette_model.control_frame), so the mocap pose the data-generation
@@ -33,7 +34,7 @@ body->body transforms come from MuJoCo FK at q=0. Collision is enabled ONLY on t
 two soft tips. Writes grabette_grasp_v2.xml next to grabette_grasp.xml (comments
 of the old scene kept); compare, then move it over grabette_grasp.xml.
 
-The model dir defaults to onshape_exports/2026-12-03/r_grabette/mjcf, found
+The model dir defaults to onshape_exports/2026-12-07-dcam-depth/r_grabette/mjcf, found
 in the first parent directory that has it (main checkout or worktree); point
 GRABETTE_RIGHT_DIR at it otherwise. GRABETTE_SCENE_OUT overrides the output. The scene loads its meshes
 from scenes/assets/grabette_right/, a copy of that model's assets/*.stl: after a
@@ -49,7 +50,7 @@ from pathlib import Path
 from openarm_gripette_model import control_frame, names
 
 HERE = Path(__file__).resolve().parent
-EXPORT_REL = "onshape_exports/2026-12-03/r_grabette/mjcf"
+EXPORT_REL = "onshape_exports/2026-12-07-dcam-depth/r_grabette/mjcf"
 
 
 def default_model_dir() -> Path:
@@ -92,7 +93,9 @@ GRIP = m.body(1).name
 PROX = m.body(m.joint(PROX_J).bodyid[0]).name
 DIST = m.body(m.joint(DIST_J).bodyid[0]).name
 
-# The root: P = dcam_left . T_dcamleft_P (control_frame.offset_matrix).
+# The root: P = dcam_left . T_dcamleft_P (control_frame.offset_matrix: the default
+# hand-eye calibration file). Regenerating from 2026-12-07-dcam-depth gives the
+# same file byte for byte: the eye moved -13.240 mm along z, the file lost that z.
 T_off = np.array(control_frame.offset_matrix(SIDE))
 off = (T_off[:3, 3], q_of(T_off[:3, :3]))
 ROOT_to_P = mul(*spose(names.depth_camera_frame(SIDE)), *off)
