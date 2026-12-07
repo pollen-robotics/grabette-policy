@@ -120,6 +120,25 @@ def to_current_frame(T_world_root: np.ndarray, frame: str) -> np.ndarray:
     return T_world_root @ _root_to_root(CURRENT_POSE_FRAME, _check(frame))
 
 
+def delta_to_current_frame(d: np.ndarray, frame: str) -> np.ndarray:
+    """A 4x4 BODY-LOCAL delta of a pose in `frame` -> the body-local delta of
+    the CURRENT pose frame (P) that moves the same physical gripper:
+    dC = T_P_X . d . T_X_P (X = `frame`; simgen's simeval_openarm does the same
+    per rig). `frame` == P returns `d` itself (no arithmetic, bit-identical)."""
+    if _check(frame) == CURRENT_POSE_FRAME:
+        return d
+    T_X_P = _root_to_root(CURRENT_POSE_FRAME, frame)
+    return np.linalg.inv(T_X_P) @ d @ T_X_P
+
+
+def from_current_frame(T_world_P: np.ndarray, frame: str) -> np.ndarray:
+    """The inverse of to_current_frame: a 4x4 pose of P -> the pose of `frame`
+    on the same physical gripper, T_world_P . T_P_X. P returns the input."""
+    if _check(frame) == CURRENT_POSE_FRAME:
+        return T_world_P
+    return T_world_P @ np.linalg.inv(_root_to_root(CURRENT_POSE_FRAME, frame))
+
+
 def dataset_pose_frame(root, override: str | None = None) -> str:
     """The pose frame of the dataset at `root` (from POSE_FRAME_FILE).
 
