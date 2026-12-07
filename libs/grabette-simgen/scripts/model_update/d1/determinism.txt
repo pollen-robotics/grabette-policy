@@ -1,20 +1,21 @@
-#42 D1 arm replay determinism (python d1_placements.py <D1 re-run dir>), 2026-12-07.
-d1/ = first D1 run; re-run = the same run_evals.py on the same commit, later.
-Pre-D1 baseline (634e493, d1/rerun_634e493.txt): re-run == stored after/ 60/60.
+#42 D1 arm replay reproducibility (corrected after review C1 and the bisection, d1_bisect/README.md).
 
+Raw data (python d1_placements.py <D1 re-run dir>):
+- d1/ = first D1 run, 12:48, in the S1 worktree; re-run = same commit, same worktree, 14:11.
 arm_stored: placements changed vs S1 0/20; success 19 -> 19
-   determinism: d1 stored vs D1 re-run: 0/20 identical; success 19; reasons changed ['ep008_seed100048.json']
-   max |delta|: track_pos_mm p50 10.1 / p95 15.8 / max 12.8; track_rot_deg p50 2.35 / p95 1.91 / max 2.57; max_lift.cube 0.0138 m; max_table_penetration 0.000234 m
+   d1 stored vs D1 re-run: 0/20 identical; start_joint_margin differs on 20/20; success 19 = 19; 1 reason changed
 arm_t23: placements changed vs S1 14/20; success 16 -> 16
-   determinism: d1 stored vs D1 re-run: 0/20 identical; success 16; reasons changed []
-   max |delta|: track_pos_mm p50 5.9e-07 / p95 8.7e-05 / max 0.000166; track_rot_deg p50 0.00227 / p95 1.7e-05 / max 8.6e-05; max_lift.cube 7.4e-05 m; max_table_penetration 2e-10 m
-arm_search: placements changed vs S1 14/20; success 17 -> 18 (seed 100058 False -> True)
-   determinism: d1 stored vs D1 re-run: 20/20 identical
-floating (d1/gate.txt): 20/20 identical to S1; generation bit-identical (tests); geometry <= 3.6e-14.
+   d1 stored vs D1 re-run: 0/20 identical (<= 2e-4 mm / 2e-3 deg); success 16 = 16
+arm_search: success 17 -> 18; d1 stored vs D1 re-run 20/20 identical
+floating (d1/gate.txt): 20/20 identical to S1.
 
-=> On D1 the arm replays (stored / t23 placements) are reproducible only to float noise, amplified
-by the closed-loop contact sim (one stored episode diverges by ~10 mm tracking / 14 mm lift between
-runs, same success). Generation, the floating replay and the placement search are bit-deterministic.
-Cause: P differs from S1's by <= 3.6e-14 m (not bit-equal), which puts placo's in-process IK into its
-process-context-dependent regime. Follow-up: make the arm path insensitive to ~1e-12 input changes
-(placo context dependence, margin snap, tie-breaks), then make test_search_order_independent strict.
+What the bisection established (extracted trees, d1_bisect/README.md):
+- The search process is stable against env padding, fd numbers and history, for both 811a492 and 634e493.
+- Arm results depend on the process context for 634e493 too (another install path: t23 deltas equal
+  on 12/20 seeds, start margins differ on 20/20).
+- Neither tree is bit-reproducible run to run in a fixed extracted context (small metric differences),
+  with or without ASLR.
+- The 14:11 re-run equals the clean extracted D1 tree on 20/20 start margins; the 12:48 d1/ run differs.
+Not established: the mechanism inside placo, or what differed in the 12:48 context.
+=> Arm replays are not comparable episode by episode across contexts on any branch; compare success counts.
+The earlier text here ("the 1e-14 input is the whole cause") was wrong and is withdrawn.

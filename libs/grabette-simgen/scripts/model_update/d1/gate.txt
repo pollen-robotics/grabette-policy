@@ -3,12 +3,5 @@ replay floating: 20/20 episode JSONs identical (d1 has 20); success 17 -> 17
 replay arm_stored: 0/20 episode JSONs identical (d1 has 20); success 19 -> 19
 replay arm_search: 0/20 episode JSONs identical (d1 has 20); success 17 -> 18
 replay arm_t23: 0/20 episode JSONs identical (d1 has 20); success 16 -> 16
-arm replays (arm_stored / arm_t23 / arm_search) are NOT bit-identical. Why: P is the same point
-to 3.6e-14 m (geometry above: the eye moved -13.240 mm in the URDF/MJCF, written with 12 digits, and
-the calibration file lost the same z, so URDF frame . offset rounds differently in the last bits).
-The arm runs are deterministic (634e493 re-run today = its stored after/, 20/20 identical in all
-three, d1/rerun_634e493.txt), so this 1e-14 input is the whole cause; the closed-loop contact sim
-and the placement thresholds amplify it (e.g. t23 choose_delta picks -0.025 instead of +0.025 m on seed
-100000, a near-equal choice; searched placements change margins). Success: stored 19 -> 19, t23 16 -> 16, searched
-17 -> 18 (seed 100058 now lifts). Same class of effect as S1 fix 1 (searched placements 7/20).
-PASS: geometry <= 1e-9 and floating replay identical to S1 (same seeds); arm replays: float-level divergence, explained above
+arm replays: data only (not gated). Arm results depend on the process context on every branch, pre-D1 included (d1_bisect/README.md), so after/ vs d1/ is not an episode-by-episode comparison; compare success counts.
+PASS: geometry <= 1e-9 and floating replay identical to S1 (same seeds)
