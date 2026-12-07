@@ -14,7 +14,8 @@ PKGS = [f"{R}/libs/grabette-simgen", f"{R}/robots/openarm/openarm_gripette_model
 base = dict(os.environ, PYTHONPATH=":".join(PKGS))
 base.pop("GLIBC_TUNABLES", None)
 base.pop("LD_PRELOAD", None)
-variants = [("default", None, None), ("glibc_tcache0", "GLIBC_TUNABLES", "glibc.malloc.tcache_count=0"),
+variants = [("default", None, None),
+            ("glibc_no_tcache_no_fastbins", "GLIBC_TUNABLES", "glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0"),
             ("jemalloc", "LD_PRELOAD", "libjemalloc.so.2"), ("tcmalloc", "LD_PRELOAD", "libtcmalloc_minimal.so.4")]
 if len(sys.argv) > 2:          # extra GLIBC_TUNABLES variants to try
     variants = variants[:1] + [(t, "GLIBC_TUNABLES", t) for t in sys.argv[2:]]

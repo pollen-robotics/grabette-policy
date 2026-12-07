@@ -54,7 +54,7 @@ CONTROL_FRAME = OAKL_FRAME
 #
 # Bound on the solver rebuilds of Kinematics.__init__ looking for the canonical
 # task order. A rebuild costs ~0.05 ms (the robot model is loaded once), so the
-# bound is generous: under tcmalloc up to 195 builds were measured (Task 29).
+# bound is generous: under tcmalloc up to 185 builds were measured (Task 29).
 MAX_SOLVER_BUILDS = 5000
 
 # One fd-1 capture at a time in this process: two threads building Kinematics
@@ -202,8 +202,9 @@ class Kinematics:
         # by name would use. Rejected solvers are kept alive while rebuilding
         # (so the next tasks land at other addresses), then released.
         # placo constraints (std::set<Constraint*>, same issue) are not used here.
-        # The tasks are also CREATED in that order (_make_solver), so the first
-        # build is usually canonical (always, under jemalloc / tcmalloc).
+        # The tasks are also CREATED in that order (_make_solver). That only
+        # raises the odds of a canonical build (first-try share measured at about
+        # 3/20 to 16/20 depending on the allocator); the rebuild loop is still needed.
         rejected = []
         for _ in range(MAX_SOLVER_BUILDS):
             self.solver, self._cam_tasks = self._make_solver(spec, cam, T_cam, position_weight, orientation_weight)
@@ -246,9 +247,10 @@ class Kinematics:
             solver.mask_dof(dof)
 
         # The tasks, by name. They are CREATED in name order (the canonical QP
-        # order, see __init__): an allocator that hands out increasing addresses
-        # (jemalloc, tcmalloc, fresh glibc memory) then gives the canonical
-        # address order on the first build.
+        # order, see __init__). This only raises the odds that the address order
+        # comes out canonical: the task types fall in different allocator size
+        # classes, so their relative addresses also depend on where those lie,
+        # and __init__ still rebuilds until the order is canonical.
         makers = {}
 
         # Mimic couplings: hard gear task dq_mimic = ratio * dq_source, so the
