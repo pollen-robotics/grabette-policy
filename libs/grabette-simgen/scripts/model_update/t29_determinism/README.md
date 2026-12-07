@@ -19,3 +19,7 @@ Some scripts carry the absolute paths of the T29 worktree / scratch: edit before
 | `act_run.py TREE OUT` | the Task 27 ACT OpenArm eval (per_episode, seeds 100000-99) from an extracted tree |
 | `compare_runs.py OLD NEW [label]` | old vs new run: task / clean counts, placement and success changes per episode |
 | `placement_keys.py OLD NEW` | which `arm.placement` keys differ between two runs, and on how many episodes |
+| `compare_full.py OLD NEW [label]` | full per-episode JSON equality (wall_s excluded) and arm-record equality: backs the "identical" claims |
+| `builds_one.py K [arm]`, `builds_variants.py K arms...` | solver builds per Kinematics (fresh process) under glibc tunables / jemalloc / tcmalloc preloads (from the T29 review) |
+| `solver_build_time.py` | cost of one solver rebuild (the retry unit) |
+| `heap_variants_on.py TREE [tunables...]` | the heap-layout test's probe on any tree, default vs allocator variants (test sensitivity on stock code) |
