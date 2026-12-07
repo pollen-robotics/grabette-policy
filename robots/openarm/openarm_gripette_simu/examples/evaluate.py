@@ -631,12 +631,14 @@ def parse_args():
                         "'auto' reads the checkpoint's processor config, which is "
                         "exact — the step is either registered there or it is not.")
     p.add_argument("--pose_frame", choices=["P", "cad_oak_l"], default=None,
-                   help="Pose frame of the policy's Cartesian actions/states. The servers "
-                        "drive P (since #42 N2); a cad_oak_l policy (pre-N2 OpenArm sim "
-                        "data, OAK-era real data) has its deltas and poses converted at "
-                        "the arm stub. Default: the training dataset's meta/pose_frame.json "
-                        "tag (local checkpoint); without one the eval refuses. Not needed "
-                        "for joint-space policies.")
+                   help="OPENARM ONLY (a 7-joint arm). Pose frame of the policy's Cartesian "
+                        "actions/states. The OpenArm servers drive P (since #42 N2); a "
+                        "cad_oak_l policy (pre-N2 OpenArm sim data, OAK-era real data) has "
+                        "its deltas and poses converted to P at the arm stub. Default: the "
+                        "training dataset's meta/pose_frame.json tag (local checkpoint); "
+                        "without one an OpenArm eval refuses. Other arms (the reBot, whose "
+                        "server drives oak_l): no conversion, flag not needed, cad_oak_l is "
+                        "an error. Not needed for joint-space policies.")
     p.add_argument("--grasp_projection", choices=["auto", "on", "off"], default="auto",
                    help="Interpret the policy's last two action channels as "
                         "(strategy, closure) from the grasp projection rather than "
@@ -1197,13 +1199,35 @@ def resolve_pose_frame(flag, checkpoint):
         return flag
     if tagged is None:
         raise SystemExit(
-            "Could not determine the policy's pose frame: the checkpoint's training "
+            "OpenArm: could not determine the policy's pose frame: the checkpoint's training "
             "dataset has no local meta/pose_frame.json tag"
             + (" (remote inference — there is no local checkpoint)" if not checkpoint else "")
             + ".\nPass --pose_frame P (Orbbec-era data and OpenArm sim data recorded "
             "since #42 N2) or --pose_frame cad_oak_l (pre-N2 OpenArm sim data, "
-            "OAK-era real data) explicitly.")
+            "OAK-era real data) explicitly. (--pose_frame applies to the OpenArm only.)")
     return tagged
+
+
+# The OpenArm is the 7-joint arm; its servers drive P. Every other arm (the
+# 6-joint reBot) drives its own control frame (oak_l), which is what its data
+# and policies are in: --pose_frame does not apply there.
+OPENARM_DOF = 7
+
+
+def pose_frame_for_arm(flag, checkpoint, arm_dof):
+    """The pose frame to convert from on this arm, or None for "no conversion".
+
+    OpenArm (arm_dof 7): resolve_pose_frame (flag, else tag, else refuse).
+    Any other arm: None, no refusal; `--pose_frame cad_oak_l` is an error there
+    (it would conjugate the deltas of a server that already drives oak_l)."""
+    if arm_dof == OPENARM_DOF:
+        return resolve_pose_frame(flag, checkpoint)
+    if flag == "cad_oak_l":
+        raise SystemExit(
+            f"--pose_frame cad_oak_l applies to the OpenArm only (7 joints); this arm "
+            f"reports {arm_dof} joints and its server drives its own control frame, "
+            "which is what its policies are in. Drop --pose_frame.")
+    return None
 
 
 class PoseFrameArmStub:
@@ -1212,8 +1236,11 @@ class PoseFrameArmStub:
     The servers drive P. For a policy of another frame X, every Cartesian
     delta is moved to P at the boundary (dC = T_P_X d T_X_P,
     pose_frames.delta_to_current_frame) and every reported pose is moved back
-    to X (T_world_X = T_world_P T_P_X), so the client sees exactly the arm the
-    pre-N2 evaluate saw, about the same physical point. Everything else passes
+    to X (T_world_X = T_world_P T_P_X): the client drives the same point as
+    the pre-N2 evaluate, relative to the Grabette-scene cad_oak_l
+    (pose_frames.GRIP_IN_ROOT); the arm model itself moved ~1 mm / 0.38 deg vs
+    the pre-N2 model, so old-checkpoint evals differ from the historical runs
+    at that level. Everything else passes
     through. A P policy never gets this wrapper (wrap_pose_frame returns the
     stub itself), so the P path is untouched."""
 
@@ -2415,13 +2442,17 @@ def main():
             f"n_action_steps={policy.config.n_action_steps}"
         )
 
-    # Cartesian policies: the frame their deltas/poses are in (I1, #42). Joint
-    # space has no Cartesian frame. Everything below talks to the arm through
-    # this stub (P: the stub itself).
+    # Cartesian policies on the OpenArm: the frame their deltas/poses are in
+    # (I1, #42). Joint space has no Cartesian frame; other arms (reBot) drive
+    # their own frame, no conversion. Everything below talks to the arm
+    # through this stub (P / no conversion: the stub itself).
     if not joint_mode:
-        pose_frame = resolve_pose_frame(args.pose_frame, args.checkpoint)
-        logger.info(f"Policy pose frame: {pose_frame}")
-        arm_stub = wrap_pose_frame(arm_stub, arm_pb2, pose_frame)
+        pose_frame = pose_frame_for_arm(args.pose_frame, args.checkpoint, arm_dof)
+        if pose_frame is None:
+            logger.info(f"{arm_dof}-joint arm (not the OpenArm): no pose-frame conversion")
+        else:
+            logger.info(f"Policy pose frame: {pose_frame}")
+            arm_stub = wrap_pose_frame(arm_stub, arm_pb2, pose_frame)
 
     # Persistent camera stream: opened ONCE for the whole run. Opening a fresh
     # gRPC stream per observation blocked ~200 ms/step (measured), silently

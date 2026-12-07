@@ -66,6 +66,16 @@ def test_model_frames_are_checked(tmp_path):
     assert cf.offset_mm_deg("r", _write(tmp_path, model=cf.MODEL_FRAMES)) == cf.offset_mm_deg("r")
 
 
+def test_conversion_advice_only_for_a_2026_12_03_file(tmp_path):
+    """F1 fix 1 (m-4): the z += 13.240 advice is specific to 2026-12-03 files."""
+    with pytest.raises(ValueError, match=r"t_mm z \+= 13\.240"):
+        cf.offset_matrix("r", _write(tmp_path, model="2026-12-03 export"))
+    for other in ("2027-01-01-next", "typo"):
+        with pytest.raises(ValueError, match="re-measure") as e:
+            cf.offset_matrix("r", _write(tmp_path, model=other))
+        assert "13.240" not in str(e.value)
+
+
 def test_override_path_is_used(tmp_path):
     p = _write(tmp_path, t_mm=[1.0, 2.0, 3.0], rotvec_deg=[0.0, 0.0, 90.0])
     M = cf.offset_matrix("r", p)

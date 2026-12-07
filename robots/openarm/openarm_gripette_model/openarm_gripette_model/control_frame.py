@@ -67,11 +67,16 @@ def load_calibration(path) -> dict:
         raise ValueError(f"hand-eye calibration {path}: unsupported format {cal['format']!r}")
     model = cal["model"].split()[0] if isinstance(cal["model"], str) and cal["model"].split() else None
     if model != MODEL_FRAMES:
-        raise ValueError(
-            f"hand-eye calibration {path}: model {cal['model']!r} is not {MODEL_FRAMES!r}, the frames "
-            f"this package's dcam_left is in. A file measured in the 2026-12-03 frames converts "
-            f"exactly: t_mm z += 13.240 (the eye moved -13.240 mm along its own z; rotation "
-            f"unchanged), then set model to {MODEL_FRAMES!r}")
+        msg = (f"hand-eye calibration {path}: model {cal['model']!r} is not {MODEL_FRAMES!r}, the "
+               f"frames this package's dcam_left is in")
+        if model is not None and model.startswith("2026-12-03"):
+            # The only other generation this package knows: the exact conversion.
+            msg += (f". A file measured in the 2026-12-03 frames converts exactly: t_mm z += 13.240 "
+                    f"(the eye moved -13.240 mm along its own z; rotation unchanged), then set "
+                    f"model to {MODEL_FRAMES!r}")
+        else:
+            msg += "; re-measure (or convert) it in those frames"
+        raise ValueError(msg)
     side = cal["side"]
     if side not in names.SIDES or cal["parent_frame"] != names.depth_camera_frame(side):
         raise ValueError(f"hand-eye calibration {path}: parent_frame {cal['parent_frame']!r} "

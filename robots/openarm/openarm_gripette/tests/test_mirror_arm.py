@@ -33,6 +33,7 @@ def test_the_mirror_cannot_energize_or_command_the_arm():
 
 @pytest.mark.parametrize("side", ["l", "r"])
 def test_driver_joint_i_drives_model_arm_joint_i_minus_1(side):
+    pytest.importorskip("lerobot")  # driver_to_model imports openarm_gripette (lerobot)
     from openarm_gripette_model import names
 
     pos = {f"joint_{i}": 10.0 * i for i in range(1, 8)}
@@ -43,6 +44,7 @@ def test_driver_joint_i_drives_model_arm_joint_i_minus_1(side):
 
 
 def test_driver_joint_signs_are_applied_like_the_follower():
+    pytest.importorskip("lerobot")  # driver_to_model imports openarm_gripette (lerobot)
     signs = {"joint_3": -1.0, "joint_6": -1.0}
     pos = {f"joint_{i}": 20.0 for i in range(1, 8)}
     q = mirror.driver_to_model(pos, "l", lambda m: signs.get(m, 1.0))
@@ -52,6 +54,7 @@ def test_driver_joint_signs_are_applied_like_the_follower():
 
 @pytest.mark.parametrize("side", ["l", "r"])
 def test_every_mapped_joint_exists_in_the_scene(side):
+    pytest.importorskip("lerobot")  # driver_to_model imports openarm_gripette (lerobot)
     mujoco = pytest.importorskip("mujoco")
     import openarm_gripette_model as pkg
 
