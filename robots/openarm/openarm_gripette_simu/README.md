@@ -284,10 +284,11 @@ own preprocessor config — evidence, not a guess — and **refuses** when that
 cannot answer, naming both readings and the flag that settles it. Nothing about
 the 7-DoF behaviour changes.
 
-The servers drive the control frame P (since #42 N2). A Cartesian policy's
-**pose frame** comes from `--pose_frame P|cad_oak_l`, or from the training
+The OpenArm servers drive the control frame P (since #42 N2). On the
+OpenArm (7 joints) only, a Cartesian policy's **pose frame** comes from `--pose_frame P|cad_oak_l`, or from the training
 dataset's `meta/pose_frame.json` tag (local checkpoint). Without either,
-evaluate.py refuses. A `cad_oak_l` policy (pre-N2 OpenArm sim data, OAK-era
+evaluate.py refuses. Other arms (the reBot drives oak_l) need no flag and are
+not converted; `cad_oak_l` there is an error. A `cad_oak_l` policy (pre-N2 OpenArm sim data, OAK-era
 real data) has its deltas and poses converted to/from P at the arm stub, so
 it moves the same point as before N2, relative to the Grabette-scene
 cad_oak_l (the arm model itself moved ~1 mm / 0.38 deg vs the pre-N2 model).
@@ -307,7 +308,7 @@ uv run python -m openarm_gripette_simu --scene scenes/table_grasp.xml --headless
 
 # Terminal 2 — run the policy
 uv run python examples/evaluate.py \
-    --checkpoint <user>/<model>-best \
+    --checkpoint <user>/<model>-best --pose_frame P \
     --num_episodes 30 --n_action_steps 8
 ```
 
@@ -361,7 +362,7 @@ drive the index into the thumb; extending along its direction cannot.
 
 ```bash
 uv run python examples/evaluate.py \
-    --checkpoint <user>/<model> \
+    --checkpoint <user>/<model> --pose_frame P \
     --grip_assist 50 --assist_lag 0.010 --assist_step 0.02 --assist_squeeze 0.05 \
     --grip_torque_limit 0.25 \
     --start_gripper 0.40 0.30 --log_gripper --assist_log /tmp/assist.jsonl
@@ -438,7 +439,7 @@ uv run python serve.py --checkpoint <user>/<model> --dtype float32 --transport i
 # On the robot machine — same eval loop, no local checkpoint; --policy_addr
 # takes the ticket (or a 'host:port' if the server is reachable directly):
 uv run python examples/evaluate.py \
-    --policy_addr endpointv1... --n_action_steps 15 \
+    --policy_addr endpointv1... --pose_frame P --n_action_steps 15 \
     --task "pick up the red can" --num_episodes 10
 ```
 

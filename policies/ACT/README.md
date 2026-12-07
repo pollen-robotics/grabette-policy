@@ -51,7 +51,7 @@ Without a system FFmpeg (macOS, HF Jobs images) add `--dataset.video_backend=pya
 ```bash
 uv run --project ../../robots/openarm/openarm_gripette_simu --extra eval \
     python ../../robots/openarm/openarm_gripette_simu/examples/evaluate.py \
-    --checkpoint <checkpoint>/pretrained_model --chunk_relative auto
+    --checkpoint <checkpoint>/pretrained_model --chunk_relative auto --pose_frame P
 ```
 
 ## What `train.py` refuses
