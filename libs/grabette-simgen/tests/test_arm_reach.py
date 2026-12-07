@@ -106,16 +106,12 @@ def test_search_order_independent():
             assert ga[s].gap["min_mm"] >= 10.0 - 1e-9
 
 
-# Task 29: one search + start chain per seed in a fresh client process (and its search process),
-# every package imported from ROOT (argv[1]); prints one line per seed.
-_INSTALL_PROBE = """
+# Task 29: one search + start chain per seed in a fresh client process (and its search process,
+# which inherits the environment, so the allocator); prints one line per seed.
+_HEAP_PROBE = """
 import hashlib, sys
 import numpy as np
-root = sys.argv[1]
-sys.path.insert(0, root + "/libs/grabette-simgen/tests")
-import grabette_simgen, gripette_core, openarm_gripette_model, openarm_gripette_simu
-for m in (grabette_simgen, gripette_core, openarm_gripette_model, openarm_gripette_simu):
-    assert m.__file__.startswith(root), m.__file__
+sys.path.insert(0, sys.argv[1])
 from test_arm_reach import _traj
 from grabette_simgen.arm_reach import SearchProcess
 sp = SearchProcess()
@@ -127,47 +123,49 @@ try:
 finally:
     sp.close()
 """
+# Heap layouts: glibc malloc default (the reference), glibc without tcache, and two slab allocators
+# preloaded (each one hands the placo tasks other relative addresses)
+_HEAP_VARIANTS = {"glibc_no_tcache_no_fastbins": ("GLIBC_TUNABLES", "glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0"),
+                  "jemalloc": ("LD_PRELOAD", "jemalloc"), "tcmalloc": ("LD_PRELOAD", "tcmalloc_minimal")}
 
 
-def test_search_install_path_independent(tmp_path):
-    """Task 29: the same search and start chain are bit-identical whatever the process's heap
-    layout (placo's task order canonicalised in gripette_core.Kinematics). Three runs: two install
-    paths of different lengths (symlinks to this checkout's libs/ and robots/, imported via
-    PYTHONPATH by the client and the search process), the second also under other glibc malloc
-    tunables (no tcache / no fastbins: other task addresses). On the stock base (bfd8f8f) the
-    tunables runs moved 3/3 seeds (placement, margin or start chain); an extracted tree at
-    another path moved 5/5 feasible seeds (task-29 report)."""
+def _heap_probe(var: str | None = None, value: str | None = None) -> list[str]:
     import os
     import subprocess
     import sys
+    env = dict(os.environ)
+    env.pop("GLIBC_TUNABLES", None)
+    env.pop("LD_PRELOAD", None)
+    if var:
+        env[var] = value
+    r = subprocess.run([sys.executable, "-c", _HEAP_PROBE, str(Path(__file__).parent)], env=env,
+                       capture_output=True, text=True, timeout=900)
+    assert r.returncode == 0, r.stderr[-2000:]
+    return r.stdout.splitlines()
 
-    import gripette_core
-    import gripette_sim
-    import openarm_gripette
-    import openarm_gripette_model
-    import openarm_gripette_simu
-    repo = Path(grabette_simgen.__file__).resolve().parents[3]
-    mods = (grabette_simgen, gripette_core, gripette_sim, openarm_gripette, openarm_gripette_model,
-            openarm_gripette_simu)
-    projects = [Path(m.__file__).resolve().parents[1].relative_to(repo) for m in mods]
-    out = []
-    runs = (("a", None), ("b" + "x" * 150, "glibc.malloc.tcache_count=0"),
-            ("b" + "x" * 150, "glibc.malloc.mxfast=0"))
-    for name, tunables in runs:
-        root = tmp_path / name
-        if not root.exists():
-            root.mkdir()
-            for top in ("libs", "robots"):
-                (root / top).symlink_to(repo / top, target_is_directory=True)
-        env = dict(os.environ, PYTHONPATH=":".join(str(root / p) for p in projects))
-        env.pop("GLIBC_TUNABLES", None)
-        if tunables:
-            env["GLIBC_TUNABLES"] = tunables
-        r = subprocess.run([sys.executable, "-c", _INSTALL_PROBE, str(root)], env=env, capture_output=True,
-                           text=True, cwd=tmp_path, timeout=900)
-        assert r.returncode == 0, r.stderr[-2000:]
-        out.append(r.stdout.splitlines())
-    assert len(out[0]) == 3 and out[0] == out[1] == out[2], out
+
+@functools.lru_cache(maxsize=1)
+def _heap_reference() -> tuple:
+    return tuple(_heap_probe())
+
+
+@pytest.mark.parametrize("variant", sorted(_HEAP_VARIANTS))
+def test_search_heap_layout_independent(variant):
+    """Task 29: the same search and start chain are bit-identical whatever the heap layout of the
+    process that builds the placo solver (task order canonicalised in gripette_core.Kinematics):
+    a run under `variant` (other glibc tunables, or jemalloc / tcmalloc preloaded; skipped if the
+    library is absent) equals the glibc-default run. With the canonicalisation absent (stock
+    bfd8f8f, same machine), the glibc and tcmalloc variants moved 3/3 seeds and jemalloc 0/3
+    (task-29 report, Phase 3): the test fails there."""
+    import ctypes.util
+    var, value = _HEAP_VARIANTS[variant]
+    if var == "LD_PRELOAD":
+        lib = ctypes.util.find_library(value)
+        if lib is None:
+            pytest.skip(f"lib{value} not installed")
+        value = lib
+    out = _heap_probe(var, value)
+    assert len(out) == 3 and out == list(_heap_reference()), (variant, out, _heap_reference())
 
 
 def test_search_process_death_and_threads():

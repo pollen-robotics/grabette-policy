@@ -12,9 +12,11 @@ the real-hardware drivers import this on machines where the simulation stack
 is neither wanted nor installable.
 """
 
+import functools
 import os
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -42,9 +44,22 @@ CONTROL_FRAME = OAKL_FRAME
 # accuracy. It's handled target-side by the eval gate's singularity guard
 # (arm_servicer), not in the solver.
 
+# TEMPORARY WORKAROUND (Task 29), remove when upgrading placo: placo >= 0.9.24
+# (rhoban/placo #34, commit fca3e4f) adds a solver's tasks to the QP in insertion
+# order, which fixes this upstream. We are on 0.9.16 because 0.9.24+ needs
+# pin 3.8 -> cmeel-boost 1.89 -> numpy >= 2.3, while lerobot caps numpy < 2.3
+# (from its opencv-python-headless pin). With placo >= 0.9.24, drop
+# solver_task_order, the lock, MAX_SOLVER_BUILDS and the rebuild loop in
+# Kinematics.__init__, and keep creating the tasks in a fixed order.
+#
 # Bound on the solver rebuilds of Kinematics.__init__ looking for the canonical
-# task order (each build is cheap: the robot model is loaded once).
-MAX_SOLVER_BUILDS = 200
+# task order. A rebuild costs ~0.05 ms (the robot model is loaded once), so the
+# bound is generous: under tcmalloc up to 195 builds were measured (Task 29).
+MAX_SOLVER_BUILDS = 5000
+
+# One fd-1 capture at a time in this process: two threads building Kinematics
+# at once would otherwise save / restore each other's redirected fd 1.
+_CAPTURE_LOCK = threading.Lock()
 
 
 def solver_task_order(solver) -> list[str]:
@@ -53,21 +68,27 @@ def solver_task_order(solver) -> list[str]:
 
     placo has no getter for it, but KinematicsSolver::dump_status() iterates the
     same set and prints one "  * <name> [<type>]" line per task to the C++
-    stdout, so file descriptor 1 is captured around it. Raises RuntimeError when
-    the dump does not parse into exactly tasks_count() distinct names (another
-    placo version / output format): never accept an order we could not read.
+    stdout, so file descriptor 1 is captured around it (under a module lock;
+    another thread's output to fd 1 during that call lands in the capture and
+    is dropped). Needs fd 1 open (os.dup raises OSError otherwise). Note that
+    dump_status also calls update() on every task, which solve() does anyway.
+    Raises RuntimeError when the dump does not parse into exactly tasks_count()
+    distinct names (another placo version / output format): never accept an
+    order we could not read.
     """
-    sys.stdout.flush()
-    saved = os.dup(1)
-    with tempfile.TemporaryFile(mode="w+") as f:
-        os.dup2(f.fileno(), 1)
-        try:
-            solver.dump_status()
-        finally:
-            os.dup2(saved, 1)
-            os.close(saved)
-        f.seek(0)
-        text = f.read()
+    with _CAPTURE_LOCK:
+        if sys.stdout is not None:
+            sys.stdout.flush()
+        saved = os.dup(1)
+        with tempfile.TemporaryFile(mode="w+") as f:
+            os.dup2(f.fileno(), 1)
+            try:
+                solver.dump_status()
+            finally:
+                os.dup2(saved, 1)
+                os.close(saved)
+            f.seek(0)
+            text = f.read()
     names = [ln[4:].rsplit(" [", 1)[0] for ln in text.splitlines()
              if ln.startswith("  * ") and ln.endswith("]")]
     if len(names) != solver.tasks_count() or len(set(names)) != len(names):
@@ -181,18 +202,24 @@ class Kinematics:
         # by name would use. Rejected solvers are kept alive while rebuilding
         # (so the next tasks land at other addresses), then released.
         # placo constraints (std::set<Constraint*>, same issue) are not used here.
+        # The tasks are also CREATED in that order (_make_solver), so the first
+        # build is usually canonical (always, under jemalloc / tcmalloc).
         rejected = []
         for _ in range(MAX_SOLVER_BUILDS):
-            self.solver, self._frame_task = self._make_solver(spec, cam, T_cam, position_weight, orientation_weight)
+            self.solver, self._cam_tasks = self._make_solver(spec, cam, T_cam, position_weight, orientation_weight)
             order = solver_task_order(self.solver)
             if order == sorted(order):
                 break
-            rejected.append((self.solver, self._frame_task))
+            rejected.append((self.solver, self._cam_tasks))
         else:
             raise RuntimeError(
-                f"Kinematics: no placo solver with the canonical (name-sorted) task order in "
-                f"{MAX_SOLVER_BUILDS} builds (last order {order}); IK answers would depend on the "
-                f"process heap layout")
+                f"Kinematics: placo put this solver's tasks in the QP in a non-canonical order "
+                f"{order} on all {MAX_SOLVER_BUILDS} builds (placo < 0.9.24 orders them by heap "
+                f"address). IK answers would then depend on the process's memory layout, so this "
+                f"is refused. This workaround needs an allocator that eventually gives increasing "
+                f"or reusable addresses: run with the standard glibc malloc (unset LD_PRELOAD="
+                f"{os.environ.get('LD_PRELOAD', '')!r}, GLIBC_TUNABLES="
+                f"{os.environ.get('GLIBC_TUNABLES', '')!r}) or upgrade placo (see gripette_core.kinematics).")
         del rejected
 
         # Fixed offsets to the camera frame (the solver always tasks the camera),
@@ -218,27 +245,50 @@ class Kinematics:
         for dof in spec.masked_dofs:
             solver.mask_dof(dof)
 
+        # The tasks, by name. They are CREATED in name order (the canonical QP
+        # order, see __init__): an allocator that hands out increasing addresses
+        # (jemalloc, tcmalloc, fresh glibc memory) then gives the canonical
+        # address order on the first build.
+        makers = {}
+
         # Mimic couplings: hard gear task dq_mimic = ratio * dq_source, so the
         # solver moves each pair as one DoF (positions are synced in
         # _set_arm_joints whenever the joints are written).
+        def gear(mimic, source, ratio):
+            task = solver.add_gear_task()
+            task.set_gear(mimic, source, ratio)
+            task.configure(f"mimic_{mimic}", "hard", 1.0)
+            return task
         for mimic, source, ratio in spec.mimic_joints:
-            gear = solver.add_gear_task()
-            gear.set_gear(mimic, source, ratio)
-            gear.configure(f"mimic_{mimic}", "hard", 1.0)
+            makers[f"mimic_{mimic}"] = functools.partial(gear, mimic, source, ratio)
 
         # Small regularization keeps the QP full-rank (min-velocity solution).
-        solver.add_regularization_task(1e-4)
+        # placo names it "regularization".
+        makers["regularization"] = functools.partial(solver.add_regularization_task, 1e-4)
 
-        # Frame task on camera, with position weighted 100x higher than
-        # orientation. Equal weighting (the previous default) caused the QP
-        # to compromise — landing 30-200 mm off the position to better
-        # match an orientation we may not actually reach. With position
+        # Camera position + orientation tasks, with position weighted 100x
+        # higher than orientation. Equal weighting (the previous default)
+        # caused the QP to compromise — landing 30-200 mm off the position to
+        # better match an orientation we may not actually reach. With position
         # priority, the solver nails position first and accepts whatever
-        # orientation is achievable. Placo's FrameTask.configure takes
-        # (name, type, position_weight, orientation_weight).
-        frame_task = solver.add_frame_task(cam, T_cam)
-        frame_task.configure(cam, "soft", position_weight, orientation_weight)
-        return solver, frame_task
+        # orientation is achievable. These are exactly the two tasks placo's
+        # FrameTask builds (same frame, targets, names <cam>_position /
+        # <cam>_orientation, weights), created separately so their creation
+        # order can follow their names (a FrameTask creates position first).
+        def position():
+            task = solver.add_position_task(cam, T_cam[:3, 3])
+            task.configure(f"{cam}_position", "soft", position_weight)
+            return task
+
+        def orientation():
+            task = solver.add_orientation_task(cam, T_cam[:3, :3])
+            task.configure(f"{cam}_orientation", "soft", orientation_weight)
+            return task
+        makers[f"{cam}_position"] = position
+        makers[f"{cam}_orientation"] = orientation
+
+        tasks = {name: makers[name]() for name in sorted(makers)}
+        return solver, (tasks[f"{cam}_position"], tasks[f"{cam}_orientation"])
 
     def _world_control(self) -> np.ndarray:
         """World pose of the control frame at the current robot state."""
@@ -312,7 +362,9 @@ class Kinematics:
         else:
             cam_target = target_pose
 
-        self._frame_task.T_world_frame = cam_target
+        pos_task, ori_task = self._cam_tasks
+        pos_task.target_world = cam_target[:3, 3]
+        ori_task.R_world_frame = cam_target[:3, :3]
 
         for _ in range(n_iter):
             self.solver.solve(True)
