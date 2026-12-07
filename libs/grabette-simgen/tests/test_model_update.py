@@ -10,6 +10,7 @@
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import mujoco
@@ -27,7 +28,12 @@ from grabette_simgen.spec import load_task
 PKG = Path(grabette_simgen.__file__).parent
 TASK = PKG / "tasks" / "red_cube_green_tray"
 SCRIPTS = PKG.parent / "scripts" / "model_update"
-EXPORTS = Path("/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/onshape_exports")
+# The frozen Onshape exports (local data, not in git): $GRABETTE_ONSHAPE_EXPORTS, else an
+# onshape_exports/ dir next to the repo (in a parent of this file); the tests that need them skip
+# or are skipped in part when absent.
+EXPORTS = (Path(os.environ["GRABETTE_ONSHAPE_EXPORTS"]) if os.environ.get("GRABETTE_ONSHAPE_EXPORTS")
+           else next((p / "onshape_exports" for p in Path(__file__).resolve().parents
+                      if (p / "onshape_exports").is_dir()), Path("onshape_exports_absent")))
 EXPORT = EXPORTS / "2026-12-07-dcam-depth" / "r_grabette"
 EXPORT_PRE_D1 = EXPORTS / "2026-12-03" / "r_grabette"
 DEPTH = 0.013240          # D1: the eyes moved this far back along their own z
