@@ -11,7 +11,7 @@ optical axis on 2026-12-07 by dcam_depth.py): openarm_right (`r`), openarm_left
 
 The real driver's own names (`joint_1`..`joint_7`, motor ids) are NOT here:
 they belong to the driver and are mapped onto `arm_joints(side)` in
-openarm_gripette/grpc_server_real.py.
+openarm_gripette/joint_map.py (used by grpc_server_real.py and mirror_arm.py).
 """
 
 SIDES = ("r", "l")

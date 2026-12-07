@@ -69,6 +69,8 @@ uv run python -m openarm_gripette.grpc_server_real \
     --can_port can0 --side right --arm_port 50052
 ```
 
+`--side` selects the model (r_openarm / l_openarm), its joint names (driver `joint_i` -> `<side>` arm joint i-1, as `mirror_arm.py`), the home pose and the control frame `<side>_control`. The left arm has no hand-eye calibration file yet: its control frame is the bare `l_dcam_left` (a warning says so) unless you pass `--camera_calib`.
+
 Client machines (running eval / teleop) connect to `arm_addr = <robot-ip>:50052` and to the gripette's own gRPC service ([`packages/gripette`](https://github.com/pollen-robotics/grabette/tree/develop/packages/gripette) in the grabette repo) for the gripper.
 
 ### The contact guard: `--max_target_lead_mm`
