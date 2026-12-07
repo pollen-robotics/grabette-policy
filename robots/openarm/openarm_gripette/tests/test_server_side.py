@@ -1,0 +1,139 @@
+"""grpc_server_real --side: the side selects the model, joint names, home and control frame (m10, #42).
+
+main() runs end to end against a FAKE arm (no CAN): the follower, the gRPC
+server and the servicer are replaced, everything between them is the real
+code. Left: l_openarm, l_* joints (driver joint_i -> names.arm_joints("l")[i-1],
+the mapping mirror_arm.py verified on the real left arm), l_control = the bare
+l_dcam_left (no left calibration file: identity + warning). Right: unchanged,
+the very OPENARM_SPEC object and the historical joint map.
+"""
+import logging
+import math
+import sys
+
+import numpy as np
+import pytest
+
+pytest.importorskip("lerobot")
+pytest.importorskip("placo")
+
+from openarm_gripette import grpc_server_real as srv  # noqa: E402
+from openarm_gripette_model import OPENARM_LEFT_DIR, OPENARM_RIGHT_DIR, names  # noqa: E402
+from openarm_gripette_model import control_frame as cf  # noqa: E402
+from openarm_gripette_simu.kinematics import OPENARM_SPEC  # noqa: E402
+
+IDENTITY = tuple(tuple(float(i == j) for j in range(4)) for i in range(4))
+
+
+class FakeBus:
+    def __init__(self):
+        self.calls = []
+
+    def enable_torque(self, num_retry=0):
+        self.calls.append("enable")
+
+    def disable_torque(self, num_retry=0):
+        self.calls.append("disable")
+
+
+class FakeFollower:
+    """OpenArm7Follower stand-in: joint_i reads 10*i degrees; records actions."""
+
+    def __init__(self, config):
+        self.config = config
+        self.bus = FakeBus()
+        self.actions = []
+
+    def connect(self, calibrate=True):
+        assert calibrate is False
+
+    def get_observation(self):
+        return {f"joint_{i}.pos": 10.0 * i for i in range(1, 8)}
+
+    def send_action(self, action):
+        self.actions.append(action)
+
+    def disconnect(self):
+        pass
+
+
+class FakeServer:
+    def add_insecure_port(self, addr):
+        return 1
+
+    def start(self):
+        pass
+
+    def wait_for_termination(self):
+        raise KeyboardInterrupt   # main() then runs its normal shutdown
+
+    def stop(self, grace=None):
+        pass
+
+
+def run_main(monkeypatch, *argv):
+    got = {}
+
+    def follower(config):
+        got["robot"] = FakeFollower(config)
+        return got["robot"]
+
+    class Servicer:
+        def __init__(self, arm, kin, home, start_time, **kw):
+            got.update(arm=arm, kin=kin, home=home)
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(srv, "OpenArm7Follower", follower)
+    monkeypatch.setattr(srv, "ArmServicer", Servicer)
+    monkeypatch.setattr(srv.grpc, "server", lambda *a, **kw: FakeServer())
+    monkeypatch.setattr(srv.arm_pb2_grpc, "add_ArmServiceServicer_to_server", lambda *a: None)
+    monkeypatch.setattr(sys, "argv", ["grpc_server_real", *argv])
+    srv.main()
+    return got
+
+
+def test_left_server_runs_l_openarm_and_l_control(monkeypatch, caplog):
+    with caplog.at_level(logging.WARNING):
+        got = run_main(monkeypatch, "--side", "left", "--can_port", "can1")
+    kin, arm, robot = got["kin"], got["arm"], got["robot"]
+    assert robot.config.side == "left" and robot.config.port == "can1"
+    assert kin.spec.model_dir == str(OPENARM_LEFT_DIR)
+    assert kin.joint_names == list(names.arm_joints("l"))
+    assert kin.spec.control_frame == names.control_frame("l")
+    assert kin.spec.control_base_frame == names.depth_camera_frame("l")
+    # No left calibration file ships: identity, with D1's warning (NOT the right file).
+    assert cf.DEFAULT_FILES["l"] is None
+    assert kin.spec.control_offset == IDENTITY
+    assert "no hand-eye calibration for l: using l_dcam_left" in caplog.text
+    q = np.array(srv.HOME_JOINTS_RAD)
+    np.testing.assert_array_equal(kin.forward(q), kin.forward(q, names.depth_camera_frame("l")))
+    np.testing.assert_array_equal(got["home"], srv.HOME_JOINTS_RAD)
+    # driver joint_i -> l arm joint i-1 (the mirror_arm.py mapping), both ways.
+    np.testing.assert_allclose(arm.get_positions(), [math.radians(10.0 * i) for i in range(1, 8)])
+    arm.send_command_rad(np.radians(np.arange(1.0, 8.0)))
+    assert robot.actions[-1] == pytest.approx({f"joint_{i}.pos": float(i) for i in range(1, 8)})
+    assert robot.bus.calls[-2:] == ["disable", "disable"]   # shutdown still disables
+
+
+def test_right_server_is_unchanged(monkeypatch):
+    got = run_main(monkeypatch)    # defaults: --side right
+    kin, arm = got["kin"], got["arm"]
+    assert got["robot"].config.side == "right"
+    assert kin.spec is OPENARM_SPEC                       # the very same spec object
+    assert kin.spec.model_dir == str(OPENARM_RIGHT_DIR)
+    assert kin.spec.control_offset == tuple(tuple(r) for r in cf.offset_matrix("r"))
+    assert srv.default_arm_joint_map("r") == srv.DEFAULT_ARM_JOINT_MAP
+    np.testing.assert_allclose(arm.get_positions(), [math.radians(10.0 * i) for i in range(1, 8)])
+    assert arm._lerobot_arm_names == [f"joint_{i}" for i in range(1, 8)]
+
+
+def test_the_right_calibration_file_is_refused_on_the_left(monkeypatch):
+    with pytest.raises(ValueError, match="not 'l'"):
+        run_main(monkeypatch, "--side", "left", "--camera_calib", str(cf.DEFAULT_FILES["r"]))
+
+
+def test_a_right_joint_map_is_refused_on_the_left(monkeypatch):
+    with pytest.raises(ValueError, match=names.arm_joints("l")[0]):
+        run_main(monkeypatch, "--side", "left", "--arm_joint_map", *srv.DEFAULT_ARM_JOINT_MAP)

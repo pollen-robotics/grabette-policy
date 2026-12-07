@@ -1,4 +1,4 @@
-"""OpenArm right arm kinematics — the OpenArm binding of `gripette_core`.
+"""OpenArm kinematics (right arm by default; arm_spec(side) for either) — the OpenArm binding of `gripette_core`.
 
 The solver itself now lives in `gripette_core.kinematics`, shared with the
 other Gripette-equipped arms. This module supplies the OpenArm's `ArmSpec` and
@@ -10,12 +10,10 @@ constants below are the OpenArm's side-prefixed spelling, NOT gripette_core's
 unprefixed defaults.
 """
 
-import dataclasses
-
 import numpy as np
 from gripette_core.kinematics import ArmSpec
 from gripette_core.kinematics import Kinematics as _Kinematics
-from openarm_gripette_model import OPENARM_RIGHT_DIR
+from openarm_gripette_model import OPENARM_LEFT_DIR, OPENARM_RIGHT_DIR
 from openarm_gripette_model import control_frame, names
 
 SIDE = "r"
@@ -48,26 +46,41 @@ WRIST_ROLL = names.wrist_roll(SIDE)
 # is not where IK thinks it is. 3 deg margin so IK never parks on the stop.
 ROLL_IK_LIMIT = float(np.radians(40.0 - 3.0))
 
-OPENARM_SPEC = ArmSpec(
-    model_dir=str(OPENARM_RIGHT_DIR),
-    joint_names=tuple(ARM_JOINT_NAMES),
-    # Gripper fingers: present in the URDF, but the IK must not drive them or
-    # it would "reach" by closing the hand.
-    masked_dofs=names.gripper_joints(SIDE),
-    # No mimic joint since the 2026-12-03 export: the wrist roll itself
-    # carries the wrist pitch and the gripper/camera chain (the old export
-    # hung the chain off a mimic = -roll joint, SIM-1).
-    joint_limits=((WRIST_ROLL, -ROLL_IK_LIMIT, ROLL_IK_LIMIT),),
-    camera_frame=CAMERA_FRAME,
-    gripper_frame=GRIPPER_FRAME,
-    control_frame=CONTROL_FRAME,
-    control_base_frame=DEPTH_CAMERA_FRAME,
-    control_offset=CONTROL_OFFSET,
-)
+# Model directory per side (the left arm runs l_openarm; verified on the real
+# left arm with examples/mirror_arm.py, 2026-12-07).
+MODEL_DIRS = {"r": OPENARM_RIGHT_DIR, "l": OPENARM_LEFT_DIR}
+
+
+def arm_spec(side: str, camera_calib=None) -> ArmSpec:
+    """The ArmSpec of one OpenArm side: its model, joint names and control frame.
+
+    camera_calib: as Kinematics (None = the side's default hand-eye calibration
+    file; the left has none -> identity, one warning). The wrist roll IK limit is
+    the same on both sides (the driver clips joint_6 to +/-40 deg on both)."""
+    roll = names.wrist_roll(side)
+    return ArmSpec(
+        model_dir=str(MODEL_DIRS[side]),
+        joint_names=names.arm_joints(side),
+        # Gripper fingers: present in the URDF, but the IK must not drive them or
+        # it would "reach" by closing the hand.
+        masked_dofs=names.gripper_joints(side),
+        # No mimic joint since the 2026-12-03 export: the wrist roll itself
+        # carries the wrist pitch and the gripper/camera chain (the old export
+        # hung the chain off a mimic = -roll joint, SIM-1).
+        joint_limits=((roll, -ROLL_IK_LIMIT, ROLL_IK_LIMIT),),
+        camera_frame=names.camera_frame(side),
+        gripper_frame=names.gripper_frame(side),
+        control_frame=names.control_frame(side),
+        control_base_frame=names.depth_camera_frame(side),
+        control_offset=tuple(tuple(row) for row in control_frame.offset_matrix(side, camera_calib)),
+    )
+
+
+OPENARM_SPEC = arm_spec(SIDE)
 
 
 class Kinematics(_Kinematics):
-    """`gripette_core.Kinematics` pre-bound to the OpenArm right arm.
+    """`gripette_core.Kinematics` pre-bound to an OpenArm side (default: right).
 
     Signature is unchanged from before the core split, so `Kinematics()`,
     `Kinematics(orientation_weight=10.0)` and `Kinematics(model_dir=...)` all
@@ -76,14 +89,15 @@ class Kinematics(_Kinematics):
     camera_calib: None = the default hand-eye calibration file (OPENARM_SPEC,
     CONTROL_OFFSET); a path = that per-device file; "none" = identity (the
     control frame is the bare depth-corrected r_dcam_left).
+    side: "r" (default, OPENARM_SPEC) or "l" (l_openarm, its l_ names and l_control;
+    no left calibration file ships, so camera_calib None = identity + a warning).
     """
 
     def __init__(self, model_dir=None, position_weight: float = 100.0,
-                 orientation_weight: float = 1.0, camera_calib=None):
-        spec = OPENARM_SPEC
-        if camera_calib is not None:
-            spec = dataclasses.replace(spec, control_offset=tuple(
-                tuple(row) for row in control_frame.offset_matrix(SIDE, camera_calib)))
+                 orientation_weight: float = 1.0, camera_calib=None, side: str = SIDE):
+        # The default right arm keeps THE spec object (bit-identical path).
+        spec = (OPENARM_SPEC if side == SIDE and camera_calib is None
+                else arm_spec(side, camera_calib))
         super().__init__(
             spec,
             model_dir=model_dir,

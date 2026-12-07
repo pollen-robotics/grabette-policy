@@ -17,9 +17,10 @@ WHAT IT DOES ON THE BUS
     - Then only status requests ("refresh", which a disabled Damiao motor
       answers). No enable, no MIT command, no zeroing anywhere in this file.
 
-The mapping motor -> model is the one the real server uses: driver joint_i is
-model arm joint i-1 (names registry order), with the driver's joint_signs
-(default +1) applied as in OpenArm7Follower.get_observation.
+The mapping motor -> model is the one the real server uses
+(openarm_gripette.joint_map): driver joint_i is model arm joint i-1 (names
+registry order), with the driver's joint_signs (default +1) applied as in
+OpenArm7Follower.get_observation.
 
 The viewer must run on the machine that has the CAN adapter (it needs a display).
 """
@@ -38,11 +39,9 @@ def driver_to_model(pos_deg, side, joint_sign):
     Pure (tested offline). `joint_sign(motor)` is OpenArm7Follower._joint_sign,
     so the model sees exactly the URDF-convention angle the server would see.
     """
-    from openarm_gripette_model import names
+    from openarm_gripette.joint_map import model_to_driver
 
-    model_joints = names.arm_joints(side)
-    return {model_joints[i]: math.radians(pos_deg[f"joint_{i + 1}"] * joint_sign(f"joint_{i + 1}"))
-            for i in range(len(model_joints))}
+    return {j: math.radians(pos_deg[m] * joint_sign(m)) for j, m in model_to_driver(side).items()}
 
 
 def main():

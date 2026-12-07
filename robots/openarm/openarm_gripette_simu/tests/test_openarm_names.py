@@ -256,6 +256,22 @@ def test_real_driver_joint_map_is_unchanged():
     ]
 
 
+def test_real_driver_left_joint_map_is_pinned():
+    """grpc_server_real --side left: the same driver order onto l_openarm, the
+    mapping mirror_arm.py verified on the real left arm (2026-12-07)."""
+    pytest.importorskip("lerobot")
+    from openarm_gripette.grpc_server_real import default_arm_joint_map
+    assert default_arm_joint_map("l") == [
+        "l_arm_pitch=joint_1",
+        "l_arm_roll=joint_2",
+        "l_arm_yaw=joint_3",
+        "l_elbow=joint_4",
+        "l_wrist_yaw=joint_5",
+        "l_wrist_roll=joint_6",
+        "l_wrist_pitch=joint_7",
+    ]
+
+
 def test_arm_joint_registry_is_pinned():
     """The arm joint names and ORDER are the servicers' wire contract and the
     real driver's mapping (joint_1..joint_7): pinned literally."""

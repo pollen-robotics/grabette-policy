@@ -46,23 +46,38 @@ import numpy as np
 from gripette_core.arm_service import ArmServicer
 
 # Kinematics + proto stubs from the simulator package (ensures bit-for-bit match)
+from openarm_gripette_model import names
 from openarm_gripette_simu import Kinematics
-from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES as KIN_ARM_JOINT_NAMES
 from openarm_gripette_simu.proto import arm_pb2_grpc
 
 from openarm_gripette import OpenArm7Follower, OpenArm7FollowerConfig
+from openarm_gripette.joint_map import model_to_driver
 
 logger = logging.getLogger(__name__)
 
-# Default safe home pose (matches simulator START_JOINTS).
+# Default safe home pose (matches simulator START_JOINTS). The same vector on
+# both sides: the left model is the right one mirrored with joint signs
+# (-1,-1,-1,+1,-1,-1,-1) (verified on the real left arm 2026-12-07), and only
+# the elbow (+1) is nonzero here.
 HOME_JOINTS_RAD = np.array([0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0])
 
 # Reset interpolation: move from current to home over this many seconds.
 RESET_DURATION_S = 3.0
 RESET_HZ = 50
 
-# Default --arm_joint_map: model joint (in ArmSpec order) -> driver motor name.
-DEFAULT_ARM_JOINT_MAP = [f"{n}=joint_{i + 1}" for i, n in enumerate(KIN_ARM_JOINT_NAMES)]
+# --side -> model side prefix: the side selects the model (r_openarm /
+# l_openarm), its joint names, the home pose and its control frame.
+SIDE_PREFIX = {"right": "r", "left": "l"}
+
+
+def default_arm_joint_map(side: str) -> list[str]:
+    """Default --arm_joint_map of a side ("r"/"l"): model joint (ArmSpec order)
+    -> driver motor name, the mapping mirror_arm.py uses (joint_map)."""
+    return [f"{j}={m}" for j, m in model_to_driver(side).items()]
+
+
+# The right arm's default map (historical constant).
+DEFAULT_ARM_JOINT_MAP = default_arm_joint_map("r")
 
 # LeRobot's OpenArm driver uses degrees; simulator/policy use radians.
 DEG_TO_RAD = np.pi / 180.0
@@ -77,7 +92,7 @@ RAD_TO_DEG = 180.0 / np.pi
 class ArmInterface:
     """OpenArm's implementation of `gripette_core.arm_service.ArmInterface`.
 
-    Adapter between the simulator's joint API (radians, r_arm_* names) and
+    Adapter between the simulator's joint API (radians, <side>_arm_* names) and
     LeRobot's OpenArm7Follower (degrees, joint_1..joint_7 names).
 
     Caches the most recent joint read with a short TTL so that GetArmState and
@@ -90,18 +105,20 @@ class ArmInterface:
         self,
         robot: OpenArm7Follower,
         arm_joint_map: dict[str, str],
+        joint_names,
         state_cache_ttl_s: float = 0.02,
     ):
         self._robot = robot
         self._arm_joint_map = arm_joint_map  # sim_name -> lerobot_name
-        self._lerobot_arm_names = [arm_joint_map[n] for n in KIN_ARM_JOINT_NAMES]
+        # joint_names: the model's arm joints in ArmSpec order (names.arm_joints(side)).
+        self._lerobot_arm_names = [arm_joint_map[n] for n in joint_names]
         self._lock = threading.Lock()
         self._state_cache_ttl = state_cache_ttl_s
         self._cached_positions_rad: np.ndarray | None = None
         self._cached_positions_ts: float = 0.0
 
     def get_positions(self) -> np.ndarray:
-        """Read arm joint positions in radians, in simulator order (r_arm_pitch, ...).
+        """Read arm joint positions in radians, in model order (<side>_arm_pitch, ...).
 
         Returns a cached value if the last refresh is within state_cache_ttl_s.
         """
@@ -165,7 +182,16 @@ class ArmInterface:
 def parse_args():
     p = argparse.ArgumentParser(description="gRPC ArmService for real OpenArm (7-DOF, no gripper)")
     p.add_argument("--can_port", type=str, default="can0", help="CAN interface name")
-    p.add_argument("--side", type=str, default="right", choices=["left", "right"])
+    p.add_argument(
+        "--side",
+        type=str,
+        default="right",
+        choices=["left", "right"],
+        help="Arm side. Selects the model (r_openarm / l_openarm), its joint names, "
+        "the home pose and the control frame (<side>_control). The left arm has no "
+        "hand-eye calibration file: identity (l_control = l_dcam_left) with a warning, "
+        "unless --camera_calib is given.",
+    )
     p.add_argument(
         "--ik_orientation_weight",
         type=float,
@@ -264,20 +290,23 @@ def parse_args():
         type=str,
         default=None,
         help="Per-device hand-eye calibration JSON giving the control frame P in the "
-        "depth-corrected r_dcam_left (openarm_gripette_model/calibration/ format). "
-        "Default: the package's default file (the one measured Grabette, "
-        "grabette-6867809a). 'none' = identity (P = r_dcam_left). Measure each "
-        "Gripette on the arm (ChArUco) and pass its file here.",
+        "depth-corrected <side>_dcam_left (openarm_gripette_model/calibration/ format; "
+        "its side must match --side). Default: the side's default file (right: the one "
+        "measured Grabette, grabette-6867809a; left: none -> identity + warning). "
+        "'none' = identity (P = <side>_dcam_left). Measure each Gripette on the arm "
+        "(ChArUco) and pass its file here.",
     )
     p.add_argument(
         "--arm_joint_map",
         type=str,
         nargs="+",
         # Model arm joint i (names registry order) -> driver joint_{i+1}:
-        # r_arm_pitch=joint_1 ... r_wrist_pitch=joint_7. The driver names and
-        # the order do not change with the #42 rename.
-        default=DEFAULT_ARM_JOINT_MAP,
-        help="Map simulator joint names to LeRobot motor names (format: sim_name=lerobot_name)",
+        # <side>_arm_pitch=joint_1 ... <side>_wrist_pitch=joint_7
+        # (default_arm_joint_map(side)). The driver names and the order do not
+        # change with the #42 rename.
+        default=None,
+        help="Map model joint names to LeRobot motor names (format: model_name=lerobot_name). "
+        "Default: <side>_arm_pitch=joint_1 ... <side>_wrist_pitch=joint_7.",
     )
     return p.parse_args()
 
@@ -286,10 +315,12 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     args = parse_args()
 
-    arm_joint_map = dict(item.split("=") for item in args.arm_joint_map)
-    logger.info(f"Arm joint map (sim → lerobot): {arm_joint_map}")
+    side = SIDE_PREFIX[args.side]
+    joint_names = names.arm_joints(side)
+    arm_joint_map = dict(item.split("=") for item in (args.arm_joint_map or default_arm_joint_map(side)))
+    logger.info(f"Arm joint map (model → lerobot, side {args.side}): {arm_joint_map}")
 
-    for sim_name in KIN_ARM_JOINT_NAMES:
+    for sim_name in joint_names:
         if sim_name not in arm_joint_map:
             raise ValueError(f"Missing mapping for simulator joint '{sim_name}' in --arm_joint_map")
 
@@ -319,22 +350,24 @@ def main():
     robot.connect(calibrate=False)
     logger.info("Robot connected (7-DOF arm, gripper is external)")
 
-    arm_iface = ArmInterface(robot, arm_joint_map)
+    arm_iface = ArmInterface(robot, arm_joint_map, joint_names)
 
     # ---- Kinematics (same URDF as simulator, but with stricter orientation
     #      weight on real to keep the wrist locked through optical-axis
     #      translation; see --ik_orientation_weight in CLI help) ----
     logger.info(
-        f"Loading kinematics (placo + URDF from openarm_gripette_model), "
+        f"Loading kinematics (placo + URDF from openarm_gripette_model, side {args.side}), "
         f"frame-task weights pos={args.ik_position_weight} orient={args.ik_orientation_weight}"
     )
     kin = Kinematics(
         position_weight=args.ik_position_weight,
         orientation_weight=args.ik_orientation_weight,
         camera_calib=args.camera_calib,
+        side=side,
     )
-    logger.info(f"Control frame offset (hand-eye calibration): "
-                f"{args.camera_calib or 'default file (openarm_gripette_model.control_frame)'}")
+    logger.info(f"Model {kin.spec.model_dir}, control frame {kin.spec.control_frame}; "
+                f"offset (hand-eye calibration): "
+                f"{args.camera_calib or 'default file of the side (openarm_gripette_model.control_frame)'}")
     logger.info("Kinematics loaded")
 
     # ---- gRPC server ----
