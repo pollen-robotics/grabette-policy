@@ -82,7 +82,10 @@ def pose_frame_tag(rig: "Rig") -> str:
     if rig.pose_frame_assumed:
         raise ValueError("the grounding has no rig (meta.rig): its pose frame is only ASSUMED oak_l "
                          "(rig.rig_from_meta(None)); the conversion to the arm's frame P and the dataset "
-                         "pose-frame tag need a known rig: re-run `simgen ground` (it stores meta.rig)")
+                         "pose-frame tag need a known rig. There is no conversion for such a grounding "
+                         "(it does not record which rig its poses came from): REGENERATE it from its "
+                         "recordings with `simgen ground` (it stores meta.rig). The floating paths still "
+                         "read it as before")
     if rig.pose_frame not in POSE_FRAME_TAG:
         raise ValueError(f"rig {rig.pose_frame!r}: no known pose frame (known: {sorted(POSE_FRAME_TAG)}); "
                          f"add it to rig.POSE_FRAME_TAG with its relation to P")

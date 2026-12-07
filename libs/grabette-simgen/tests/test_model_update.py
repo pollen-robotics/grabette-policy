@@ -201,6 +201,9 @@ def test_unknown_or_assumed_rig_refused():
             OpenArmEmbodiment(rig=rig, placement="t23")
         assert _pose_frame_tag_or_none(rig) is None
     assert _pose_frame_tag_or_none(rigmod.make_rig("oak_l")) == "cad_oak_l"
+    # m4 (F1): the refusal says plainly that there is no conversion, only a regeneration.
+    with pytest.raises(ValueError, match="no conversion.*REGENERATE.*simgen ground"):
+        rigmod.P_in_pose_frame(assumed)
 
 
 def test_oak_l_rig_lands_where_it_did():
