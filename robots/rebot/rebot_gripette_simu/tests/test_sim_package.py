@@ -310,7 +310,9 @@ def test_the_servicer_takes_the_gate_and_rolls_back_on_a_veto():
     from gripette_core import arm_service
 
     assert "joint_gate" in inspect.signature(arm_service.ArmServicer).parameters
-    src = inspect.getsource(arm_service.ArmServicer.SendCartesianDelta)
+    # SendCartesianDelta is a thin wrapper (it drops the ff2 feedforward on any
+    # rejection); the gate and the rollback live in _send_cartesian_delta.
+    src = inspect.getsource(arm_service.ArmServicer._send_cartesian_delta)
     gate_at = src.index("self._joint_gate(target_joints)")
     rollback = src.index("self._target_pos -= delta_pos_world", gate_at)
     assert rollback > gate_at
