@@ -52,10 +52,24 @@ RESET_HZ = 50
 #    FEEDFORWARD estimated from successive IK targets (their arrival times), the
 #    target extrapolated with that velocity between commands. Zero steady-state
 #    lag on a constant-velocity target; continuous command velocity (smooth).
+#    The feedforward is guarded so the command never runs ahead of the last
+#    ACCEPTED target by more than FF2_MAX_LEAD_RAD (review Task 34 C1/I1/I2):
+#      - per-command velocities use an arrival interval floored at FF2_MIN_DT_S,
+#        so a catch-up burst of back-to-back commands is not a velocity spike;
+#      - the estimate is the MEDIAN of the last FF2_VEL_MEDIAN per-command
+#        velocities (a single jump, e.g. an ACT chunk seam, is not fed forward),
+#        clamped to FF2_MAX_VEL_RAD_S;
+#      - a hold, a pause (> FF2_MAX_GAP_S), a rejected command (any guard) or no
+#        new command within FF2_MAX_EXTRAP_S zeroes it: the setpoint settles AT
+#        the last accepted target.
 INTERP_MODES = ("exp", "ff2")
 FF2_WN = 15.0             # rad/s natural frequency (critically damped): step jerk ~ the exp filter's
-FF2_VEL_BETA = 0.5        # smoothing of the target-velocity estimate per new target (0..1)
-FF2_MAX_EXTRAP_S = 0.1    # never extrapolate a target further than this (commands stopped -> hold)
+FF2_MIN_HZ = 25.0         # ff2 refuses slower interpolators (semi-implicit Euler: wn/hz must stay < ~0.6)
+FF2_MIN_DT_S = 0.03       # floor of the arrival interval in a per-command velocity (~ one 30 Hz period)
+FF2_VEL_MEDIAN = 3        # the velocity estimate is the median of this many per-command velocities
+FF2_MAX_VEL_RAD_S = 1.5   # per-joint cap of the feedforward velocity
+FF2_MAX_EXTRAP_S = 0.05   # ~1.5 command periods: no newer command -> no feedforward, settle at the target
+FF2_MAX_LEAD_RAD = 0.02   # the command never leads the last accepted target by more (in its direction of motion)
 FF2_MAX_GAP_S = 0.2       # targets further apart than this carry no velocity (a pause, not a motion)
 FF2_HOLD_EPS_RAD = 2e-4   # a new target within this of the previous one (every joint) is a HOLD: the
                           # velocity estimate drops to 0 at once (IK re-solves a held pose with float noise)
@@ -98,10 +112,10 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
 
     Joint-space setpoint interpolation: SendCartesianDelta only computes IK and
     writes the target into a slot. A background thread at interp_hz drives the
-    motors using an exponential approach toward that slot, filling in the time
-    between sparse policy commands with a smooth joint trajectory. This is the
-    standard fix for "smooth Cartesian in -> jerky motors out" with stiff MIT
-    gains.
+    motors toward that slot (interp_mode: an exponential approach, or ff2's
+    lag-free 2nd-order filter), filling in the time between sparse policy
+    commands with a smooth joint trajectory. This is the standard fix for
+    "smooth Cartesian in -> jerky motors out" with stiff MIT gains.
     """
 
     def __init__(
@@ -126,16 +140,28 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         velocity estimate and extrapolation); a simulator passes its sim time."""
         if interp_mode not in INTERP_MODES:
             raise ValueError(f"interp_mode must be one of {INTERP_MODES}, got {interp_mode!r}")
+        if interp_mode == "ff2" and interp_hz < FF2_MIN_HZ:
+            # semi-implicit Euler at wn = FF2_WN goes unstable near 18 Hz (review I3)
+            raise ValueError(f"interp_mode 'ff2' needs interp_hz >= {FF2_MIN_HZ:.0f}, got {interp_hz}")
         self._interp_mode = interp_mode
         self._clock = clock
-        # ff2 state: command velocity, target velocity estimate, the last target
-        # seen and its stamp, and the command array ff2 last wrote (anything else
-        # in _current_cmd_joints means it was re-seeded: Reset / torque / a sim).
-        self._latest_target_time = None
+        # (target array, its arrival stamp), published as ONE tuple by
+        # SendCartesianDelta so a tick never pairs a target with another one's
+        # stamp (review M2). A target written without it (a seed: start, Reset,
+        # torque on, relax-on-contact, a sim reset) has no stamp: ff2 holds it.
+        self._latest_target_stamped = None
+        # ff2 state: command velocity, the feedforward velocity estimate, the
+        # recent per-command velocities (median), the last target seen and its
+        # stamp, the last tick time, a halt request (a rejected command), and the
+        # command array ff2 last wrote (anything else in _current_cmd_joints means
+        # it was re-seeded by one of the writers above).
         self._ff_cmd_vel = None
         self._ff_vel_est = None
+        self._ff_raws = []
         self._ff_prev_target = None
         self._ff_prev_time = None
+        self._ff_last_tick = None
+        self._ff_halt = False
         self._ff_written = None
         self._arm = arm
         self._kin = kin
@@ -167,6 +193,10 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         self._interp_hz = interp_hz
         self._interp_alpha = interp_alpha
         self._latest_target_joints: np.ndarray | None = None
+        # NOTE: any writer of _current_cmd_joints other than the interp tick
+        # (Reset, SetTorque, relax-on-contact, a simulator) RE-SEEDS ff2: it
+        # detects that the array is not the one it last wrote (by identity), so
+        # always assign a new array there, never modify one in place.
         self._current_cmd_joints: np.ndarray | None = None
         self._interp_enabled = True
         self._interp_running = True
@@ -224,7 +254,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         self._target_r6d = rotation_matrix_to_6d(tf[:3, :3]).copy()
 
     def _interp_loop(self):
-        """Drive motors at interp_hz with exponential approach toward latest target."""
+        """Drive motors at interp_hz toward the latest target (_interp_next: the
+        exponential approach, or ff2)."""
         period = 1.0 / self._interp_hz
         while self._interp_running:
             tick = time.monotonic()
@@ -258,37 +289,70 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         if self._interp_mode == "exp":
             # next = cur + alpha * (target - cur)
             return cur + self._interp_alpha * (target - cur)
-        dt = 1.0 / self._interp_hz
+        zero = np.zeros_like(cur)
+        nominal = 1.0 / self._interp_hz
         if cur is not self._ff_written or self._ff_cmd_vel is None:
-            # (Re-)seeded elsewhere (start, Reset, torque on, sim reset): start at
-            # rest, no velocity history.
-            self._ff_cmd_vel = np.zeros_like(cur)
-            self._ff_vel_est = np.zeros_like(cur)
-            self._ff_prev_target, self._ff_prev_time = None, None
-        t_tgt = self._latest_target_time if self._latest_target_time is not None else now
-        if target is not self._ff_prev_target:          # a new IK target (a new array per command)
-            if self._ff_prev_target is not None and 0.0 < t_tgt - self._ff_prev_time <= FF2_MAX_GAP_S:
-                raw = (target - self._ff_prev_target) / (t_tgt - self._ff_prev_time)
+            # (Re-)seeded elsewhere (start, Reset, torque on, relax-on-contact,
+            # sim reset): start at rest, no velocity history.
+            self._ff_cmd_vel, self._ff_vel_est, self._ff_raws = zero.copy(), zero.copy(), []
+            self._ff_prev_target, self._ff_prev_time, self._ff_last_tick = None, None, None
+        # integrate over the REAL tick interval (an oversleeping thread must not
+        # bring the lag back, review M3), bounded against a stalled clock
+        dt = nominal if self._ff_last_tick is None else min(max(now - self._ff_last_tick, 0.5 * nominal),
+                                                             2.0 * nominal)
+        self._ff_last_tick = now
+        st = self._latest_target_stamped
+        t_tgt = st[1] if st is not None and st[0] is target else None     # None: a seed, unstamped
+        if self._ff_halt:                    # a rejected command (any guard): no motion past the target
+            self._ff_halt = False
+            self._ff_vel_est, self._ff_raws = zero.copy(), []
+        if target is not self._ff_prev_target:          # a new target (a new array per command)
+            prev, t_prev = self._ff_prev_target, self._ff_prev_time
+            if (t_tgt is None or prev is None or t_prev is None or not 0.0 <= t_tgt - t_prev <= FF2_MAX_GAP_S
+                    or np.abs(target - prev).max() <= FF2_HOLD_EPS_RAD):
+                # a seed, a pause (review M1) or a hold: no feedforward at all
+                self._ff_vel_est, self._ff_raws = zero.copy(), []
             else:
-                raw = np.zeros_like(cur)
-            if (self._ff_prev_target is not None
-                    and np.abs(target - self._ff_prev_target).max() <= FF2_HOLD_EPS_RAD):
-                self._ff_vel_est = np.zeros_like(cur)   # a hold: stop now (a step does not overshoot)
-            else:
-                self._ff_vel_est = self._ff_vel_est + FF2_VEL_BETA * (raw - self._ff_vel_est)
+                # per-command velocity, interval floored (a catch-up burst is not a spike, C1);
+                # estimate = median of the last few (a single jump is not fed forward, I2); capped
+                self._ff_raws = (self._ff_raws + [(target - prev) / max(t_tgt - t_prev, FF2_MIN_DT_S)])
+                self._ff_raws = self._ff_raws[-FF2_VEL_MEDIAN:]
+                est = (np.median(np.stack(self._ff_raws), axis=0) if len(self._ff_raws) == FF2_VEL_MEDIAN
+                       else zero.copy())
+                self._ff_vel_est = np.clip(est, -FF2_MAX_VEL_RAD_S, FF2_MAX_VEL_RAD_S)
             self._ff_prev_target, self._ff_prev_time = target, t_tgt
-        # the target where it is now (constant-velocity extrapolation, bounded)
-        h = min(max(now - t_tgt, 0.0), FF2_MAX_EXTRAP_S)
-        ref = target + self._ff_vel_est * h
-        vel_ref = self._ff_vel_est if now - t_tgt <= FF2_MAX_EXTRAP_S else np.zeros_like(cur)
+        age = None if t_tgt is None else now - t_tgt
+        if age is None or age > FF2_MAX_EXTRAP_S:
+            # no newer command in ~1.5 periods (stop, underrun, client gone): settle AT the target (I1)
+            self._ff_vel_est, self._ff_raws = zero.copy(), []
+            ref, vel_ref = target, zero
+        else:
+            ref, vel_ref = target + self._ff_vel_est * max(age, 0.0), self._ff_vel_est
         # critically damped tracking of (ref, vel_ref); semi-implicit Euler
         acc = FF2_WN ** 2 * (ref - cur) + 2.0 * FF2_WN * (vel_ref - self._ff_cmd_vel)
         self._ff_cmd_vel = self._ff_cmd_vel + acc * dt
         nxt = cur + self._ff_cmd_vel * dt
+        # never lead the last accepted target by more than FF2_MAX_LEAD_RAD in the
+        # direction of motion (the guards checked the target, not what lies past it)
+        d = np.sign(self._ff_cmd_vel)
+        over = (nxt - target) * d - FF2_MAX_LEAD_RAD
+        clamp = over > 0.0
+        if clamp.any():
+            nxt = np.where(clamp, target + d * FF2_MAX_LEAD_RAD, nxt)
+            self._ff_cmd_vel = np.where(clamp, vel_ref, self._ff_cmd_vel)
         self._ff_written = nxt
         return nxt
 
     def SendCartesianDelta(self, request, context):
+        resp = self._send_cartesian_delta(request, context)
+        if not resp.success:
+            # Every rejection (target lead, IK jump, joint gate, IK failure, bad
+            # request, frozen): ff2 drops its feedforward, so the setpoint settles
+            # AT the last accepted target instead of carrying on past it (review I1).
+            self._ff_halt = True
+        return resp
+
+    def _send_cartesian_delta(self, request, context):
         try:
             delta_pos = np.array([request.dx, request.dy, request.dz])
             delta_r6d = np.array(request.dr6d)
@@ -502,9 +566,12 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 self._target_pos = fk_cmd[:3, 3].copy()
                 self._target_r6d = rotation_matrix_to_6d(fk_cmd[:3, :3]).copy()
 
-                # Hand off to the interpolator — no direct motor write.
-                self._latest_target_time = self._clock()
-                self._latest_target_joints = target_joints.copy()
+                # Hand off to the interpolator — no direct motor write. The
+                # (target, arrival stamp) pair is published as one tuple first
+                # (ff2 pairs them by identity), then the target slot itself.
+                new_target = target_joints.copy()
+                self._latest_target_stamped = (new_target, self._clock())
+                self._latest_target_joints = new_target
 
             return arm_pb2.ArmCommandResponse(success=True)
 

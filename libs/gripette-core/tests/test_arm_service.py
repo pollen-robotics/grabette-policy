@@ -362,30 +362,43 @@ def test_the_interp_thread_survives_a_failing_read(rig):
 # Interpolator modes (exp default, ff2 = 2nd order + velocity feedforward)
 # --------------------------------------------------------------------------- #
 
-def _drive(mode, kin, home, ref, seconds, cmd_hz=30.0, tick_hz=50.0):
+def _publish(s, target, t):
+    """What SendCartesianDelta hands the interpolator: (target, stamp), then the slot."""
+    target = np.array(target, float)
+    s._latest_target_stamped = (target, t)
+    s._latest_target_joints = target
+
+
+def _drive(mode, kin, home, ref, seconds, cmd_hz=30.0, tick_hz=50.0, arrivals=None, hook=None):
     """Run the servicer's interpolator tick (no thread, no IK) on a fake clock:
-    IK targets ref(t) arrive at cmd_hz, ticks at tick_hz. A target equal to the
-    previous one is re-sent as a new array with the same values (a policy hold).
-    Returns (tick times, commands, reference at the tick times)."""
+    IK targets ref(t) arrive at cmd_hz (or `arrivals`: [(arrival time, planned
+    time)]), ticks at tick_hz. A target equal to the previous one is re-sent as a
+    new array with the same values (a policy hold). hook(s, t) runs before each
+    tick. Returns (tick times, commands, reference at the tick times, last
+    accepted target at the tick times)."""
     now = [0.0]
     arm = FakeArm(len(home), start=home)
     s = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=tick_hz, interp_mode=mode,
                     clock=lambda: now[0])
     s.stop()                                        # tick here, deterministically
     s._current_cmd_joints = np.array(home, float)
-    ts, cmds, refs = [], [], []
-    next_cmd, t, dt = 0.0, 0.0, 1.0 / tick_hz
+    if arrivals is None:
+        arrivals = [(k / cmd_hz, k / cmd_hz) for k in range(int(seconds * cmd_hz) + 1)]
+    ts, cmds, refs, tgts = [], [], [], []
+    i, t, dt = 0, 0.0, 1.0 / tick_hz
     while t < seconds:
-        while next_cmd <= t + 1e-9:
-            now[0] = next_cmd
-            s._latest_target_time = s._clock()
-            s._latest_target_joints = np.array(ref(next_cmd), float)
-            next_cmd += 1.0 / cmd_hz
+        while i < len(arrivals) and arrivals[i][0] <= t + 1e-9:
+            now[0] = arrivals[i][0]
+            _publish(s, ref(arrivals[i][1]), s._clock())
+            i += 1
         now[0] = t
+        if hook is not None:
+            hook(s, t)
         s._current_cmd_joints = s._interp_next(s._latest_target_joints, t)
         ts.append(t), cmds.append(s._current_cmd_joints.copy()), refs.append(np.array(ref(t), float))
+        tgts.append(s._latest_target_joints.copy())
         t += dt
-    return np.array(ts), np.array(cmds), np.array(refs)
+    return np.array(ts), np.array(cmds), np.array(refs), np.array(tgts)
 
 
 def test_interp_mode_default_and_validation(rig):
@@ -401,11 +414,11 @@ def test_ff2_has_no_lag_on_a_ramp(rig):
     _, _, kin, home = rig
     v = 0.3                                          # rad/s on every joint
     ref = lambda t: home + v * t                     # noqa: E731
-    ts, cmd, r = _drive("ff2", kin, home, ref, 1.5)
+    ts, cmd, r, _ = _drive("ff2", kin, home, ref, 1.5)
     late = ts > 0.8
     err = np.abs(cmd[late] - r[late]).max()
     assert err <= v * 0.02 + 1e-3, f"ff2 ramp error {err:.4f} rad"
-    ts, cmd, r = _drive("exp", kin, home, ref, 1.5)
+    ts, cmd, r, _ = _drive("exp", kin, home, ref, 1.5)
     lag = np.abs(cmd[ts > 0.8] - r[ts > 0.8]).min()
     assert lag > 0.5 * v * 0.7 / (0.3 * 50.0), "the exp filter should lag (sanity of the harness)"
 
@@ -415,7 +428,7 @@ def test_ff2_step_overshoot_is_bounded(rig):
     _, _, kin, home = rig
     step = 0.1
     ref = lambda t: home + (step if t >= 0.1 else 0.0)   # noqa: E731
-    ts, cmd, r = _drive("ff2", kin, home, ref, 1.5)
+    ts, cmd, r, _ = _drive("ff2", kin, home, ref, 1.5)
     over = (cmd - home).max() - step
     assert over < 0.05 * step, f"overshoot {over / step:.1%}"
     assert np.abs(cmd[-1] - r[-1]).max() < 1e-3, "did not settle on the step"
@@ -433,7 +446,7 @@ def test_ff2_restarts_at_rest_after_a_reseed(rig):
     s._current_cmd_joints = np.array(home, float)
     for k in range(30):                              # get it moving
         now[0] = k / 50.0
-        s._latest_target_time, s._latest_target_joints = now[0], np.array(ref(now[0]), float)
+        _publish(s, ref(now[0]), now[0])
         s._current_cmd_joints = s._interp_next(s._latest_target_joints, now[0])
     assert np.abs(s._ff_cmd_vel).max() > 0.1
     hold = np.array(home, float) + 1.0
@@ -441,3 +454,127 @@ def test_ff2_restarts_at_rest_after_a_reseed(rig):
     s._latest_target_joints = hold.copy()            # ... with the target on the pose
     nxt = s._interp_next(s._latest_target_joints, now[0] + 0.02)
     assert np.allclose(nxt, hold, atol=1e-9), "moved after a reseed onto a held pose"
+
+
+# --- ff2 robustness (Task 34 review: C1 burst, I1 stall / rejection, I2 jump, I3 rate, M8 hold) ---
+
+def _lead(cmd, tgts, v_sign=1.0):
+    """How far the command runs ahead of the last accepted target, in the motion's direction."""
+    return float(((cmd - tgts) * v_sign).max())
+
+
+def test_ff2_catch_up_burst_does_not_lunge(rig):
+    """The client stalls 0.19 s, then sends the overdue commands 2 ms apart
+    (evaluate.py's Executor): the command must not run ahead of the last
+    accepted target by more than FF2_MAX_LEAD_RAD, nor spike its speed."""
+    from gripette_core.arm_service import FF2_MAX_LEAD_RAD
+    _, _, kin, home = rig
+    v, P = 0.5, 1.0 / 30.0
+    ref = lambda t: home + v * t                     # noqa: E731
+    arr, late, j = [], 30 * P + 0.19, 0
+    for k in range(90):
+        a = k * P
+        if k >= 30 and a < late + 0.002 * j:         # due during the stall: back-to-back after it
+            a = late + 0.002 * j
+            j += 1
+        arr.append((a, k * P))
+    ts, cmd, _, tgts = _drive("ff2", kin, home, ref, 3.0, arrivals=arr)
+    assert _lead(cmd, tgts) <= FF2_MAX_LEAD_RAD + 1e-9, f"lunged {_lead(cmd, tgts):.4f} rad past the target"
+    peak = np.abs(np.diff(cmd, axis=0) * 50.0).max()
+    assert peak < 3.0 * v, f"command speed spiked to {peak:.2f} rad/s on a {v} rad/s plan"
+
+
+def test_ff2_settles_at_the_target_when_commands_stop(rig):
+    """A ramp, then no more commands (stop, underrun, client gone): the setpoint
+    must end AT the last target, not 0.1 v past it."""
+    _, _, kin, home = rig
+    v, P = 0.5, 1.0 / 30.0
+    ref = lambda t: home + v * min(t, 1.0)           # noqa: E731
+    arr = [(k * P, k * P) for k in range(31)]        # the last command at t = 1.0 s
+    ts, cmd, _, tgts = _drive("ff2", kin, home, ref, 2.5, arrivals=arr)
+    assert np.abs(cmd[-1] - tgts[-1]).max() < 1e-3, f"holds {np.abs(cmd[-1] - tgts[-1]).max():.4f} rad off"
+
+
+def test_ff2_rejection_stops_the_feedforward(rig):
+    """A rejected command (here a malformed one; every guard returns through the
+    same path) must not leave ff2 extrapolating past the last accepted target."""
+    _, _, kin, home = rig
+    v = 0.5
+    ref = lambda t: home + v * t                     # noqa: E731
+    rejected, vel_after = [], []
+
+    def hook(s, t):                                  # from 0.6 s, the next command is rejected
+        if rejected and not vel_after:
+            vel_after.append(s._ff_vel_est.copy())   # state after the first tick that saw it
+        if t >= 0.6 and not rejected:
+            assert np.abs(s._ff_vel_est).max() > 0.1, "not moving before the rejection (harness)"
+            resp = s.SendCartesianDelta(_Delta(dr6d=[0.0, 0.0, 0.0]), _Ctx())
+            assert not resp.success
+            rejected.append(t)
+    P = 1.0 / 30.0
+    arr = [(k * P, k * P) for k in range(int(0.6 / P) + 1)]
+    ts, cmd, _, tgts = _drive("ff2", kin, home, ref, 1.6, arrivals=arr, hook=hook)
+    assert np.all(vel_after[0] == 0.0), "the feedforward survived a rejection"
+    after = ts >= rejected[0] + 0.1
+    assert np.abs(cmd[after][-1] - tgts[-1]).max() < 1e-3, "did not settle at the last accepted target"
+    from gripette_core.arm_service import FF2_MAX_LEAD_RAD
+    assert _lead(cmd, tgts) <= FF2_MAX_LEAD_RAD + 1e-9
+
+
+def test_ff2_does_not_feed_a_jump_forward(rig):
+    """An ACT-chunk-seam-like jump (0.05 rad in one command) inside a slow
+    0.05 rad/s motion: the command must not overshoot the planned path by more
+    than 10 % of the jump (it was 36 % before the median estimate)."""
+    _, _, kin, home = rig
+    P = 1.0 / 30.0
+    ref = lambda t: home + 0.05 * t + (0.05 if t >= 30 * P - 1e-9 else 0.0)   # noqa: E731
+    ts, cmd, r, _ = _drive("ff2", kin, home, ref, 3.0)
+    sel = (ts > 1.0) & (ts < 1.6)
+    over = (cmd[sel] - r[sel]).max()
+    assert over < 0.1 * 0.05, f"overshoot {over:.4f} rad past the plan after the jump"
+
+
+def test_ff2_hold_tolerance_absorbs_ik_noise(rig):
+    """A step, then a hold re-solved with float noise (< FF2_HOLD_EPS_RAD): still
+    no overshoot from a velocity built on noise."""
+    _, _, kin, home = rig
+    rng = np.random.default_rng(0)
+    step = 0.1
+    noise = {}
+
+    def ref(t):
+        if t < 0.1:
+            return home
+        k = round(t * 30)
+        if k not in noise:
+            noise[k] = rng.uniform(-1e-4, 1e-4, len(home))
+        return home + step + noise[k]
+    ts, cmd, _, _ = _drive("ff2", kin, home, ref, 1.5)
+    over = (cmd - home).max() - step
+    assert over < 0.05 * step, f"overshoot {over / step:.1%} with a noisy hold"
+
+
+def test_ff2_refuses_a_slow_interpolator(rig):
+    """ff2's semi-implicit Euler goes unstable near 18 Hz: refuse below FF2_MIN_HZ;
+    exp is not affected."""
+    from gripette_core.arm_service import FF2_MIN_HZ
+    _, arm, kin, home = rig
+    with pytest.raises(ValueError, match="interp_hz"):
+        ArmServicer(arm, kin, home, start_time=0.0, interp_hz=FF2_MIN_HZ - 5.0, interp_mode="ff2")
+    for mode in ("ff2", "exp"):
+        ArmServicer(arm, kin, home, start_time=0.0, interp_hz=FF2_MIN_HZ, interp_mode=mode).stop()
+    ArmServicer(arm, kin, home, start_time=0.0, interp_hz=15.0, interp_mode="exp").stop()
+    ts, cmd, r, _ = _drive("ff2", kin, home, lambda t: home + (0.1 if t >= 0.1 else 0.0), 3.0,
+                           tick_hz=FF2_MIN_HZ)
+    assert np.abs(cmd[-1] - r[-1]).max() < 1e-3 and np.abs(cmd).max() < np.abs(home).max() + 0.2, \
+        "unstable at the minimum rate"
+
+
+def test_exp_is_the_unchanged_alpha_formula(rig):
+    """Golden check of the default path: one exp tick is cur + alpha (target - cur)."""
+    _, _, kin, home = rig
+    s = ArmServicer(FakeArm(len(home), start=home), kin, home, start_time=0.0, interp_alpha=0.3)
+    s.stop()
+    cur, tgt = np.array(home, float), np.array(home, float) + 0.1
+    s._current_cmd_joints = cur
+    assert np.array_equal(s._interp_next(tgt, 0.0), cur + 0.3 * (tgt - cur))
