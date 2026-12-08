@@ -412,6 +412,11 @@ class ReachSearch:
 # process, first thing after its imports and with PYTHONHASHSEED=0: every caller (any generate
 # worker, any seed order, any run) queries an identically built solver, and the search is a
 # function of the trajectory alone.
+# Task 29: that mitigation was not enough (another install path, i.e. another heap layout, still
+# moved the answers). The cause is confirmed: placo sums its tasks in heap-address order, and
+# gripette_core.Kinematics now rebuilds its solver until the order is canonical, so a Kinematics
+# answers the same in any process. The dedicated process is kept (one solver, no rebuild cost
+# per caller).
 
 class SearchProcess:
     """Client of the search process (`python -m grabette_simgen.arm_reach RFD WFD`): `search` and

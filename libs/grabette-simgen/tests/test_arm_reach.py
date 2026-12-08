@@ -80,13 +80,6 @@ def test_search_feasible():
     assert "time_s" not in j and _same(ArmReach.from_json(j), a)       # metadata: no wall time, round trip
 
 
-@pytest.mark.xfail(strict=False, reason=(
-    "#42 D1: placo IK answers depend on the process context in which a Kinematics is built "
-    "(pre-existing, arm_reach.py Task 24 note; pre-D1 code shows it too from another install "
-    "path: scripts/model_update/d1_bisect/README.md). On the D1 heads, in the S1 worktree, "
-    "the three search processes of this test disagreed (seed 7 margin -1.656e-09 in the last "
-    "bits, seed 55 placement). Follow-up: deterministic placo task order or margin snap / "
-    "tie-breaks, a canonical IK process context, then make this strict again."))
 def test_search_order_independent():
     """Review C1: a seed's search does not depend on what was searched before, nor on the
     process: two search processes, seeds in opposite orders (and the caller's own history in
@@ -111,6 +104,68 @@ def test_search_order_independent():
         assert ga[s].gate and not ra[s].gate
         if ga[s].feasible:                                       # a gated placement clears the margin
             assert ga[s].gap["min_mm"] >= 10.0 - 1e-9
+
+
+# Task 29: one search + start chain per seed in a fresh client process (and its search process,
+# which inherits the environment, so the allocator); prints one line per seed.
+_HEAP_PROBE = """
+import hashlib, sys
+import numpy as np
+sys.path.insert(0, sys.argv[1])
+from test_arm_reach import _traj
+from grabette_simgen.arm_reach import SearchProcess
+sp = SearchProcess()
+try:
+    for s in (5, 7, 55):
+        r = sp.search(_traj(s))
+        q = sp.chain_at_base(_traj(s), r.T_L_base, r.placement[0]).q if r.feasible else np.zeros(0)
+        print(s, repr(r.to_json()), hashlib.sha1(np.asarray(q).tobytes()).hexdigest(), flush=True)
+finally:
+    sp.close()
+"""
+# Heap layouts: glibc malloc default (the reference), glibc without tcache, and two slab allocators
+# preloaded (each one hands the placo tasks other relative addresses)
+_HEAP_VARIANTS = {"glibc_no_tcache_no_fastbins": ("GLIBC_TUNABLES", "glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0"),
+                  "jemalloc": ("LD_PRELOAD", "jemalloc"), "tcmalloc": ("LD_PRELOAD", "tcmalloc_minimal")}
+
+
+def _heap_probe(var: str | None = None, value: str | None = None) -> list[str]:
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ)
+    env.pop("GLIBC_TUNABLES", None)
+    env.pop("LD_PRELOAD", None)
+    if var:
+        env[var] = value
+    r = subprocess.run([sys.executable, "-c", _HEAP_PROBE, str(Path(__file__).parent)], env=env,
+                       capture_output=True, text=True, timeout=900)
+    assert r.returncode == 0, r.stderr[-2000:]
+    return r.stdout.splitlines()
+
+
+@functools.lru_cache(maxsize=1)
+def _heap_reference() -> tuple:
+    return tuple(_heap_probe())
+
+
+@pytest.mark.parametrize("variant", sorted(_HEAP_VARIANTS))
+def test_search_heap_layout_independent(variant):
+    """Task 29: the same search and start chain are bit-identical whatever the heap layout of the
+    process that builds the placo solver (task order canonicalised in gripette_core.Kinematics):
+    a run under `variant` (other glibc tunables, or jemalloc / tcmalloc preloaded; skipped if the
+    library is absent) equals the glibc-default run. With the canonicalisation absent (stock
+    bfd8f8f, same machine), the glibc and tcmalloc variants moved 3/3 seeds and jemalloc 0/3
+    (task-29 report, Phase 3): the test fails there."""
+    import ctypes.util
+    var, value = _HEAP_VARIANTS[variant]
+    if var == "LD_PRELOAD":
+        lib = ctypes.util.find_library(value)
+        if lib is None:
+            pytest.skip(f"lib{value} not installed")
+        value = lib
+    out = _heap_probe(var, value)
+    assert len(out) == 3 and out == list(_heap_reference()), (variant, out, _heap_reference())
 
 
 def test_search_process_death_and_threads():
