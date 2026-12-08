@@ -69,7 +69,9 @@ FF2_MIN_DT_S = 0.03       # floor of the arrival interval in a per-command veloc
 FF2_VEL_MEDIAN = 3        # the velocity estimate is the median of this many per-command velocities
 FF2_MAX_VEL_RAD_S = 1.5   # per-joint cap of the feedforward velocity
 FF2_MAX_EXTRAP_S = 0.05   # ~1.5 command periods: no newer command -> no feedforward, settle at the target
-FF2_MAX_LEAD_RAD = 0.02   # the command never leads the last accepted target by more (in its direction of motion)
+FF2_REF_LEAD_RAD = 0.03   # the extrapolated reference leads the target by at most this (smooth bound)
+FF2_MAX_LEAD_RAD = 0.04   # hard bound: the command never leads the last accepted target by more (in its
+                          # direction of motion); a safety net above FF2_REF_LEAD_RAD, rarely active
 FF2_MAX_GAP_S = 0.2       # targets further apart than this carry no velocity (a pause, not a motion)
 FF2_HOLD_EPS_RAD = 2e-4   # a new target within this of the previous one (every joint) is a HOLD: the
                           # velocity estimate drops to 0 at once (IK re-solves a held pose with float noise)
@@ -317,8 +319,14 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 # estimate = median of the last few (a single jump is not fed forward, I2); capped
                 self._ff_raws = (self._ff_raws + [(target - prev) / max(t_tgt - t_prev, FF2_MIN_DT_S)])
                 self._ff_raws = self._ff_raws[-FF2_VEL_MEDIAN:]
-                est = (np.median(np.stack(self._ff_raws), axis=0) if len(self._ff_raws) == FF2_VEL_MEDIAN
-                       else zero.copy())
+                r = np.stack(self._ff_raws)
+                if len(r) == FF2_VEL_MEDIAN:
+                    est = np.median(r, axis=0)
+                elif len(r) == 2:            # start of a motion: the smaller of the two, per joint
+                    est = np.where(np.abs(r[0]) < np.abs(r[1]), r[0], r[1])
+                    est = np.where(np.sign(r[0]) == np.sign(r[1]), est, 0.0)
+                else:
+                    est = zero.copy()
                 self._ff_vel_est = np.clip(est, -FF2_MAX_VEL_RAD_S, FF2_MAX_VEL_RAD_S)
             self._ff_prev_target, self._ff_prev_time = target, t_tgt
         age = None if t_tgt is None else now - t_tgt
@@ -327,13 +335,15 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             self._ff_vel_est, self._ff_raws = zero.copy(), []
             ref, vel_ref = target, zero
         else:
-            ref, vel_ref = target + self._ff_vel_est * max(age, 0.0), self._ff_vel_est
+            # the extrapolated reference never leads the target by more than FF2_REF_LEAD_RAD
+            lead = np.clip(self._ff_vel_est * max(age, 0.0), -FF2_REF_LEAD_RAD, FF2_REF_LEAD_RAD)
+            ref, vel_ref = target + lead, self._ff_vel_est
         # critically damped tracking of (ref, vel_ref); semi-implicit Euler
         acc = FF2_WN ** 2 * (ref - cur) + 2.0 * FF2_WN * (vel_ref - self._ff_cmd_vel)
         self._ff_cmd_vel = self._ff_cmd_vel + acc * dt
         nxt = cur + self._ff_cmd_vel * dt
-        # never lead the last accepted target by more than FF2_MAX_LEAD_RAD in the
-        # direction of motion (the guards checked the target, not what lies past it)
+        # safety net: never lead the last accepted target by more than FF2_MAX_LEAD_RAD
+        # in the direction of motion (the guards checked the target, not what lies past it)
         d = np.sign(self._ff_cmd_vel)
         over = (nxt - target) * d - FF2_MAX_LEAD_RAD
         clamp = over > 0.0
