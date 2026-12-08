@@ -54,24 +54,33 @@ RESET_HZ = 50
 #    lag on a constant-velocity target; continuous command velocity (smooth).
 #    The feedforward is guarded so the command never runs ahead of the last
 #    ACCEPTED target by more than FF2_MAX_LEAD_RAD (review Task 34 C1/I1/I2):
-#      - per-command velocities use an arrival interval floored at FF2_MIN_DT_S,
-#        so a catch-up burst of back-to-back commands is not a velocity spike;
+#      - per-command velocities use an arrival interval floored at
+#        FF2_MIN_DT_FRAC x the command period, so a catch-up burst of
+#        back-to-back commands is not a velocity spike;
 #      - the estimate is the MEDIAN of the last FF2_VEL_MEDIAN per-command
 #        velocities (a single jump, e.g. an ACT chunk seam, is not fed forward),
 #        clamped to FF2_MAX_VEL_RAD_S;
 #      - a hold, a pause (> FF2_MAX_GAP_S), a rejected command (any guard) or no
-#        new command within FF2_MAX_EXTRAP_S zeroes it: the setpoint settles AT
-#        the last accepted target.
+#        new command within FF2_EXTRAP_PERIODS x the command period zeroes it:
+#        the setpoint settles AT the last accepted target.
+#    The command period is MEASURED (running median of the arrival intervals,
+#    review N1): the client may send at 10, 30 or 50 Hz (evaluate.py --fps).
 INTERP_MODES = ("exp", "ff2")
 FF2_WN = 15.0             # rad/s natural frequency (critically damped): step jerk ~ the exp filter's
 FF2_MIN_HZ = 25.0         # ff2 refuses slower interpolators (semi-implicit Euler: wn/hz must stay < ~0.6)
-FF2_MIN_DT_S = 0.03       # floor of the arrival interval in a per-command velocity (~ one 30 Hz period)
+FF2_DEFAULT_PERIOD_S = 1.0 / 30.0   # command period assumed until FF2_PERIOD_SETTLE intervals are seen
+FF2_PERIOD_WINDOW = 9     # running median over this many arrival intervals (bursts are outliers)
+FF2_PERIOD_SETTLE = 5     # intervals before the measured period is used (and logged once)
+FF2_PERIOD_BOUNDS_S = (0.01, 0.15)   # the measured period is clamped to these (100 Hz .. ~6.7 Hz)
+FF2_WARN_PERIOD_S = 1.0 / 15.0       # warn (once) when the client sends slower than 15 Hz
+FF2_MIN_DT_FRAC = 0.9     # floor of the arrival interval in a per-command velocity, x the period
+FF2_EXTRAP_PERIODS = 1.5  # no newer command within this x the period -> no feedforward, settle at the target
 FF2_VEL_MEDIAN = 3        # the velocity estimate is the median of this many per-command velocities
 FF2_MAX_VEL_RAD_S = 1.5   # per-joint cap of the feedforward velocity
-FF2_MAX_EXTRAP_S = 0.05   # ~1.5 command periods: no newer command -> no feedforward, settle at the target
 FF2_REF_LEAD_RAD = 0.03   # the extrapolated reference leads the target by at most this (smooth bound)
 FF2_MAX_LEAD_RAD = 0.04   # hard bound: the command never leads the last accepted target by more (in its
-                          # direction of motion); a safety net above FF2_REF_LEAD_RAD, rarely active
+                          # direction of motion); a safety net above FF2_REF_LEAD_RAD: it fires only at
+                          # joint speeds above ~0.8 rad/s (30 Hz commands; review N2)
 FF2_MAX_GAP_S = 0.2       # targets further apart than this carry no velocity (a pause, not a motion)
 FF2_HOLD_EPS_RAD = 2e-4   # a new target within this of the previous one (every joint) is a HOLD: the
                           # velocity estimate drops to 0 at once (IK re-solves a held pose with float noise)
@@ -165,6 +174,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         self._ff_last_tick = None
         self._ff_halt = False
         self._ff_written = None
+        # measured command period: recent arrival intervals (kept across resets)
+        self._ff_intervals = []
+        self._ff_period_logged = False
         self._arm = arm
         self._kin = kin
         # Optional eyes on the object being picked, for a SIMULATOR. A real arm
@@ -283,6 +295,22 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             if sleep_for > 0:
                 time.sleep(sleep_for)
 
+    def _ff_command_period(self) -> float:
+        """The client's command period: the running median of the recent arrival
+        intervals, clamped to FF2_PERIOD_BOUNDS_S (FF2_DEFAULT_PERIOD_S until
+        FF2_PERIOD_SETTLE intervals are known). Logged once when it settles, with a
+        warning below 15 Hz (review N1)."""
+        if len(self._ff_intervals) < FF2_PERIOD_SETTLE:
+            return FF2_DEFAULT_PERIOD_S
+        period = float(np.clip(np.median(self._ff_intervals), *FF2_PERIOD_BOUNDS_S))
+        if not self._ff_period_logged:
+            self._ff_period_logged = True
+            logger.info(f"ff2: client command period ~{1e3 * period:.0f} ms ({1.0 / period:.0f} Hz)")
+            if period > FF2_WARN_PERIOD_S:
+                logger.warning(f"ff2: the client sends at ~{1.0 / period:.0f} Hz (< 15 Hz): the feedforward "
+                               f"extrapolates over long gaps; prefer a client rate of 30 Hz")
+        return period
+
     def _interp_next(self, target: np.ndarray, now: float) -> np.ndarray:
         """One interpolator tick: the next joint command from _current_cmd_joints
         (already seeded) toward `target`. Pure state update, no motor write, so a
@@ -310,6 +338,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             self._ff_vel_est, self._ff_raws = zero.copy(), []
         if target is not self._ff_prev_target:          # a new target (a new array per command)
             prev, t_prev = self._ff_prev_target, self._ff_prev_time
+            if t_tgt is not None and t_prev is not None and 0.0 < t_tgt - t_prev <= FF2_MAX_GAP_S:
+                self._ff_intervals = (self._ff_intervals + [t_tgt - t_prev])[-FF2_PERIOD_WINDOW:]
+            period = self._ff_command_period()
             if (t_tgt is None or prev is None or t_prev is None or not 0.0 <= t_tgt - t_prev <= FF2_MAX_GAP_S
                     or np.abs(target - prev).max() <= FF2_HOLD_EPS_RAD):
                 # a seed, a pause (review M1) or a hold: no feedforward at all
@@ -317,7 +348,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             else:
                 # per-command velocity, interval floored (a catch-up burst is not a spike, C1);
                 # estimate = median of the last few (a single jump is not fed forward, I2); capped
-                self._ff_raws = (self._ff_raws + [(target - prev) / max(t_tgt - t_prev, FF2_MIN_DT_S)])
+                self._ff_raws = (self._ff_raws + [(target - prev) / max(t_tgt - t_prev, FF2_MIN_DT_FRAC * period)])
                 self._ff_raws = self._ff_raws[-FF2_VEL_MEDIAN:]
                 r = np.stack(self._ff_raws)
                 if len(r) == FF2_VEL_MEDIAN:
@@ -330,7 +361,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 self._ff_vel_est = np.clip(est, -FF2_MAX_VEL_RAD_S, FF2_MAX_VEL_RAD_S)
             self._ff_prev_target, self._ff_prev_time = target, t_tgt
         age = None if t_tgt is None else now - t_tgt
-        if age is None or age > FF2_MAX_EXTRAP_S:
+        if age is None or age > FF2_EXTRAP_PERIODS * self._ff_command_period():
             # no newer command in ~1.5 periods (stop, underrun, client gone): settle AT the target (I1)
             self._ff_vel_est, self._ff_raws = zero.copy(), []
             ref, vel_ref = target, zero

@@ -578,3 +578,83 @@ def test_exp_is_the_unchanged_alpha_formula(rig):
     cur, tgt = np.array(home, float), np.array(home, float) + 0.1
     s._current_cmd_joints = cur
     assert np.array_equal(s._interp_next(tgt, 0.0), cur + 0.3 * (tgt - cur))
+
+
+@pytest.mark.parametrize("cmd_hz", [10.0, 30.0, 50.0])
+def test_ff2_beats_exp_at_any_client_rate(rig, cmd_hz):
+    """The command period is measured (review N1): at 10, 30 and 50 Hz client
+    rates ff2 tracks a 0.5 rad/s ramp with no more error than exp, and its burst
+    / stop / jump guarantees still hold."""
+    from gripette_core.arm_service import FF2_MAX_LEAD_RAD
+    _, _, kin, home = rig
+    v, P = 0.5, 1.0 / cmd_hz
+    ref = lambda t: home + v * t                     # noqa: E731
+    errs = {}
+    for mode in ("exp", "ff2"):
+        ts, cmd, r, _ = _drive(mode, kin, home, ref, 2.5, cmd_hz=cmd_hz)
+        late = ts > 1.2
+        errs[mode] = np.abs(cmd[late] - r[late]).mean()
+    assert errs["ff2"] <= errs["exp"], f"{cmd_hz} Hz: ff2 error {errs['ff2']:.4f} > exp {errs['exp']:.4f}"
+    # burst: a 0.19 s stall, then the overdue commands 2 ms apart
+    arr, late_t, j = [], 1.0 + 0.19, 0
+    for k in range(int(2.5 * cmd_hz)):
+        a = k * P
+        if 1.0 <= a < late_t + 0.002 * j:
+            a = late_t + 0.002 * j
+            j += 1
+        arr.append((a, k * P))
+    ts, cmd, _, tgts = _drive("ff2", kin, home, ref, 2.5, arrivals=arr)
+    assert _lead(cmd, tgts) <= FF2_MAX_LEAD_RAD + 1e-9
+    # stop: commands end at 1.0 s -> settles at the last target
+    stop = lambda t: home + v * min(t, 1.0)          # noqa: E731
+    ts, cmd, _, tgts = _drive("ff2", kin, home, stop, 2.5,
+                              arrivals=[(k * P, k * P) for k in range(int(cmd_hz) + 1)])
+    assert np.abs(cmd[-1] - tgts[-1]).max() < 1e-3
+    # jump: 0.05 rad inside a 0.05 rad/s motion
+    jump = lambda t: home + 0.05 * t + (0.05 if t >= 1.0 - 1e-9 else 0.0)   # noqa: E731
+    ts, cmd, r, _ = _drive("ff2", kin, home, jump, 2.5, cmd_hz=cmd_hz)
+    sel = (ts > 1.0) & (ts < 1.8)
+    assert (cmd[sel] - r[sel]).max() < 0.1 * 0.05
+
+
+def test_ff2_measures_the_command_period(rig):
+    """The period estimate follows the client's rate (running median, bounded)."""
+    from gripette_core.arm_service import FF2_DEFAULT_PERIOD_S
+    _, _, kin, home = rig
+    for cmd_hz in (10.0, 50.0):
+        now = [0.0]
+        s = ArmServicer(FakeArm(len(home), start=home), kin, home, start_time=0.0, interp_hz=50.0,
+                        interp_mode="ff2", clock=lambda: now[0])
+        s.stop()
+        s._current_cmd_joints = np.array(home, float)
+        assert s._ff_command_period() == FF2_DEFAULT_PERIOD_S
+        for k in range(12):
+            now[0] = k / cmd_hz
+            _publish(s, home + 0.01 * k, now[0])
+            s._current_cmd_joints = s._interp_next(s._latest_target_joints, now[0])
+        assert s._ff_command_period() == pytest.approx(1.0 / cmd_hz, rel=1e-6)
+
+
+def test_ff2_lead_guard_rejection_stops_the_feedforward(rig):
+    """A real target-lead rejection (stalled arm) through SendCartesianDelta sets
+    the halt: the next tick has no feedforward (review N5)."""
+    _, _, kin, home = rig
+    now = [0.0]
+    arm = FakeArm(len(home), start=home)
+    s = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode="ff2", clock=lambda: now[0])
+    s.stop()
+    s._current_cmd_joints = np.array(home, float)
+    s._ff_vel_est = np.full(len(home), 0.3)          # as if moving
+    s._ff_cmd_vel = np.zeros(len(home))
+    s._ff_written = s._current_cmd_joints
+    arm.stalled = True
+    errors = []
+    for _ in range(12):
+        r = s.SendCartesianDelta(_Delta(dz=0.02), _Ctx())
+        if not r.success:
+            errors.append(r.error)
+            break
+    assert errors and ("lead" in errors[0] or "contact" in errors[0]), errors
+    assert s._ff_halt
+    s._interp_next(s._latest_target_joints, now[0])
+    assert np.all(s._ff_vel_est == 0.0)
