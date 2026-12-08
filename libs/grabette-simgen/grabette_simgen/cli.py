@@ -514,10 +514,13 @@ def solve(task: Path, n: int, embodiment: str, seed0: int, min_rate: float | Non
               help="Frame of the agent's pose actions (Task 28) [default: the training / replayed "
                    "dataset's meta/simgen.json action_frame]. Refused when it differs from the dataset's; "
                    "required when the dataset's frame cannot be read (the eval fails closed).")
+@click.option("--interp-mode", "interp_mode", type=click.Choice(["exp", "ff2"]), default="exp", show_default=True,
+              help="openarm only: the server's joint setpoint interpolator (gripette_core.arm_service): exp = "
+                   "grpc_server_real's default alpha filter; ff2 = 2nd-order with velocity feedforward (no lag).")
 def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episodes: int,
              seed0: int | None, video: int, out: Path, device: str | None, timeout_s: float | None,
              ceiling: Path | None, embodiment: str, control_frame: str, placement: str,
-             action_frame: str | None):
+             action_frame: str | None, interp_mode: str):
     """Closed-loop evaluation of a policy in TASK's generated scenes (simeval.py): success
     rate with a 95 % interval, failure reasons, mean episode time, per-episode JSON and
     sample videos."""
@@ -549,7 +552,8 @@ def eval_cmd(task: Path, checkpoint: str | None, replay_root: Path | None, episo
             click.echo(f"per_episode placement: {len(stored)} recorded in the dataset, the other seeds searched")
 
         def make_env(*args, **kw):
-            return OpenArmEvalEnv(*args, control_frame=control_frame, stored_placements=stored, **kw)
+            return OpenArmEvalEnv(*args, control_frame=control_frame, stored_placements=stored,
+                                  interp_mode=interp_mode, **kw)
     else:
         make_env = simeval.SimEvalEnv
     extra = {}

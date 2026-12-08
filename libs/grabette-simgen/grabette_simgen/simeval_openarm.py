@@ -158,8 +158,10 @@ class OpenArmEvalEnv(SimEvalEnv):
     """The OpenArm + Gripette in a generated scene, stepped one action per frame (30 Hz)."""
 
     def __init__(self, spec, emb, grounding, contract, render: bool = True, start: str = "rest",
-                 control_frame: str = "control", stored_placements: dict | None = None):
-        """start: as SimEvalEnv ("rest": the scene's start pose; "record": the generated
+                 control_frame: str = "control", stored_placements: dict | None = None,
+                 interp_mode: str = "exp"):
+        """interp_mode: the server's joint interpolator (gripette_core.arm_service.INTERP_MODES;
+        "exp" = grpc_server_real's default). start: as SimEvalEnv ("rest": the scene's start pose; "record": the generated
         record's frame 0, from the plan). control_frame: "control" (the real stack's control
         frame = P; "oak_l" / "pose": deprecated aliases, see the module doc). stored_placements: {seed:
         ArmReach json} (a replayed dataset's meta/simgen.json "arm_placement"): per_episode
@@ -169,6 +171,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         self.stored_placements = dict(stored_placements or {})
         self.reach_source = None
         self.control_frame = resolve_control_frame(control_frame)
+        self.interp_mode = interp_mode
         self._T_P_rig = np.linalg.inv(emb.T_rig_P)           # the rig's pose frame in P (rig.P_in_pose_frame)
         with contextlib.redirect_stdout(io.StringIO()):
             from openarm_gripette_simu.kinematics import ARM_JOINT_NAMES, Kinematics
@@ -248,7 +251,8 @@ class OpenArmEvalEnv(SimEvalEnv):
         self.srv = ArmServicer(self._arm, self._kin, pl.q0, 0.0, interp_hz=INTERP_HZ,
                                interp_alpha=INTERP_ALPHA, max_ik_jump_deg=MAX_IK_JUMP_DEG,
                                max_ik_jump_violations=MAX_IK_JUMP_VIOLATIONS,
-                               max_target_lead_mm=MAX_TARGET_LEAD_MM)
+                               max_target_lead_mm=MAX_TARGET_LEAD_MM, interp_mode=self.interp_mode,
+                               clock=lambda: self.t_sim)    # targets stamped in sim time
         self.srv.stop()                                     # its thread: run on sim time instead
         self.srv._current_cmd_joints = pl.q0.copy()
         self.srv._latest_target_joints = pl.q0.copy()
@@ -487,8 +491,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         if s._interp_enabled and s._latest_target_joints is not None:
             if s._current_cmd_joints is None:
                 s._current_cmd_joints = self._arm.get_positions()
-            s._current_cmd_joints = s._current_cmd_joints + s._interp_alpha * (
-                s._latest_target_joints - s._current_cmd_joints)
+            s._current_cmd_joints = s._interp_next(s._latest_target_joints, self.t_sim)   # the server's own tick
             self._arm.send_command_rad(s._current_cmd_joints)
 
     def _gate_frame(self) -> None:
