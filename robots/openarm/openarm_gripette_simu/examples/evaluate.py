@@ -426,6 +426,35 @@ class GripAssist:
 
 logger = logging.getLogger(__name__)
 
+# In-flight gripper RPCs. grpc cancels a call whose future is garbage-collected
+# while still running ("Cancelled upon garbage collection"), so a future that
+# is not stored dies at the end of the statement and the goal never arrives.
+# The tick must not block on the WiFi round trip either.
+_gripper_calls = []
+_gripper_calls_lock = threading.Lock()
+
+
+def _send_gripper(stub, command):
+    fut = stub.SendMotorCommand.future(command)
+    with _gripper_calls_lock:
+        _gripper_calls.append(fut)
+
+    def _done(f):
+        with _gripper_calls_lock:
+            try:
+                _gripper_calls.remove(f)
+            except ValueError:
+                return
+        exc = f.exception()
+        if exc is not None:
+            logger.warning("Gripper command failed: %s", exc)
+            return
+        resp = f.result()
+        if not resp.success:
+            logger.warning("Gripper command rejected: %s", resp.error)
+
+    fut.add_done_callback(_done)
+
 
 def parse_args():
     p = argparse.ArgumentParser(description="Evaluate Gripette policy on simulator")
@@ -1033,14 +1062,15 @@ class ChunkExecutor:
                     # Gain AFTER latch: latch/commit thresholds are in model
                     # units; the gain is actuator calibration at send time.
                     g1, g2 = apply_grip_gain(g1, g2, self._grip_gain, self._grip_ref)
-                    # Gripper: fire-and-forget future — a blocking round trip
-                    # to the Pi over WiFi would eat the 20 ms tick budget.
-                    self._gripper_stub.SendMotorCommand.future(
+                    # Do not block: a WiFi round trip to the Pi would eat the tick.
+                    # Do not drop the future either — see _send_gripper.
+                    _send_gripper(
+                        self._gripper_stub,
                         self._gripper_pb2.MotorCommand(
                             motor1_goal=g1, motor2_goal=g2,
                             motor1_torque_limit=self._grip_torque_limit,
                             motor2_torque_limit=self._grip_torque_limit,
-                        )
+                        ),
                     )
                 except Exception as e:  # noqa: BLE001 — surface, don't die silently
                     logger.warning(f"Executor send failed: {e}")
@@ -1914,14 +1944,15 @@ def run_episode(
                         gg1, gg2 = arm["grip_latch"]
                 gg1, gg2 = apply_grip_gain(gg1, gg2, grip_gain, arm["grip_ref"])
             t0 = time.perf_counter()
-            # Fire-and-forget, as in the async executor: a blocking round trip
-            # per gripper to the Pis over WiFi overran the tick budget.
-            arm["gripper_stub"].SendMotorCommand.future(
+            # Do not block: a WiFi round trip to the Pi overran the tick.
+            # Do not drop the future either — see _send_gripper.
+            _send_gripper(
+                arm["gripper_stub"],
                 gripper_pb2.MotorCommand(
                     motor1_goal=gg1, motor2_goal=gg2,
                     motor1_torque_limit=grip_torque_limit,
                     motor2_torque_limit=grip_torque_limit,
-                )
+                ),
             )
             t_grip += time.perf_counter() - t0
 
