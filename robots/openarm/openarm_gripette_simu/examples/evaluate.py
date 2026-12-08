@@ -2587,6 +2587,13 @@ def main():
         s.Ping(arm_pb2.ArmPingRequest())
     for s in gripper_stubs:
         s.Ping(gripper_pb2.PingRequest())
+    # The Gripette boots with torque off. A goal is accepted and ignored until
+    # SetTorque(enable=True); the service does not do that itself.
+    for s in gripper_stubs:
+        resp = s.SetTorque(gripper_pb2.TorqueCommand(enable=True))
+        if not resp.success:
+            raise SystemExit(f"Gripper torque enable failed: {resp.error}")
+    logger.info("Gripper torque enabled")
     logger.info("Connected to simulator")
 
     # How many joints does the arm on the other end actually have? Asked of the
