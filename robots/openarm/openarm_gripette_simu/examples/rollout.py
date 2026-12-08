@@ -323,7 +323,7 @@ def main():
     gripper_stub = gripper_pb2_grpc.GripperServiceStub(gripper_channel)
     arm_stub.Ping(arm_pb2.ArmPingRequest())
     gripper_stub.Ping(gripper_pb2.PingRequest())
-    camera = CameraStream(gripper_stub, gripper_pb2)
+    camera = CameraStream(gripper_stub, gripper_pb2, channel=gripper_channel)
     camera.get()
 
     def reset_home():

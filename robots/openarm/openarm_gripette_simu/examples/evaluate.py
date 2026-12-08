@@ -688,35 +688,69 @@ def parse_args():
 
 
 class CameraStream:
-    """Persistent camera stream: one background thread keeps StreamState open
-    and always holds the LATEST decoded frame.
+    """Persistent camera reader: one background thread always holds the LATEST
+    decoded frame of one gripette.
 
-    Why: the previous per-step pattern (open a fresh gRPC stream, block for its
-    next emission) cost 180-330 ms per observation — measured to silently run
-    the whole control loop at ~5 Hz instead of 50, executing the policy in
-    slow-motion with target hops (jerky arm, failed fine alignment).
+    Why a background reader: the previous per-step pattern (open a fresh gRPC
+    stream, block for its next emission) cost 180-330 ms per observation —
+    measured to silently run the whole control loop at ~5 Hz instead of 50,
+    executing the policy in slow-motion with target hops (jerky arm, failed
+    fine alignment).
+
+    Why it polls GetLatestFrame rather than reading StreamState: StreamState
+    sends EVERY frame, so whenever the link carries fewer frames/s than the
+    camera makes (two gripettes at 30 fps on one 2.4 GHz channel), the unsent
+    frames queue on the server and the newest one we see falls seconds behind
+    — measured 2026-12-08: 0.8-2.4 s median, 4.8 s max, with this reader
+    draining as fast as frames arrived. GetLatestFrame (gripette service,
+    grabette#270) returns the newest frame when asked: on a slow link we get
+    fewer frames, but each is ~100 ms old. A service without it (the
+    simulator, an older gripette) gets the StreamState reader, with a warning.
 
     get() returns (img_rgb, gripper, frame_ts_ms) instantly. frame_ts_ms is the
-    SERVER's monotonic capture timestamp: not comparable to the local clock,
-    but inter-frame deltas give the true camera rate, and an unchanged value
-    marks a stale (already-consumed) frame.
+    SERVER's clock (ms since service start; the frame's exposure time on a
+    patched gripette): inter-frame deltas give the true camera rate, and an
+    unchanged value marks a stale (already-consumed) frame. Its age on the
+    local clock comes from a Ping-based clock offset (frame_age_s()).
     """
 
-    # A live camera delivers 15-30 Hz with hiccups <0.5 s; a frame older than
-    # this is a DEAD/FROZEN stream. A policy fed a frozen frame runs open-loop
-    # while the arm keeps integrating deltas ("crazy arm", 2026-07-16) — that
-    # must be a hard stop, not a log line.
+    # A live camera delivers 15-30 Hz with hiccups <0.5 s; no NEW frame for
+    # this long is a DEAD/FROZEN stream. A policy fed a frozen frame runs
+    # open-loop while the arm keeps integrating deltas ("crazy arm",
+    # 2026-07-16) — that must be a hard stop, not a log line.
     STALE_LIMIT_S = 2.0
+    # New frames can keep ARRIVING while each one is old (a backlog), which
+    # STALE_LIMIT_S cannot see. This bounds the age of the frame itself, since
+    # exposure: normal is ~80-130 ms over Wi-Fi, ~230 ms worst seen; above this
+    # the policy acts on the past and the episode is stopped.
+    MAX_FRAME_AGE_S = 1.0
+    # The Pi's clock and ours drift apart (tens of ppm: a few ms per minute),
+    # so the offset is re-measured this often. Not more: the Pings run on the
+    # reader thread and pause frame fetching while they do (~3 round trips).
+    CLOCK_OFFSET_REFRESH_S = 30.0
 
-    def __init__(self, gripper_stub, gripper_pb2):
+    def __init__(self, gripper_stub, gripper_pb2, channel=None):
         self._stub = gripper_stub
         self._pb2 = gripper_pb2
+        # GetLatestFrame is bound by name: this repo's gripper.proto is pinned
+        # to a grabette commit without it (proto-sync CI job). Its request is
+        # empty, like StreamRequest, so both serialize to the same bytes.
+        # TODO: use the generated stub method once the pin includes it.
+        self._get_latest = (channel.unary_unary(
+            "/gripette.GripperService/GetLatestFrame",
+            request_serializer=gripper_pb2.StreamRequest.SerializeToString,
+            response_deserializer=gripper_pb2.GripperFrame.FromString,
+        ) if channel is not None else None)
         self._lock = threading.Lock()
         self._latest = None
+        self._latest_sequence = None  # server sequence of self._latest
         # Decoded present_load telemetry, kept separate from the policy state
         # tuple (must NOT enter the observation — it would change obs dim).
         self._latest_load = (0.0, 0.0)
         self._last_frame_wall = None  # local monotonic time of the last frame
+        # local monotonic - server clock (s); None until first measured
+        self._clock_offset_s = None
+        self._offset_measured_wall = float("-inf")
         self._bad_frames = 0  # undecodable-payload counter (rate-limits the log)
         # Short history of recent frames (newest last) so consumers can build
         # a 2-observation pair (the policy is n_obs_steps=2: it conditions on
@@ -730,44 +764,100 @@ class CameraStream:
     def _reader(self):
         while not self._stop:
             try:
-                for frame in self._stub.StreamState(self._pb2.StreamRequest()):
-                    if self._stop:
-                        return
-                    img_bgr = (cv2.imdecode(
-                        np.frombuffer(frame.jpeg_data, np.uint8), cv2.IMREAD_COLOR)
-                        if len(frame.jpeg_data) else None)
-                    if img_bgr is None:
-                        # Service up but camera not producing images (empty or
-                        # corrupt JPEG payload). Do NOT crash-reconnect-churn:
-                        # keep reading motor state messages; the staleness
-                        # watchdog in get()/get_pair() turns this into a hard,
-                        # explained stop on the consumer side.
-                        self._bad_frames += 1
-                        if self._bad_frames % 30 == 1:  # ~1 log/s at 30 Hz
-                            logger.error(
-                                "Camera frame has no decodable image (empty/"
-                                "corrupt JPEG) — is the Gripette camera actually "
-                                "streaming? (GRIPPER_CAMERA_MODE, service logs)")
-                        continue
-                    img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
-                    gripper = np.array(
-                        [frame.motor_state.motor1_position,
-                         frame.motor_state.motor2_position],
-                        dtype=np.float32,
-                    )
-                    with self._lock:
-                        self._latest = (img_rgb, gripper, float(frame.timestamp_ms))
-                        self._latest_load = (float(frame.motor_state.motor1_load),
-                                             float(frame.motor_state.motor2_load))
-                        self._last_frame_wall = time.monotonic()
-                        self._history.append(self._latest)
-                        if len(self._history) > 8:
-                            self._history.pop(0)
-                    self._ready.set()
+                if self._get_latest is not None:
+                    self._poll_latest()
+                else:
+                    self._read_stream()
+            except grpc.RpcError as e:
+                if (self._get_latest is not None
+                        and e.code() == grpc.StatusCode.UNIMPLEMENTED):
+                    logger.warning(
+                        "This gripette service has no GetLatestFrame (simulator or "
+                        "older gripette): falling back to StreamState, whose "
+                        "frames fall seconds behind on a slow network.")
+                    self._get_latest = None
+                elif not self._stop:
+                    logger.warning(f"Camera stream dropped ({e}); reconnecting...")
+                    time.sleep(0.2)
             except Exception as e:  # noqa: BLE001 — stream drop: reconnect
                 if not self._stop:
                     logger.warning(f"Camera stream dropped ({e}); reconnecting...")
                     time.sleep(0.2)
+
+    def _poll_latest(self):
+        """Ask for the newest frame as soon as the previous one is in."""
+        while not self._stop:
+            self._refresh_clock_offset()
+            frame = self._get_latest(self._pb2.StreamRequest(), timeout=1.0)
+            if frame.sequence == self._latest_sequence:
+                # Asked faster than the camera produces: wait a bit.
+                time.sleep(0.005)
+                continue
+            self._ingest(frame)
+
+    def _read_stream(self):
+        for frame in self._stub.StreamState(self._pb2.StreamRequest()):
+            if self._stop:
+                return
+            self._refresh_clock_offset()
+            self._ingest(frame)
+
+    def _refresh_clock_offset(self):
+        """Measure local-minus-server clock offset from a few Pings (the one
+        with the shortest round trip wins; error is at most half of it).
+        Ping's uptime and frame timestamps use the same server clock."""
+        if time.monotonic() - self._offset_measured_wall < self.CLOCK_OFFSET_REFRESH_S:
+            return
+        best = None
+        for _ in range(3):
+            t0 = time.monotonic()
+            resp = self._stub.Ping(self._pb2.PingRequest(), timeout=1.0)
+            t1 = time.monotonic()
+            if best is None or t1 - t0 < best[0]:
+                best = (t1 - t0, (t0 + t1) / 2 - resp.uptime_seconds)
+        with self._lock:
+            self._clock_offset_s = best[1]
+        self._offset_measured_wall = time.monotonic()
+
+    def _ingest(self, frame):
+        img_bgr = (cv2.imdecode(
+            np.frombuffer(frame.jpeg_data, np.uint8), cv2.IMREAD_COLOR)
+            if len(frame.jpeg_data) else None)
+        if img_bgr is None:
+            # Service up but camera not producing images (empty or corrupt
+            # JPEG payload). Do NOT crash-reconnect-churn: keep reading motor
+            # state messages; the staleness watchdog in get()/get_pair() turns
+            # this into a hard, explained stop on the consumer side.
+            self._bad_frames += 1
+            if self._bad_frames % 30 == 1:  # ~1 log/s at 30 Hz
+                logger.error(
+                    "Camera frame has no decodable image (empty/"
+                    "corrupt JPEG) — is the Gripette camera actually "
+                    "streaming? (GRIPPER_CAMERA_MODE, service logs)")
+            return
+        img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+        gripper = np.array(
+            [frame.motor_state.motor1_position,
+             frame.motor_state.motor2_position],
+            dtype=np.float32,
+        )
+        with self._lock:
+            self._latest = (img_rgb, gripper, float(frame.timestamp_ms))
+            self._latest_sequence = frame.sequence
+            self._latest_load = (float(frame.motor_state.motor1_load),
+                                 float(frame.motor_state.motor2_load))
+            self._last_frame_wall = time.monotonic()
+            self._history.append(self._latest)
+            if len(self._history) > 8:
+                self._history.pop(0)
+        self._ready.set()
+
+    def frame_age_s(self):
+        """Age of the newest frame on the local clock: since its exposure on a
+        patched gripette, since its capture on an older one or the sim."""
+        with self._lock:
+            return (time.monotonic() - self._clock_offset_s
+                    - self._latest[2] / 1000.0)
 
     def _check_fresh(self, timeout: float):
         """Hard safety gate for every frame handed to the policy: raise with an
@@ -789,6 +879,14 @@ class CameraStream:
                 f"(limit {self.STALE_LIMIT_S:.0f}s). Refusing to feed a stale "
                 "image to the policy — the arm would run open-loop. Check the "
                 "gripette camera service, then restart the episode.")
+        frame_age = self.frame_age_s()
+        if frame_age > self.MAX_FRAME_AGE_S:
+            raise RuntimeError(
+                f"Camera frame is {frame_age:.1f}s old (limit "
+                f"{self.MAX_FRAME_AGE_S:.1f}s): frames still arrive, but late — "
+                "the network cannot carry the camera stream. Refusing to feed "
+                "the policy the past. Check the WiFi (ping the gripette), or "
+                "lower GRIPPER_STREAM_HZ / GRIPPER_JPEG_QUALITY on the gripette.")
 
     def get(self, timeout: float = 5.0):
         self._check_fresh(timeout)
@@ -2530,7 +2628,8 @@ def main():
     # Persistent camera stream: opened ONCE for the whole run. Opening a fresh
     # gRPC stream per observation blocked ~200 ms/step (measured), silently
     # turning the 50 Hz control loop into a ~5 Hz one.
-    cameras = [CameraStream(s, gripper_pb2) for s in gripper_stubs]
+    cameras = [CameraStream(s, gripper_pb2, channel=c)
+               for s, c in zip(gripper_stubs, gripper_channels)]
     for c in cameras:
         c.get()  # block until the first frame arrives
     camera = cameras[0]
