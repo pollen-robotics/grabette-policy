@@ -98,6 +98,20 @@ def grasped(model, data, idx, object: str) -> bool:
     return all(_touching(data, idx.geoms[object], t) for t in idx.finger_tip_geoms)
 
 
+def cap_angle_deg(model, data, cap: str = "cap") -> float:
+    """The cap's angle (deg) on its hinge `<cap>_hinge`, relative to the bottle (the hinge is the
+    cap body's joint in its bottle parent: bottle.build_bimanual_bottle_scene); 0 at spawn,
+    signed (+ = counter-clockwise about the bottle axis)."""
+    return float(np.degrees(data.qpos[model.jnt_qposadr[model.joint(f"{cap}_hinge").id]]))
+
+
+@register_predicate("cap_angle")
+def cap_angle(model, data, idx, cap: str = "cap", min_deg: float = 90.0) -> bool:
+    """The cap has turned at least `min_deg` (either way) relative to the bottle. `idx` unused
+    (the bottle scene names its hinge, not the object index)."""
+    return bool(abs(cap_angle_deg(model, data, cap)) >= min_deg)
+
+
 def evaluate_success(spec, model, data, idx) -> tuple[bool, dict[str, bool]]:
     """Evaluate `spec.success.all` through the registry. Returns (all true, per-predicate).
 
