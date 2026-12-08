@@ -356,3 +356,88 @@ def test_the_interp_thread_survives_a_failing_read(rig):
     arm.read_fails = False
     _settle(0.2)
     assert arm.commands, "interpolator never resumed after the read recovered"
+
+
+# --------------------------------------------------------------------------- #
+# Interpolator modes (exp default, ff2 = 2nd order + velocity feedforward)
+# --------------------------------------------------------------------------- #
+
+def _drive(mode, kin, home, ref, seconds, cmd_hz=30.0, tick_hz=50.0):
+    """Run the servicer's interpolator tick (no thread, no IK) on a fake clock:
+    IK targets ref(t) arrive at cmd_hz, ticks at tick_hz. A target equal to the
+    previous one is re-sent as a new array with the same values (a policy hold).
+    Returns (tick times, commands, reference at the tick times)."""
+    now = [0.0]
+    arm = FakeArm(len(home), start=home)
+    s = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=tick_hz, interp_mode=mode,
+                    clock=lambda: now[0])
+    s.stop()                                        # tick here, deterministically
+    s._current_cmd_joints = np.array(home, float)
+    ts, cmds, refs = [], [], []
+    next_cmd, t, dt = 0.0, 0.0, 1.0 / tick_hz
+    while t < seconds:
+        while next_cmd <= t + 1e-9:
+            now[0] = next_cmd
+            s._latest_target_time = s._clock()
+            s._latest_target_joints = np.array(ref(next_cmd), float)
+            next_cmd += 1.0 / cmd_hz
+        now[0] = t
+        s._current_cmd_joints = s._interp_next(s._latest_target_joints, t)
+        ts.append(t), cmds.append(s._current_cmd_joints.copy()), refs.append(np.array(ref(t), float))
+        t += dt
+    return np.array(ts), np.array(cmds), np.array(refs)
+
+
+def test_interp_mode_default_and_validation(rig):
+    servicer, arm, kin, home = rig
+    assert servicer._interp_mode == "exp"
+    with pytest.raises(ValueError, match="interp_mode"):
+        ArmServicer(arm, kin, home, start_time=0.0, interp_mode="bogus")
+
+
+def test_ff2_has_no_lag_on_a_ramp(rig):
+    """A constant-velocity target: ff2 tracks it to within one tick (it leads by
+    at most one 20 ms tick); the exp filter trails it by ~v (1 - a) / (a hz)."""
+    _, _, kin, home = rig
+    v = 0.3                                          # rad/s on every joint
+    ref = lambda t: home + v * t                     # noqa: E731
+    ts, cmd, r = _drive("ff2", kin, home, ref, 1.5)
+    late = ts > 0.8
+    err = np.abs(cmd[late] - r[late]).max()
+    assert err <= v * 0.02 + 1e-3, f"ff2 ramp error {err:.4f} rad"
+    ts, cmd, r = _drive("exp", kin, home, ref, 1.5)
+    lag = np.abs(cmd[ts > 0.8] - r[ts > 0.8]).min()
+    assert lag > 0.5 * v * 0.7 / (0.3 * 50.0), "the exp filter should lag (sanity of the harness)"
+
+
+def test_ff2_step_overshoot_is_bounded(rig):
+    """A step held afterwards: ff2 settles on it with < 5 % overshoot."""
+    _, _, kin, home = rig
+    step = 0.1
+    ref = lambda t: home + (step if t >= 0.1 else 0.0)   # noqa: E731
+    ts, cmd, r = _drive("ff2", kin, home, ref, 1.5)
+    over = (cmd - home).max() - step
+    assert over < 0.05 * step, f"overshoot {over / step:.1%}"
+    assert np.abs(cmd[-1] - r[-1]).max() < 1e-3, "did not settle on the step"
+
+
+def test_ff2_restarts_at_rest_after_a_reseed(rig):
+    """Reset / torque-on / a sim reseed _current_cmd_joints: ff2 must forget its
+    velocity (no carried-over motion from before the reseed)."""
+    _, _, kin, home = rig
+    ref = lambda t: home + 0.3 * t                   # noqa: E731
+    now = [0.0]
+    s = ArmServicer(FakeArm(len(home), start=home), kin, home, start_time=0.0, interp_hz=50.0,
+                    interp_mode="ff2", clock=lambda: now[0])
+    s.stop()
+    s._current_cmd_joints = np.array(home, float)
+    for k in range(30):                              # get it moving
+        now[0] = k / 50.0
+        s._latest_target_time, s._latest_target_joints = now[0], np.array(ref(now[0]), float)
+        s._current_cmd_joints = s._interp_next(s._latest_target_joints, now[0])
+    assert np.abs(s._ff_cmd_vel).max() > 0.1
+    hold = np.array(home, float) + 1.0
+    s._current_cmd_joints = hold.copy()              # reseed (as Reset does) ...
+    s._latest_target_joints = hold.copy()            # ... with the target on the pose
+    nxt = s._interp_next(s._latest_target_joints, now[0] + 0.02)
+    assert np.allclose(nxt, hold, atol=1e-9), "moved after a reseed onto a held pose"

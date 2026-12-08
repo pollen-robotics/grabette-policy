@@ -43,7 +43,7 @@ import numpy as np
 # arm, so sim and real and OpenArm and reBot cannot drift apart behaviourally.
 # This module supplies only the OpenArm-specific half: the ArmInterface over
 # LeRobot/Damiao, the home pose, and the CLI.
-from gripette_core.arm_service import ArmServicer
+from gripette_core.arm_service import INTERP_MODES, ArmServicer
 
 # Kinematics + proto stubs from the simulator package (ensures bit-for-bit match)
 from openarm_gripette_model import names
@@ -255,6 +255,14 @@ def parse_args():
         "Typical range 0.1 (heavy smoothing, ~100ms lag at 50Hz) to 0.5 (light smoothing, ~40ms lag).",
     )
     p.add_argument(
+        "--interp_mode",
+        choices=list(INTERP_MODES),
+        default="exp",
+        help="Joint setpoint interpolator: 'exp' (default) = the --interp_alpha exponential filter; "
+        "'ff2' = critically damped 2nd-order filter with a velocity feedforward from successive IK "
+        "targets (zero lag on constant-velocity motion; --interp_alpha unused).",
+    )
+    p.add_argument(
         "--max_ik_jump_deg",
         type=float,
         default=15.0,
@@ -391,6 +399,7 @@ def main():
         max_ik_jump_deg=args.max_ik_jump_deg,
         max_ik_jump_violations=args.max_ik_jump_violations,
         max_target_lead_mm=args.max_target_lead_mm,
+        interp_mode=args.interp_mode,
     )
     arm_pb2_grpc.add_ArmServiceServicer_to_server(servicer, server)
     # grpcio signals a failed bind either by returning 0 (older) or by raising

@@ -44,6 +44,22 @@ logger = logging.getLogger(__name__)
 RESET_DURATION_S = 3.0
 RESET_HZ = 50
 
+# Joint setpoint interpolator modes (ArmServicer interp_mode).
+#  * "exp" (default): next = cur + alpha * (target - cur). Smooth, but a
+#    first-order lag: on a target moving at constant speed the command trails it
+#    by v * (1 - alpha) / (alpha * interp_hz), ~0.13 s at alpha 0.3 / 50 Hz.
+#  * "ff2": a critically damped 2nd-order tracker of the target with a velocity
+#    FEEDFORWARD estimated from successive IK targets (their arrival times), the
+#    target extrapolated with that velocity between commands. Zero steady-state
+#    lag on a constant-velocity target; continuous command velocity (smooth).
+INTERP_MODES = ("exp", "ff2")
+FF2_WN = 15.0             # rad/s natural frequency (critically damped): step jerk ~ the exp filter's
+FF2_VEL_BETA = 0.5        # smoothing of the target-velocity estimate per new target (0..1)
+FF2_MAX_EXTRAP_S = 0.1    # never extrapolate a target further than this (commands stopped -> hold)
+FF2_MAX_GAP_S = 0.2       # targets further apart than this carry no velocity (a pause, not a motion)
+FF2_HOLD_EPS_RAD = 2e-4   # a new target within this of the previous one (every joint) is a HOLD: the
+                          # velocity estimate drops to 0 at once (IK re-solves a held pose with float noise)
+
 
 class ArmInterface(Protocol):
     """What the servicer needs from a physical (or simulated) arm.
@@ -101,7 +117,26 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         max_target_lead_mm: float = 50.0,
         joint_gate=None,
         object_tracker=None,
+        interp_mode: str = "exp",
+        clock=time.monotonic,
     ):
+        """interp_mode: the joint setpoint interpolator, INTERP_MODES ("exp" = the
+        alpha filter, unchanged default; "ff2" = zero-lag 2nd-order with velocity
+        feedforward). clock: the time source that stamps each new IK target (ff2's
+        velocity estimate and extrapolation); a simulator passes its sim time."""
+        if interp_mode not in INTERP_MODES:
+            raise ValueError(f"interp_mode must be one of {INTERP_MODES}, got {interp_mode!r}")
+        self._interp_mode = interp_mode
+        self._clock = clock
+        # ff2 state: command velocity, target velocity estimate, the last target
+        # seen and its stamp, and the command array ff2 last wrote (anything else
+        # in _current_cmd_joints means it was re-seeded: Reset / torque / a sim).
+        self._latest_target_time = None
+        self._ff_cmd_vel = None
+        self._ff_vel_est = None
+        self._ff_prev_target = None
+        self._ff_prev_time = None
+        self._ff_written = None
         self._arm = arm
         self._kin = kin
         # Optional eyes on the object being picked, for a SIMULATOR. A real arm
@@ -167,10 +202,14 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
 
         self._interp_thread = threading.Thread(target=self._interp_loop, name="ArmInterpLoop", daemon=True)
         self._interp_thread.start()
-        logger.info(
-            f"Joint interpolator ON: {self._interp_hz:.0f} Hz, alpha={self._interp_alpha:.2f} "
-            f"(e-folding time ~{1000.0 / (self._interp_alpha * self._interp_hz):.0f} ms)"
-        )
+        if self._interp_mode == "exp":
+            logger.info(
+                f"Joint interpolator ON: {self._interp_hz:.0f} Hz, alpha={self._interp_alpha:.2f} "
+                f"(e-folding time ~{1000.0 / (self._interp_alpha * self._interp_hz):.0f} ms)"
+            )
+        else:
+            logger.info(f"Joint interpolator ON: {self._interp_hz:.0f} Hz, mode ff2 (critically damped, "
+                        f"wn {FF2_WN:.0f} rad/s, velocity feedforward, zero lag on a ramp)")
 
     def stop(self):
         self._interp_running = False
@@ -202,10 +241,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                             # escaping exception would stop the arm being driven
                             # with no error surfacing anywhere.
                             self._current_cmd_joints = self._arm.get_positions()
-                        # next = cur + alpha * (target - cur)
-                        self._current_cmd_joints = self._current_cmd_joints + self._interp_alpha * (
-                            target - self._current_cmd_joints
-                        )
+                        self._current_cmd_joints = self._interp_next(target, self._clock())
                         self._arm.send_command_rad(self._current_cmd_joints)
                     except Exception as e:
                         logger.warning(f"Interp tick skipped: {e}")
@@ -213,6 +249,44 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             sleep_for = period - elapsed
             if sleep_for > 0:
                 time.sleep(sleep_for)
+
+    def _interp_next(self, target: np.ndarray, now: float) -> np.ndarray:
+        """One interpolator tick: the next joint command from _current_cmd_joints
+        (already seeded) toward `target`. Pure state update, no motor write, so a
+        simulator ticking on its own clock runs exactly this."""
+        cur = self._current_cmd_joints
+        if self._interp_mode == "exp":
+            # next = cur + alpha * (target - cur)
+            return cur + self._interp_alpha * (target - cur)
+        dt = 1.0 / self._interp_hz
+        if cur is not self._ff_written or self._ff_cmd_vel is None:
+            # (Re-)seeded elsewhere (start, Reset, torque on, sim reset): start at
+            # rest, no velocity history.
+            self._ff_cmd_vel = np.zeros_like(cur)
+            self._ff_vel_est = np.zeros_like(cur)
+            self._ff_prev_target, self._ff_prev_time = None, None
+        t_tgt = self._latest_target_time if self._latest_target_time is not None else now
+        if target is not self._ff_prev_target:          # a new IK target (a new array per command)
+            if self._ff_prev_target is not None and 0.0 < t_tgt - self._ff_prev_time <= FF2_MAX_GAP_S:
+                raw = (target - self._ff_prev_target) / (t_tgt - self._ff_prev_time)
+            else:
+                raw = np.zeros_like(cur)
+            if (self._ff_prev_target is not None
+                    and np.abs(target - self._ff_prev_target).max() <= FF2_HOLD_EPS_RAD):
+                self._ff_vel_est = np.zeros_like(cur)   # a hold: stop now (a step does not overshoot)
+            else:
+                self._ff_vel_est = self._ff_vel_est + FF2_VEL_BETA * (raw - self._ff_vel_est)
+            self._ff_prev_target, self._ff_prev_time = target, t_tgt
+        # the target where it is now (constant-velocity extrapolation, bounded)
+        h = min(max(now - t_tgt, 0.0), FF2_MAX_EXTRAP_S)
+        ref = target + self._ff_vel_est * h
+        vel_ref = self._ff_vel_est if now - t_tgt <= FF2_MAX_EXTRAP_S else np.zeros_like(cur)
+        # critically damped tracking of (ref, vel_ref); semi-implicit Euler
+        acc = FF2_WN ** 2 * (ref - cur) + 2.0 * FF2_WN * (vel_ref - self._ff_cmd_vel)
+        self._ff_cmd_vel = self._ff_cmd_vel + acc * dt
+        nxt = cur + self._ff_cmd_vel * dt
+        self._ff_written = nxt
+        return nxt
 
     def SendCartesianDelta(self, request, context):
         try:
@@ -429,6 +503,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 self._target_r6d = rotation_matrix_to_6d(fk_cmd[:3, :3]).copy()
 
                 # Hand off to the interpolator — no direct motor write.
+                self._latest_target_time = self._clock()
                 self._latest_target_joints = target_joints.copy()
 
             return arm_pb2.ArmCommandResponse(success=True)
