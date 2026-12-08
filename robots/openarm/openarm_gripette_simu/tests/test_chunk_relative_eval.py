@@ -17,6 +17,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from test_bimanual_eval import FakeGripper
+
 _EVALUATE = Path(__file__).resolve().parents[1] / "examples" / "evaluate.py"
 
 torch = pytest.importorskip("torch")
@@ -91,13 +93,6 @@ class FakeArm:
 
     def GetArmState(self, _req):
         return SimpleNamespace(joint_positions=[0.0] * 7)
-
-
-class FakeGripper:
-    def __init__(self):
-        self.goals = []
-        self.SendMotorCommand = SimpleNamespace(
-            future=lambda msg: self.goals.append((msg.motor1_goal, msg.motor2_goal)))
 
 
 class FakeCamera:

@@ -91,11 +91,26 @@ class FakeArm:
                                joint_positions=[0.0] * 7)
 
 
+class _GripFuture:
+    def add_done_callback(self, cb):
+        cb(self)
+
+    def exception(self):
+        return None
+
+    def result(self):
+        return SimpleNamespace(success=True, error="")
+
+
 class FakeGripper:
     def __init__(self):
         self.goals = []
-        self.SendMotorCommand = SimpleNamespace(
-            future=lambda msg: self.goals.append((msg.motor1_goal, msg.motor2_goal)))
+
+        def future(msg):
+            self.goals.append((msg.motor1_goal, msg.motor2_goal))
+            return _GripFuture()
+
+        self.SendMotorCommand = SimpleNamespace(future=future)
 
 
 class FakeCamera:
