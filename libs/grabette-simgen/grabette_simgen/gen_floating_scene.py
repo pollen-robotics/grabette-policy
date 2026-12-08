@@ -39,6 +39,13 @@ Usage:
     python -m grabette_simgen.gen_floating_scene MODEL_DIR [--rig dcam_left] [--urdf URDF] [--decompose]
 writes assets/grabette_right_<rig id>/{grabette_grasp.xml, meshes/, grabette_right.urdf,
 provenance.json}.
+
+LEFT HAND (bottle M1). `--side l` (generate(..., side="l")) builds the same scene from the
+l_grabette export (onshape_exports/2026-12-07-dcam-depth/l_grabette/mjcf) with the l_ names
+(names.for_side("l"): l_grip, l_proximal, l_gripper_center, ...; the scene's own grabette_root_l /
+grabette_mocap_l / grabette_freejoint_l), rooted at the left SCENE_ROOT_IN_GRIP, the hulls the
+right ones mirrored (mirror_hulls; `--mirror-hulls R_MODEL_DIR` rebuilds them), into
+assets/grabette_left_<rig id>/. The right scene (default side) is unchanged, byte for byte.
 """
 import argparse
 import hashlib
@@ -56,7 +63,6 @@ from . import names
 HERE = Path(__file__).resolve().parent
 TEMPLATE = (Path(openarm_gripette_simu.__file__).resolve().parent.parent
             / "scenes" / "grabette_grasp.xml")
-GRIPPER_BODIES = names.GRABETTE_LINKS
 # Finger collision (Tasks 18, 22). MuJoCo collides a mesh as its convex hull, and the pads,
 # finger links and housing are concave (a single hull fills the finger opening / overfills a
 # pad by up to ~4 mm at the cube contact: the "glued cube" of Task 18), so they collide through
@@ -93,6 +99,19 @@ SELF_HULLS = ("grip_r",)
 SELF_PAIR_SIDES = (("distal_r", "distal_soft_tip"), ("grip_r", "grip_soft_tip_r"))
 PAD_SOLREF = "0.005 1"
 HULL_MESHES = LINK_HULLS + SELF_HULLS + PAD_HULLS   # (the asset order of Task 18)
+# The LEFT hand (bottle M1, side="l"; the l_grabette export) uses the same roles on its own
+# meshes: `<mesh>_r` -> `<mesh>_l` (side_mesh; distal_soft_tip is the same STL on both sides,
+# placed mirrored). Its hull sets are keyed `<mesh base>_l` (hull_key: grip_soft_tip_l,
+# distal_soft_tip_l, ...; geoms and meshes `<key>_hull<k>`). They are NOT a new CoACD run: they are
+# the right ones mirrored into the left meshes' STL frames (mirror_hulls, `--mirror-hulls`), so both
+# hands collide with the same (mirrored) volumes and close alike (distal_soft_tip too: its own
+# CoACD hulls, unmirrored, stopped a no-object full close 2.3 deg short of the right hand's, its
+# pad-vs-housing contact being that sensitive). The l_ model is the r_ model mirrored across
+# the grip's x = 0 plane at q = 0; measured surface distance of each l_ mesh to its mirrored r_
+# mesh (max, trimesh, 2026-12-08): pads 0.17 / 0.19 mm, finger links <= 0.41 mm; the grip_l
+# housing differs by up to 5.3 mm, but only on its top face behind the finger slot (grip frame
+# z in [-3, 4] mm, y < 0), >= 0.5 mm from every grip hull that takes part in a self-collision
+# pair (and grip hulls collide only through those pairs).
 PAIR_PRUNE_M = 0.004           # hull gap (mj_geomDistance) kept as a candidate pair; a 1 deg
                                # sweep step moves a point < 3 mm
 PAIR_REACH_PEN_M = 0.003       # sweep poses where two hulls overlap deeper than this are skipped:
@@ -109,6 +128,22 @@ COACD_SEED = 0
 # MuJoCo cameras view along -z; the model's camera site has +z as optical axis.
 CAM_CORRECTION = np.array([0.0, 1.0, 0.0, 0.0])        # 180 deg about x (w, x, y, z)
 CAM_FOVY = 130                                         # = gripette_sim.camera.PINHOLE_FOVY
+
+
+def side_mesh(mesh: str, side: str) -> str:
+    """The `side` hand's name of the right hand's mesh `mesh` (`<x>_r` -> `<x>_l`)."""
+    return mesh[:-2] + "_l" if side == "l" and mesh.endswith("_r") else mesh
+
+
+def hull_key(mesh: str, side: str) -> str:
+    """The `side` hand's hull-set key (hulls.json, `<key>_hull<k>` geoms / meshes / files) of the
+    right hand's mesh `mesh`: `mesh` itself on the right, `<mesh base>_l` on the left."""
+    return mesh if side == "r" else (mesh[:-2] if mesh.endswith("_r") else mesh) + f"_{side}"
+
+
+def hull_meshes(side: str = "r") -> tuple[str, ...]:
+    """The hull-set keys of the `side` hand (HULL_MESHES order; = HULL_MESHES on the right)."""
+    return tuple(hull_key(m, side) for m in HULL_MESHES)
 
 
 def _q_of(R):
@@ -140,15 +175,22 @@ def _fmt(v) -> str:
     return " ".join(f"{x:.7g}" for x in v)
 
 
-def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = None) -> Path:
+def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = None,
+             side: str = "r") -> Path:
     """Write the scene (+ meshes, provenance) to out_dir, rooted at the rig id's scene root
     (names.SCENE_ROOT_IN_GRIP: a fixed pose in the grip link, NOT a model frame, so moving the
-    model's eyes (#42 D1) cannot move it); returns the scene path."""
-    root_pos, root_quat = (np.array(v, float) for v in names.SCENE_ROOT_IN_GRIP[rig_id])
+    model's eyes (#42 D1) cannot move it); returns the scene path. `side` "l": model_dir is the
+    l_grabette export, every name is names.for_side("l")'s (the scene-own ones "_l"-suffixed)
+    and the hulls are the mirrored left ones; "r" (default) is the right scene, unchanged."""
+    sn = names.for_side(side)
+    root_pos, root_quat = (np.array(v, float) for v in sn.scene_root_in_grip[rig_id])
     root_quat = root_quat / np.linalg.norm(root_quat)       # as MuJoCo normalises a site quat
-    root_site = names.SCENE_ROOT_DOC[rig_id]
+    root_site = sn.scene_root_doc[rig_id]
     model_dir, out_dir = Path(model_dir), Path(out_dir)
-    hulls = load_hulls(model_dir)
+    hulls = load_hulls(model_dir, side)
+    pad_hulls, self_hulls = (tuple(hull_key(m, side) for m in ms) for ms in (PAD_HULLS, SELF_HULLS))
+    side_hull_meshes = hull_meshes(side)
+    key_of = {side_mesh(m, side): hull_key(m, side) for m in HULL_MESHES}   # visual mesh -> hull key
     m = mujoco.MjModel.from_xml_path(str(model_dir / "robot.xml"))
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)
@@ -161,12 +203,12 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
         i = m.site(n).id
         return d.site_xpos[i].copy(), _q_of(d.site_xmat[i])
 
-    grip_in_root = _rel(bpose(names.GRIP), _mul(*bpose(names.GRIP), root_pos, root_quat))
-    cam_in_grip = _rel(spose(names.CAMERA_SITE), bpose(names.GRIP))
+    grip_in_root = _rel(bpose(sn.grip), _mul(*bpose(sn.grip), root_pos, root_quat))
+    cam_in_grip = _rel(spose(sn.camera_site), bpose(sn.grip))
     camq = np.zeros(4)
     mujoco.mju_mulQuat(camq, cam_in_grip[1], CAM_CORRECTION)
-    prox_in_grip = _rel(bpose(names.PROXIMAL_BEND), bpose(names.GRIP))
-    dist_in_prox = _rel(bpose(names.DISTAL_LINK), bpose(names.PROXIMAL_BEND))
+    prox_in_grip = _rel(bpose(sn.proximal_bend), bpose(sn.grip))
+    dist_in_prox = _rel(bpose(sn.distal_link), bpose(sn.proximal_bend))
 
     src = ET.parse(model_dir / "robot.xml").getroot()
 
@@ -185,12 +227,13 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
             pos, quat = g.get("pos", "0 0 0"), g.get("quat", "1 0 0 0")
             out.append(f'<geom type="mesh" class="visual" pos="{pos}" quat="{quat}" '
                        f'mesh="{mesh}" material="{mat}"/>')
-            if mesh in HULL_MESHES:
-                cls = "self_collision" if mesh in SELF_HULLS else "collision"
-                extra = f' solref="{PAD_SOLREF}"' if mesh in PAD_HULLS else ""
-                for k in range(hulls[mesh]["hulls"]):
-                    out.append(f'<geom name="{mesh}_hull{k}" type="mesh" class="{cls}" pos="{pos}" '
-                               f'quat="{quat}" mesh="{mesh}_hull{k}"{extra}/>')
+            if mesh in key_of:
+                key = key_of[mesh]
+                cls = "self_collision" if key in self_hulls else "collision"
+                extra = f' solref="{PAD_SOLREF}"' if key in pad_hulls else ""
+                for k in range(hulls[key]["hulls"]):
+                    out.append(f'<geom name="{key}_hull{k}" type="mesh" class="{cls}" pos="{pos}" '
+                               f'quat="{quat}" mesh="{key}_hull{k}"{extra}/>')
         return ("\n" + indent).join(out)
 
     def joint_xml(body_name, joint_name, flip):
@@ -208,26 +251,26 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
         return (f'<site name="{site_name}" pos="{s.get("pos", "0 0 0")}" '
                 f'quat="{s.get("quat", "1 0 0 0")}" group="4"/>')
 
-    gripper = f'''<body name="grabette_root" pos="0.44 -0.142 0.7" quat="0 1 0 0" childclass="grabette">
-      <freejoint name="grabette_freejoint"/>
+    gripper = f'''<body name="{sn.root_body}" pos="0.44 -0.142 0.7" quat="0 1 0 0" childclass="grabette">
+      <freejoint name="{sn.freejoint}"/>
       <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
-      <body name="{names.GRIP}" pos="{_fmt(grip_in_root[0])}" quat="{_fmt(grip_in_root[1])}">
-        {inertial_xml(names.GRIP)}
-        {geoms_xml(names.GRIP, "        ")}
-        {site_xml(names.THUMB_TIP)}
-        {site_xml(names.GRIPPER_CENTER)}
-        {site_xml(names.DCAM_LEFT)}
-        {site_xml(names.DCAM_RIGHT)}
-        <camera name="{names.WRIST_CAMERA}" pos="{_fmt(cam_in_grip[0])}" quat="{_fmt(camq)}" fovy="{CAM_FOVY}"/>
-        <body name="{names.PROXIMAL_BEND}" pos="{_fmt(prox_in_grip[0])}" quat="{_fmt(prox_in_grip[1])}">
-          {joint_xml(names.PROXIMAL_BEND, names.PROXIMAL, flip=True)}
-          {inertial_xml(names.PROXIMAL_BEND)}
-          {geoms_xml(names.PROXIMAL_BEND, "          ")}
-          <body name="{names.DISTAL_LINK}" pos="{_fmt(dist_in_prox[0])}" quat="{_fmt(dist_in_prox[1])}">
-            {joint_xml(names.DISTAL_LINK, names.DISTAL, flip=False)}
-            {inertial_xml(names.DISTAL_LINK)}
-            {geoms_xml(names.DISTAL_LINK, "            ")}
-            {site_xml(names.FINGER_TIP)}
+      <body name="{sn.grip}" pos="{_fmt(grip_in_root[0])}" quat="{_fmt(grip_in_root[1])}">
+        {inertial_xml(sn.grip)}
+        {geoms_xml(sn.grip, "        ")}
+        {site_xml(sn.thumb_tip)}
+        {site_xml(sn.gripper_center)}
+        {site_xml(sn.dcam_left)}
+        {site_xml(sn.dcam_right)}
+        <camera name="{sn.wrist_camera}" pos="{_fmt(cam_in_grip[0])}" quat="{_fmt(camq)}" fovy="{CAM_FOVY}"/>
+        <body name="{sn.proximal_bend}" pos="{_fmt(prox_in_grip[0])}" quat="{_fmt(prox_in_grip[1])}">
+          {joint_xml(sn.proximal_bend, sn.proximal, flip=True)}
+          {inertial_xml(sn.proximal_bend)}
+          {geoms_xml(sn.proximal_bend, "          ")}
+          <body name="{sn.distal_link}" pos="{_fmt(dist_in_prox[0])}" quat="{_fmt(dist_in_prox[1])}">
+            {joint_xml(sn.distal_link, sn.distal, flip=False)}
+            {inertial_xml(sn.distal_link)}
+            {geoms_xml(sn.distal_link, "            ")}
+            {site_xml(sn.finger_tip)}
           </body>
         </body>
       </body>
@@ -236,12 +279,12 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
     # --- splice into a copy of the template (table / cube / lights / mocap / defaults) ---
     tree = ET.parse(TEMPLATE)
     root = tree.getroot()
-    root.set("model", f"grabette_grasp_{rig_id}")
+    root.set("model", f"grabette_grasp_{rig_id}" + ("" if side == "r" else f"_{side}"))
     root.find("compiler").set("meshdir", "meshes")
     old_asset, src_asset = root.find("asset"), src.find("asset")
     keep = [el for el in old_asset if el.tag == "texture"
             or (el.tag == "material" and not el.get("name", "").endswith("_material"))]
-    used = {g.get("mesh") for nm in GRIPPER_BODIES for g in find_body(nm).findall("geom")
+    used = {g.get("mesh") for nm in sn.grabette_links for g in find_body(nm).findall("geom")
             if g.get("class") == "visual"}
     meshes = [el for el in src_asset if el.tag == "mesh" and Path(el.get("file")).stem in used]
     mats = [el for el in src_asset if el.tag == "material"
@@ -250,7 +293,7 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
         old_asset.remove(el)
     for el in keep + meshes + mats:
         old_asset.append(el)
-    hull_files = [f"{mesh}_hull{k}.obj" for mesh in HULL_MESHES for k in range(hulls[mesh]["hulls"])]
+    hull_files = [f"{mesh}_hull{k}.obj" for mesh in side_hull_meshes for k in range(hulls[mesh]["hulls"])]
     for f in hull_files:
         old_asset.append(ET.Element("mesh", {"name": Path(f).stem, "file": f}))
     # self_collision class: like "collision" (group 3, hidden) but in no automatic contact
@@ -265,9 +308,15 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
             break
     else:
         raise ValueError(f"{TEMPLATE}: no grabette_root body")
+    # the template's mocap body and the weld that drags the root after it: the side's names
+    # (unchanged on the right)
+    next(b for b in wb if b.tag == "body" and b.get("name") == "grabette_mocap").set("name", sn.mocap_body)
+    weld = root.find("equality").find("weld")
+    weld.set("body1", sn.mocap_body)
+    weld.set("body2", sn.root_body)
     # the template's finger actuators drive the template's own (unprefixed) joints: renamed to
     # the registry's (Simulation's actuator names = the gripper joint names)
-    template_joint = {"proximal": names.PROXIMAL, "distal": names.DISTAL}
+    template_joint = {"proximal": sn.proximal, "distal": sn.distal}
     for act in root.find("actuator"):
         if act.get("joint") in template_joint:
             new = template_joint[act.get("joint")]
@@ -287,7 +336,7 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
               f"do not edit. See provenance.json. -->\n")
     scene.write_text(header + ET.tostring(root, encoding="unicode") + "\n")
     # finger self-collision pairs, pruned on the compiled scene, then the final write
-    pairs = self_collision_pairs(mujoco.MjModel.from_xml_path(str(scene)), hulls)
+    pairs = self_collision_pairs(mujoco.MjModel.from_xml_path(str(scene)), hulls, side=side)
     contact = ET.SubElement(root, "contact")
     for a, b in pairs:
         ET.SubElement(contact, "pair", {"geom1": a, "geom2": b, "condim": "3", "friction": PAIR_FRICTION})
@@ -302,45 +351,56 @@ def generate(model_dir: Path, rig_id: str, out_dir: Path, urdf: Path | None = No
         "proximal": "hinge flipped: sim proximal = -model proximal (sim closes toward negative)",
         "meshes": sorted(el.get("file") for el in meshes),
         "collision_hulls": {"source": "grabette_simgen/assets/collision_hulls/hulls.json",
-                            "pad_hulls_vs_world": list(PAD_HULLS), "link_hulls_vs_world": list(LINK_HULLS),
-                            "self_hulls": list(SELF_HULLS), "pad_pad_pairs": False, "pad_solref": PAD_SOLREF,
-                            "hulls": {m: hulls[m]["hulls"] for m in HULL_MESHES},
+                            "pad_hulls_vs_world": list(pad_hulls),
+                            "link_hulls_vs_world": [hull_key(m, side) for m in LINK_HULLS],
+                            "self_hulls": list(self_hulls), "pad_pad_pairs": False, "pad_solref": PAD_SOLREF,
+                            "hulls": {m: hulls[m]["hulls"] for m in side_hull_meshes},
                             "self_collision_pairs": len(pairs), "pair_prune_m": PAIR_PRUNE_M},
     }
+    if side != "r":                     # (not on the right: its provenance stays as committed)
+        prov["side"] = side
+    urdf_name = f"grabette_{'right' if side == 'r' else 'left'}.urdf"
     if urdf is not None:
-        shutil.copy2(urdf, out_dir / "grabette_right.urdf")
-        prov["urdf"] = {"file": "grabette_right.urdf", "source": str(urdf),
+        shutil.copy2(urdf, out_dir / urdf_name)
+        prov["urdf"] = {"file": urdf_name, "source": str(urdf),
                         "sha256": hashlib.sha256(Path(urdf).read_bytes()).hexdigest()}
     (out_dir / "provenance.json").write_text(json.dumps(prov, indent=1) + "\n")
     return scene
 
 
-def load_hulls(model_dir: Path) -> dict:
-    """hulls.json's per-mesh entries; an error if a hull set is missing or was decomposed from a
-    mesh file other than model_dir's (stale hulls: rerun with --decompose). A mesh file listed in
-    the entry's `equivalent_sources` (sha256 -> measured distance to the decomposed source, the
-    same surface re-tessellated by a later export; #42 S1 ruling 2) is accepted too."""
+def load_hulls(model_dir: Path, side: str = "r") -> dict:
+    """hulls.json's per-mesh entries; an error if a hull set of the `side` hand (hull_meshes) is
+    missing or was decomposed (mirrored, left) from a mesh file other than model_dir's (stale
+    hulls: rerun with --decompose / --mirror-hulls). A mesh file listed in the entry's
+    `equivalent_sources` (sha256 -> measured distance to the decomposed source, the same surface
+    re-tessellated by a later export; #42 S1 ruling 2) is accepted too."""
     meta = json.loads((HULLS_DIR / "hulls.json").read_text())["meshes"]
-    for mesh in HULL_MESHES:
+    for mr in HULL_MESHES:
+        mesh = side_mesh(mr, side)
         sha = hashlib.sha256((Path(model_dir) / "assets" / f"{mesh}.stl").read_bytes()).hexdigest()
-        e = meta.get(mesh)
+        e = meta.get(hull_key(mr, side))
         if e is None or (e["source_sha256"] != sha and sha not in e.get("equivalent_sources", {})):
             raise ValueError(f"{HULLS_DIR}: no hulls for {mesh}.stl as in {model_dir} (rerun --decompose)")
     return meta
 
 
-def self_collision_pairs(m: mujoco.MjModel, hulls: dict, step_deg: float = 1.0) -> list[tuple[str, str]]:
-    """Hull pairs (distal side x fixed side, SELF_PAIR_SIDES) whose hulls come within
+def self_collision_pairs(m: mujoco.MjModel, hulls: dict, step_deg: float = 1.0,
+                         side: str = "r") -> list[tuple[str, str]]:
+    """Hull pairs (distal side x fixed side, SELF_PAIR_SIDES, of the `side` hand) whose hulls come within
     PAIR_PRUNE_M of each other anywhere in the finger joint ranges (+ 3 deg past each limit),
     on a step_deg grid (bounding-sphere pre-cull, then mj_geomDistance). No pair that can touch is lost
     (a step moves a point by < 3 mm < PAIR_PRUNE_M). Pad vs pad is never a pair (module doc)."""
+    sn = names.for_side(side)
+    pad_hulls = {hull_key(me, side) for me in PAD_HULLS}
+
     def ids(meshes):
-        return [m.geom(f"{me}_hull{k}").id for me in meshes for k in range(hulls[me]["hulls"])]
+        return [m.geom(f"{key}_hull{k}").id for key in (hull_key(x, side) for x in meshes)
+                for k in range(hulls[key]["hulls"])]
     A, B = ids(SELF_PAIR_SIDES[0]), ids(SELF_PAIR_SIDES[1])
-    is_pad = [np.array([m.geom(g).name.rsplit("_hull", 1)[0] in PAD_HULLS for g in side]) for side in (A, B)]
+    is_pad = [np.array([m.geom(g).name.rsplit("_hull", 1)[0] in pad_hulls for g in ab]) for ab in (A, B)]
     pad_pad = is_pad[0][:, None] & is_pad[1][None]
     d = mujoco.MjData(m)
-    jp, jd = m.joint(names.PROXIMAL), m.joint(names.DISTAL)
+    jp, jd = m.joint(sn.proximal), m.joint(sn.distal)
     pad = np.radians(3.0)
     keep = np.zeros((len(A), len(B)), bool)
     for qp in np.arange(jp.range[0] - pad, jp.range[1] + pad + 1e-9, np.radians(step_deg)):
@@ -390,6 +450,68 @@ def decompose(model_dir: Path, threshold: float = COACD_THRESHOLD) -> None:
         "meshes": meta}, indent=1) + "\n")
 
 
+def _meshes_in_grip(model_dir: Path, side: str) -> dict:
+    """mesh -> (4,4) pose of its STL frame in the `side` grip link at q = 0 (MuJoCo FK of the
+    bodies, the visual geoms' XML pos/quat: the STL frame, before MuJoCo's mesh recentring)."""
+    sn = names.for_side(side)
+    m = mujoco.MjModel.from_xml_path(str(Path(model_dir) / "robot.xml"))
+    d = mujoco.MjData(m)
+    mujoco.mj_kinematics(m, d)
+    grip = m.body(sn.grip).id
+    out = {}
+    for b in ET.parse(Path(model_dir) / "robot.xml").getroot().iter("body"):
+        i = m.body(b.get("name")).id
+        p, q = _rel((d.xpos[i].copy(), _q_of(d.xmat[i])), (d.xpos[grip].copy(), _q_of(d.xmat[grip])))
+        for g in b.findall("geom"):
+            if g.get("class") == "visual":
+                gp, gq = _mul(p, q, np.array(g.get("pos", "0 0 0").split(), float),
+                              np.array(g.get("quat", "1 0 0 0").split(), float))
+                R = np.zeros(9)
+                mujoco.mju_quat2Mat(R, gq / np.linalg.norm(gq))
+                T = np.eye(4)
+                T[:3, :3], T[:3, 3] = R.reshape(3, 3), gp
+                out[g.get("mesh")] = T
+    return out
+
+
+def mirror_hulls(r_model_dir: Path, l_model_dir: Path) -> None:
+    """The LEFT hand's hulls (module doc, bottle M1): each right hull of a HULL_MESHES mesh,
+    mirrored across the grip's x = 0 plane at q = 0 into the l_ mesh's STL frame
+    (T = P_l^-1 . diag(-1, 1, 1) . P_r, P = the mesh's STL frame in its grip, _meshes_in_grip),
+    written to HULLS_DIR/<hull_key>_hull<k>.obj (face winding reversed: the map is a reflection) and
+    recorded in hulls.json under the left hull key (source = the l_ STL, mirrored_from, the map).
+    The right hulls must be r_model_dir's (load_hulls); rerun after --decompose (which rewrites
+    hulls.json and every hull file)."""
+    load_hulls(r_model_dir, "r")
+    Pr, Pl = _meshes_in_grip(r_model_dir, "r"), _meshes_in_grip(l_model_dir, "l")
+    path = HULLS_DIR / "hulls.json"
+    doc = json.loads(path.read_text())
+    meta = doc["meshes"]
+    for mr in HULL_MESHES:
+        ml, key = side_mesh(mr, "l"), hull_key(mr, "l")
+        T = np.linalg.inv(Pl[ml]) @ np.diag([-1.0, 1.0, 1.0, 1.0]) @ Pr[mr]
+        for f in HULLS_DIR.glob(f"{key}_hull*.obj"):
+            f.unlink()
+        for k in range(meta[mr]["hulls"]):
+            lines = []
+            for line in (HULLS_DIR / f"{mr}_hull{k}.obj").read_text().splitlines():
+                tag, *v = line.split()
+                if tag == "v":
+                    x, y, z = T[:3, :3] @ np.array(v, float) + T[:3, 3]
+                    lines.append(f"v {x:.9g} {y:.9g} {z:.9g}")
+                elif tag == "f":
+                    lines.append(f"f {v[0]} {v[2]} {v[1]}")
+            (HULLS_DIR / f"{key}_hull{k}.obj").write_text("\n".join(lines) + "\n")
+        src = Path(l_model_dir) / "assets" / f"{ml}.stl"
+        meta[key] = {"source": src.name, "source_sha256": hashlib.sha256(src.read_bytes()).hexdigest(),
+                     "hulls": meta[mr]["hulls"], "mirrored_from": mr,
+                     "mirror_map": [[float(f"{x:.9g}") + 0.0 for x in row] for row in T]}
+    doc["mirror_note"] = ("bottle M1: the *_l entries (left hand, hull_key) are the right hulls mirrored into "
+                          "the l_ meshes' STL frames (gen_floating_scene.mirror_hulls, --mirror-hulls), "
+                          "not a CoACD run")
+    path.write_text(json.dumps(doc, indent=1) + "\n")
+
+
 def _read_stl(path: Path) -> tuple[np.ndarray, np.ndarray]:
     """Binary STL -> (unique vertices, faces)."""
     raw = Path(path).read_bytes()
@@ -402,20 +524,31 @@ def _read_stl(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("model_dir", type=Path, help="grabette_right export (robot.xml + assets/)")
+    ap.add_argument("model_dir", type=Path, help="grabette_right (grabette_left with --side l) export "
+                                                  "(robot.xml + assets/)")
+    ap.add_argument("--side", default="r", choices=names.SIDES, help="the hand of model_dir [r]")
     ap.add_argument("--rig", default="dcam_left", choices=sorted(names.RIG_MODEL_FRAME),
                     help="rig id; the scene is rooted at its scene root (names.SCENE_ROOT_IN_GRIP)")
     ap.add_argument("--out-dir", type=Path, default=None,
-                    help="[default: grabette_simgen/assets/grabette_right_<rig id>]")
+                    help="[default: grabette_simgen/assets/grabette_<right|left>_<rig id>]")
     ap.add_argument("--urdf", type=Path, default=None, help="URDF of the same model, vendored for tests")
     ap.add_argument("--source", default="", help="provenance note (repo, commit) stored in provenance.json")
     ap.add_argument("--decompose", action="store_true",
                     help="first rebuild the CoACD collision hulls (assets/collision_hulls; needs coacd)")
+    ap.add_argument("--mirror-hulls", type=Path, default=None, metavar="R_MODEL_DIR",
+                    help="(--side l) first rebuild the left hulls: the right ones (of the grabette_right "
+                         "export R_MODEL_DIR) mirrored into model_dir's meshes (mirror_hulls)")
     a = ap.parse_args()
     if a.decompose:
+        if a.side != "r":
+            ap.error("--decompose decomposes the right meshes (--side r); the left hulls are --mirror-hulls")
         decompose(a.model_dir)
-    out = a.out_dir or HERE / "assets" / f"grabette_right_{a.rig}"
-    scene = generate(a.model_dir, a.rig, out, a.urdf)
+    if a.mirror_hulls is not None:
+        if a.side != "l":
+            ap.error("--mirror-hulls needs --side l")
+        mirror_hulls(a.mirror_hulls, a.model_dir)
+    out = a.out_dir or HERE / "assets" / f"grabette_{'right' if a.side == 'r' else 'left'}_{a.rig}"
+    scene = generate(a.model_dir, a.rig, out, a.urdf, side=a.side)
     if a.source:
         p = out / "provenance.json"
         d = json.loads(p.read_text())

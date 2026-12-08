@@ -83,7 +83,232 @@
    "source_sha256": "f14ba434010cf30492af4bc5dfe5009342498d306f12cca7919986e14066223b",
    "hulls": 156,
    "threshold": 0.015
+  },
+  "proximal_bend_l": {
+   "source": "proximal_bend_l.stl",
+   "source_sha256": "b137dd074bf8aa78cb79ca746f157e20ba328a148e0fb615f4d2394438f46e12",
+   "hulls": 32,
+   "mirrored_from": "proximal_bend_r",
+   "mirror_map": [
+    [
+     -1.0,
+     0.0,
+     0.0,
+     -0.2000004
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "proximal_shell_l": {
+   "source": "proximal_shell_l.stl",
+   "source_sha256": "acaad22779ecac0981ef2adb868879085b6240f0c53eaa44641c4a73002a7e1a",
+   "hulls": 22,
+   "mirrored_from": "proximal_shell_r",
+   "mirror_map": [
+    [
+     -1.0,
+     0.0,
+     0.0,
+     -0.2000004
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "distal_l": {
+   "source": "distal_l.stl",
+   "source_sha256": "237d4c37a06d9a7e41657792cad22305d8f9d848897b4d5c3cf6e32de604a225",
+   "hulls": 49,
+   "mirrored_from": "distal_r",
+   "mirror_map": [
+    [
+     -1.0,
+     0.0,
+     0.0,
+     -0.2000003
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "pivot_bot_l": {
+   "source": "pivot_bot_l.stl",
+   "source_sha256": "eb60d022d9dc6881b16ef2d072596cb435ac60480baf6f8dfdd08c9b11a708d2",
+   "hulls": 19,
+   "mirrored_from": "pivot_bot_r",
+   "mirror_map": [
+    [
+     -1.0,
+     0.0,
+     0.0,
+     -0.2000004
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "grip_l": {
+   "source": "grip_l.stl",
+   "source_sha256": "ffc7f00fc30362e6ce02d66d5b698d8f6cf11a96f67a50ce5985749e8d3812fd",
+   "hulls": 71,
+   "mirrored_from": "grip_r",
+   "mirror_map": [
+    [
+     -1.0,
+     0.0,
+     0.0,
+     -0.2000004
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "grip_soft_tip_l": {
+   "source": "grip_soft_tip_l.stl",
+   "source_sha256": "35832523196a22e02de1ddcf45c70dcd75707b57544c2608306f816251bf0890",
+   "hulls": 156,
+   "mirrored_from": "grip_soft_tip_r",
+   "mirror_map": [
+    [
+     -1.0,
+     0.0,
+     0.0,
+     -0.2000004
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "distal_soft_tip_l": {
+   "source": "distal_soft_tip.stl",
+   "source_sha256": "f14ba434010cf30492af4bc5dfe5009342498d306f12cca7919986e14066223b",
+   "hulls": 156,
+   "mirrored_from": "distal_soft_tip",
+   "mirror_map": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     -1.0,
+     -0.0484
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
   }
  },
- "equivalent_sources_note": "#42 S1: a re-tessellated export of the same CAD part; the hulls were kept, the distance is vertex to nearest vertex in the body frame (scripts/model_update/hulls_equivalent.py)"
+ "equivalent_sources_note": "#42 S1: a re-tessellated export of the same CAD part; the hulls were kept, the distance is vertex to nearest vertex in the body frame (scripts/model_update/hulls_equivalent.py)",
+ "mirror_note": "bottle M1: the *_l entries (left hand, hull_key) are the right hulls mirrored into the l_ meshes' STL frames (gen_floating_scene.mirror_hulls, --mirror-hulls), not a CoACD run"
 }
