@@ -36,6 +36,7 @@ from grabette_simgen.spec import load_task  # noqa: E402
 DS = Path(sys.argv[1])
 SEEDS = [int(s) for s in sys.argv[2].split(",")] if len(sys.argv) > 2 else [100000, 100001, 100003]
 N_DEMOS = int(sys.argv[3]) if len(sys.argv) > 3 else 3
+OUT_JSON = Path(sys.argv[4]) if len(sys.argv) > 4 else None     # also write the tables here
 TASK = Path(simeval.__file__).parent / "tasks/red_cube_green_tray/task.yaml"
 FPS = simeval.FPS
 VARIANTS = (("exp_a0.3", "exp", 0.3), ("none", "exp", 1.0), ("ff2", "ff2", 0.3))
@@ -78,12 +79,16 @@ def run(env, seed, actions_fn):
     return np.array(Pc), np.array(P), np.array(q), np.array(cmds)
 
 
+def direction(env):
+    """The ramps' unit direction: horizontal, from the start P towards the robot base axis."""
+    d = env.placement.T_world_base[:2, 3] - env.T_wP0[:2, 3]
+    return np.r_[d / np.linalg.norm(d), 0.0]
+
+
 def ramp_actions(v, dist):
     def gen(env):
         T0 = env.T_wP0
-        base = env.placement.T_world_base[:3, 3]
-        d = base[:2] - T0[:2, 3]
-        d = np.r_[d / np.linalg.norm(d), 0.0]          # horizontal, towards the base axis
+        d = direction(env)
         n0, n1 = round(HOLD0 * FPS), round(HOLD1 * FPS)
         s = [0.0] * n0
         if v is None:                                   # a step
@@ -95,7 +100,6 @@ def ramp_actions(v, dist):
             T = T0.copy()
             T[:3, 3] = T0[:3, 3] + si * d
             yield np.r_[simeval.action_from_world(T0, T), 0.0, 0.0]
-        gen.d = d
     return gen
 
 
@@ -137,7 +141,7 @@ for name, mode, alpha in VARIANTS:
         for v in (*SPEEDS, None):
             gen = ramp_actions(v, STEP if v is None else DIST)
             Pc, P, q, cmds = run(env, seed, gen)
-            m = metrics(Pc, P, q, cmds, d=gen.d)
+            m = metrics(Pc, P, q, cmds, d=direction(env))
             rows.append((name, "step 30mm" if v is None else f"ramp {v:.1f} m/s", seed, m))
     for seed in [s for s in SEEDS if s in demo_acts][:N_DEMOS]:
         acts = demo_acts[seed]
@@ -147,12 +151,21 @@ for name, mode, alpha in VARIANTS:
 
 keys = ("lag_ms", "err_mean_mm", "err_p95_mm", "overshoot_mm", "jerk_cmd", "jerk_meas")
 print(f"{'variant':9s} {'reference':15s} " + " ".join(f"{k:>12s}" for k in keys) + "   (mean over seeds)")
+table = []
 for name, _, _ in VARIANTS:
     for ref in (*(f"ramp {v:.1f} m/s" for v in SPEEDS), "step 30mm", "demo replay"):
         ms = [m for n, r, _, m in rows if n == name and r == ref]
         if not ms:
             continue
-        print(f"{name:9s} {ref:15s} " + " ".join(
-            f"{np.mean([m[k] for m in ms if k in m]) if any(k in m for m in ms) else float('nan'):12.1f}"
-            for k in keys))
-print(f"wall {time.time() - t_start:.0f} s, seeds {SEEDS}")
+        mean = {k: float(np.mean([m[k] for m in ms if k in m])) for k in keys if any(k in m for m in ms)}
+        table.append({"variant": name, "reference": ref, **mean})
+        print(f"{name:9s} {ref:15s} " + " ".join(f"{mean.get(k, float('nan')):12.1f}" for k in keys))
+wall = time.time() - t_start
+print(f"wall {wall:.0f} s, seeds {SEEDS}")
+if OUT_JSON is not None:                                 # the tables, traceable (review M8)
+    import json
+    OUT_JSON.write_text(json.dumps({"dataset": str(DS), "seeds": SEEDS, "wall_s": round(wall, 1),
+                                    "mean_over_seeds": table,
+                                    "per_run": [{"variant": n, "reference": r, "seed": s, **m}
+                                                for n, r, s, m in rows]}, indent=1))
+    print("wrote", OUT_JSON)

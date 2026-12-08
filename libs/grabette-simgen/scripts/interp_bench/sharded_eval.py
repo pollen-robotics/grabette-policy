@@ -24,6 +24,8 @@ CODE = ("import sys, torch; _s = torch.set_num_threads; torch.set_num_threads = 
         "from grabette_simgen import simeval_openarm; simeval_openarm.INTERP_ALPHA = float(sys.argv[1]); "
         "print('INTERP_ALPHA', simeval_openarm.INTERP_ALPHA, flush=True); sys.argv = ['simgen', *sys.argv[2:]]; "
         "from grabette_simgen.cli import main; main()")
+if OUT.exists() and any(OUT.iterdir()):
+    sys.exit(f"{OUT} is not empty: refusing to merge into stale episodes (use a new OUT)")
 OUT.mkdir(parents=True, exist_ok=True)
 per = -(-N // SHARDS)
 procs = []
@@ -37,10 +39,16 @@ for k in range(SHARDS):
            "--checkpoint", CKPT, "--episodes", str(n), "--seed0", str(s0), "--video", "0", "--out", str(out),
            "--interp-mode", MODE]
     procs.append((k, subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd="/tmp"), log))
+failed = []
 for k, p, log in procs:
     p.wait()
     log.close()
     print(f"shard {k} exit {p.returncode}", flush=True)
+    if p.returncode != 0:
+        failed.append(k)
+if failed:                         # no merged episodes/ dir: t34_chain will not count this run as done
+    sys.exit(f"shards {failed} failed (see OUT/shard<k>.log): not merging")
+# (per-episode "episode" indexes restart at 0 in every shard: key merged episodes on "seed")
 ep = OUT / "episodes"
 ep.mkdir(exist_ok=True)
 for k, _, _ in procs:
