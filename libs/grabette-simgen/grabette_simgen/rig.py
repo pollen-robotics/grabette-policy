@@ -318,3 +318,10 @@ def episode_devices(raw) -> list:
     table_planes maps them)."""
     _, eps = _episode_files(raw)
     return [md.get("device_id") for _, md, _ in sorted(eps, key=lambda e: e[0].split("/")[0])]
+
+
+def episode_capture_times(raw) -> list:
+    """`sync.capture_started_utc` (ISO 8601, or None) of each recording, in raw-dir order as
+    `episode_devices` (realism_build.session_groups: one asset set per recording session)."""
+    _, eps = _episode_files(raw)
+    return [(md.get("sync") or {}).get("capture_started_utc") for _, md, _ in sorted(eps, key=lambda e: e[0].split("/")[0])]

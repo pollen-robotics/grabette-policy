@@ -203,6 +203,22 @@ def test_check_cli_passes():
     assert "PASS" in res.output
 
 
+def test_check_flags_objects_off_the_visible_table():
+    """An object outside the visible table (a look's table_rect, else task.yaml's table) is a
+    check problem, even when the larger colliding table holds it (grab_coke_can, 2026-12-03)."""
+    from types import SimpleNamespace
+
+    from grabette_simgen.cli import _off_visible_table
+    from grabette_simgen.scene import default_table_rect
+    spec = load_task(RED_CUBE)
+    x0, x1, y0, y1 = default_table_rect(spec)
+    on = SimpleNamespace(poses={"cube": (x0 + 0.1, y0 + 0.1, 0.0), "tray": (x1 - 0.1, y1 - 0.1, 0.0)})
+    assert _off_visible_table(spec, on, None) == []
+    look = {"table_rect": [x0, x1, y0 + 0.3, y1]}          # a smaller visible table
+    out = _off_visible_table(spec, on, look)
+    assert len(out) == 1 and out[0].startswith("'cube'"), out
+
+
 def test_solve_cli_exit_code():
     args = ["solve", str(RED_CUBE), "-n", "2", "--embodiment", "floating"]
     ok = CliRunner().invoke(main, [*args, "--min-rate", "0"])
