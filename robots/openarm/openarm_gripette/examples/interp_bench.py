@@ -238,7 +238,7 @@ def run_bench(args):
             d = R0T @ np.r_[o - prev, 0.0]
             prev = o
             r = stub.SendCartesianDelta(arm_pb2.CartesianDelta(dx=float(d[0]), dy=float(d[1]), dz=float(d[2]),
-                                                               dr6d=[0.0] * 6))
+                                                               dr6d=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]))  # identity
             if not r.success:
                 logger.warning(f"t={tc[-1]:.2f}s command rejected: {r.error}")
             cmd.append(tuple(o))
