@@ -18,7 +18,7 @@ members = ["libs/*", "robots/*/*"]
 # there). Only its base install is used here — no `rpi` extra — for
 # gripette.config.settings (joint limits) in grabette_dataset_tools.grasp_projection.
 # Pinned to a commit: bump it deliberately, together with the proto-sync check.
-gripette = { git = "https://github.com/pollen-robotics/grabette", subdirectory = "packages/gripette", rev = "a209c431ef8f9aa1be09e9fc1bfaf16e3baafca9" }
+gripette = { git = "https://github.com/pollen-robotics/grabette", subdirectory = "packages/gripette", rev = "1a0db7fe5703642120c296a9b1e5333ef240df56" }
 
 # ── Linting ──────────────────────────────────────────────────────────────
 # Same gate as the grabette repo: pyflakes F + pycodestyle E4/E7/E9.
