@@ -21,6 +21,7 @@ import logging
 import math
 import threading
 import time
+import urllib.request
 from collections import deque
 from types import SimpleNamespace
 
@@ -554,6 +555,11 @@ def parse_args():
                    help="Directory to dump the EXACT observations fed to the policy "
                         "(obs_XXXXX.png + state.jsonl, one subdir per episode). Use with "
                         "--num_episodes 1 for a train/deploy distribution check (ood_check.py).")
+    p.add_argument("--extra_camera", nargs="+", default=[], metavar="NAME=URL",
+                   help="Checkpoint camera that no gripette carries, fed as "
+                        "observation.images.NAME from an HTTP MJPEG stream, e.g. "
+                        "casquette=http://<casquette-ip>:8001/api/camera/stream. Frames are "
+                        "resized to the checkpoint's input size. Local sync inference only.")
     p.add_argument("--no_reset", action="store_true",
                    help="Do NOT move the arm at episode start (skip the server Reset). "
                         "Workflow: torque off, place the arm by hand, torque on "
@@ -939,6 +945,70 @@ class CameraStream:
             now = self._history[-1]
             prev = self._history[-2] if len(self._history) >= 2 else now
             return prev, now
+
+    def stop(self):
+        self._stop = True
+
+
+class MjpegCamera:
+    """Latest frame of an HTTP MJPEG stream (multipart/x-mixed-replace), e.g. the
+    casquette's /api/camera/stream, for a checkpoint camera no gripette carries.
+
+    The stream has no capture timestamp, so only the arrival time is gated
+    (same limit as CameraStream): a frozen stream stops the episode."""
+
+    STALE_LIMIT_S = CameraStream.STALE_LIMIT_S
+
+    def __init__(self, url):
+        self._url = url
+        self._lock = threading.Lock()
+        self._latest = None
+        self._last_frame_wall = None
+        self._ready = threading.Event()
+        self._stop = False
+        self._thread = threading.Thread(target=self._reader, daemon=True)
+        self._thread.start()
+
+    def _reader(self):
+        while not self._stop:
+            try:
+                with urllib.request.urlopen(self._url, timeout=5.0) as r:
+                    while not self._stop:
+                        length = None
+                        while True:
+                            line = r.readline()
+                            if not line:
+                                raise ConnectionError("stream closed")
+                            line = line.strip()
+                            if line.lower().startswith(b"content-length:"):
+                                length = int(line.split(b":", 1)[1])
+                            elif not line and length is not None:
+                                break
+                        img_bgr = cv2.imdecode(np.frombuffer(r.read(length), np.uint8), cv2.IMREAD_COLOR)
+                        if img_bgr is None:
+                            continue
+                        with self._lock:
+                            self._latest = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+                            self._last_frame_wall = time.monotonic()
+                        self._ready.set()
+            except Exception as e:  # noqa: BLE001 — stream drop: reconnect
+                if not self._stop:
+                    logger.warning(f"MJPEG stream {self._url} dropped ({e}); reconnecting...")
+                    time.sleep(0.5)
+
+    def get(self, timeout: float = 5.0):
+        if not self._ready.wait(timeout):
+            raise RuntimeError(
+                f"No frame from {self._url} within {timeout:.0f}s. Is the device's camera "
+                "service running? Opening the URL in a browser shows the live stream.")
+        with self._lock:
+            age = time.monotonic() - self._last_frame_wall
+            img = self._latest
+        if age > self.STALE_LIMIT_S:
+            raise RuntimeError(
+                f"MJPEG stream {self._url} FROZEN: newest frame is {age:.1f}s old "
+                f"(limit {self.STALE_LIMIT_S:.0f}s). Refusing to feed a stale image to the policy.")
+        return img
 
     def stop(self):
         self._stop = True
@@ -1499,6 +1569,7 @@ def run_episode(
     remote_img_wh=None,
     remote_frames=2,
     arms=None,
+    extra_cameras=(),
 ) -> dict:
     """Run a single evaluation episode. Returns dict with stats.
 
@@ -1514,7 +1585,10 @@ def run_episode(
     chunk_relative), replacing the single-arm arguments of the same names. Each
     arm's camera is `observation.images.<name>_cam0`, the states concatenate
     in arm order and the action splits into one block per arm. Cartesian
-    deltas with a 2D gripper state per arm."""
+    deltas with a 2D gripper state per arm.
+
+    extra_cameras: (image_key, camera, (h, w)) for checkpoint cameras that are
+    not on an arm (--extra_camera); camera.get() returns an RGB frame."""
     if arms is None:
         arms = [{"name": None, "arm_stub": arm_stub, "gripper_stub": gripper_stub,
                  "camera": camera, "grip_ref": grip_ref, "grip_assist": grip_assist,
@@ -1612,6 +1686,7 @@ def run_episode(
             if arm["prev_ts"] is not None:
                 all_dts.append(frame_ts_ms - arm["prev_ts"])
             arm["prev_ts"] = frame_ts_ms
+        extra_images = [match_image_size(cam.get(), hw) for _key, cam, hw in extra_cameras]
         camera_image = images[0]
         state = np.concatenate(states).astype(np.float32)
         frame_staleness = max(stalenesses)
@@ -1627,6 +1702,10 @@ def run_episode(
             for arm, img in zip(arms, images):
                 suffix = f"_{arm['name']}" if arm["name"] else ""
                 cv2.imwrite(str(dump_dir / f"obs_{step:05d}{suffix}.png"),
+                            cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
+                            [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            for (key, _cam, _hw), img in zip(extra_cameras, extra_images):
+                cv2.imwrite(str(dump_dir / f"obs_{step:05d}_{key.removeprefix('observation.images.')}.png"),
                             cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
                             [cv2.IMWRITE_PNG_COMPRESSION, 1])
             with open(dump_dir / "state.jsonl", "a") as f:
@@ -1654,6 +1733,8 @@ def run_episode(
             for arm, img in zip(arms, images):
                 image_tensor = torch.from_numpy(match_image_size(img, arm["image_hw"])).float() / 255.0
                 batch[arm["image_key"]] = image_tensor.permute(2, 0, 1).contiguous().unsqueeze(0).to(device)
+            for (key, _cam, _hw), img in zip(extra_cameras, extra_images):
+                batch[key] = (torch.from_numpy(img).float() / 255.0).permute(2, 0, 1).contiguous().unsqueeze(0).to(device)
 
         # --- Inference + wallclock-consistent execution ---
         # The training data is 50 fps: one action = the motion of ONE 20 ms
@@ -2344,6 +2425,12 @@ def main():
         raise SystemExit("--policy_addr supports sync mode only (not --async_exec).")
     if remote and args.commit_close is not None:
         raise SystemExit("--commit_close needs a local policy (not --policy_addr).")
+    if args.extra_camera and (remote or args.async_exec):
+        raise SystemExit("--extra_camera needs local sync inference (not --policy_addr or --async_exec).")
+    if any("=" not in v for v in args.extra_camera):
+        raise SystemExit(f"--extra_camera takes NAME=URL (got {args.extra_camera}).")
+    extra_urls = dict(v.split("=", 1) for v in args.extra_camera)
+    extra_specs = []  # (image_key, url, (h, w)), filled once the checkpoint is loaded
 
     # Grasp projection: does this policy emit (strategy, closure) or angles?
     # Getting this wrong is silent in both directions — a closure of 1.0 sent
@@ -2592,6 +2679,21 @@ def main():
                                  "single-arm only; run the sync loop.")
             logger.info(f"Multi-arm checkpoint: arms {arms} (this order for --home_joints "
                         f"and --start_gripper)")
+        arm_keys = ({f"observation.images.{a}_cam0" for a in arms} if arms
+                    else {"observation.images.cam0"})
+        extra_keys = sorted(k for k in policy.config.input_features
+                            if k.startswith("observation.images.") and k not in arm_keys
+                            and "empty_camera" not in k)
+        names = [k.removeprefix("observation.images.") for k in extra_keys]
+        if unknown := sorted(set(extra_urls) - set(names)):
+            raise SystemExit(f"--extra_camera {unknown}: this checkpoint takes no such camera "
+                             f"(besides the arms' it takes {names or 'none'}).")
+        if missing := [n for n in names if n not in extra_urls]:
+            # pi05 runs on with a blank, masked image there, a view the policy never trained on.
+            logger.warning(f"No --extra_camera for {missing}: the policy gets a blank, masked "
+                           f"image instead, e.g. --extra_camera {missing[0]}=http://<host>:8001/api/camera/stream")
+        extra_specs = [(k, extra_urls[n], tuple(policy.config.input_features[k].shape[1:]))
+                       for k, n in zip(extra_keys, names) if n in extra_urls]
         # Cross-check the representation against the checkpoint's own width, so a
         # wrong --chunk_relative fails at load rather than on the arm.
         if chunk_relative is not None and action_dim != 8:
@@ -2668,10 +2770,11 @@ def main():
     # turning the 50 Hz control loop into a ~5 Hz one.
     cameras = [CameraStream(s, gripper_pb2, channel=c)
                for s, c in zip(gripper_stubs, gripper_channels)]
-    for c in cameras:
+    extra_cameras = [(key, MjpegCamera(url), hw) for key, url, hw in extra_specs]
+    for c in cameras + [cam for _k, cam, _hw in extra_cameras]:
         c.get()  # block until the first frame arrives
     camera = cameras[0]
-    logger.info("Camera stream up")
+    logger.info("Camera stream up" + "".join(f" | {k} <- {u}" for k, u, _hw in extra_specs))
 
     # ---- SAFETY: never leave the gripper clamped on exit ----------------
     # The servo holds its last commanded goal, so a run that ends while the
@@ -2719,7 +2822,7 @@ def main():
         _teardown.done = True
         if not getattr(_teardown, "at_home", False):
             _reopen_and_home("on exit")
-        for close in ([c.stop for c in cameras]
+        for close in ([c.stop for c in cameras] + [cam.stop for _k, cam, _hw in extra_cameras]
                       + [c.close for c in arm_channels + gripper_channels]):
             try:
                 close()
@@ -2877,6 +2980,7 @@ def main():
             remote_img_wh=remote_img_wh,
             remote_frames=remote_frames,
             arms=arm_dicts,
+            extra_cameras=extra_cameras,
         )
         for name, a in zip(arms or [None], assists):
             if a is None:

@@ -8,9 +8,12 @@ Needs the `eval` extra (evaluate.py imports lerobot/torch).
 """
 
 import importlib.util
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -89,8 +92,11 @@ class FakeArm:
 class FakeGripper:
     def __init__(self):
         self.goals = []
-        self.SendMotorCommand = SimpleNamespace(
-            future=lambda msg: self.goals.append((msg.motor1_goal, msg.motor2_goal)))
+        self.SendMotorCommand = SimpleNamespace(future=self._future)
+
+    def _future(self, msg):
+        self.goals.append((msg.motor1_goal, msg.motor2_goal))
+        return SimpleNamespace(add_done_callback=lambda _cb: None)
 
 
 class FakeCamera:
@@ -123,11 +129,13 @@ def test_each_arm_gets_its_own_half(ev, remote):
         SuccessStatusRequest=lambda: None)
     grip_pb2 = SimpleNamespace(MotorCommand=lambda motor1_goal, motor2_goal, **_: SimpleNamespace(
         motor1_goal=motor1_goal, motor2_goal=motor2_goal))
+    head = SimpleNamespace(get=lambda: np.full((6, 8, 3), 77, np.uint8))
 
     result = ev.run_episode(
         policy=None if remote else policy, preprocessor=lambda b: b, postprocessor=lambda a: a,
         client=client, remote_k=2, remote_img_wh=(8, 6), remote_frames=1,
         arm_stub=None, gripper_stub=None, camera=None, arms=arms,
+        extra_cameras=() if remote else [("observation.images.casquette", head, (3, 4))],
         arm_pb2=pb2, gripper_pb2=grip_pb2, device=torch.device("cpu"),
         max_steps=3, fps=500.0, success_check_freq=1000, debug=False,
         use_relative_proprio=False, start_pos=None, start_rot=None,
@@ -155,4 +163,32 @@ def test_each_arm_gets_its_own_half(ev, remote):
     assert np.allclose(batch["observation.state"][0].numpy(), want_state, atol=1e-6)
     assert torch.allclose(batch["observation.images.left_cam0"], torch.tensor(10 / 255))
     assert torch.allclose(batch["observation.images.right_cam0"], torch.tensor(200 / 255))
+    assert batch["observation.images.casquette"].shape == (1, 3, 3, 4)
+    assert torch.allclose(batch["observation.images.casquette"], torch.tensor(77 / 255))
     assert batch["task"] == "open the grey bottle"
+
+
+def test_mjpeg_camera_reads_latest_frame(ev):
+    jpeg = cv2.imencode(".jpg", np.full((6, 8, 3), (0, 0, 255), np.uint8))[1].tobytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.end_headers()
+            for _ in range(50):
+                self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n"
+                                 + f"Content-Length: {len(jpeg)}\r\n\r\n".encode() + jpeg + b"\r\n")
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    cam = ev.MjpegCamera(f"http://127.0.0.1:{server.server_address[1]}/api/camera/stream")
+    try:
+        img = cam.get(timeout=5.0)
+        assert img.shape == (6, 8, 3) and img[..., 0].mean() > 200  # BGR red -> RGB channel 0
+    finally:
+        cam.stop()
+        server.shutdown()
