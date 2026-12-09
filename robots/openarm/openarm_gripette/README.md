@@ -26,7 +26,7 @@ openarm_gripette/
     ├── set_gripper_pose.py          # gripette gRPC test
     ├── view_camera.py               # gripette camera stream test
     ├── cartesian_sinusoid.py        # sinusoid delta demo
-    ├── interp_bench.py              # exp vs ff2 interpolator bench (lag, overshoot, run-on, jitter)
+    ├── interp_bench.py              # exp vs ff2 interpolator bench: square at home (lag, corner overshoot, run-on)
     └── cartesian_square.py          # square-trajectory smoke test (do this BEFORE any policy run)
 ```
 
