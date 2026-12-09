@@ -55,7 +55,10 @@ closes then re-opens; a close with no re-opening is pick only (`ground` keeps ~0
      `mesh`: `source: generate` is not implemented, so stop and ask.
    - `detect: {method: color}` works for **boxes only**. Without `detect:`, the object pose is
      the midpoint of the fingertips at the grasp (~2 cm, DECISIONS §2): the sim then grasps at
-     the fingertips by construction. If the real grasp (step 1) is deeper, stop and ask.
+     the fingertips by construction. If the real grasp (step 1) is deeper, stop and ask. A
+     task-local fix exists: `tasks/grab_coke_can/ground_pick.py` (`housing_fit`) moves the
+     object, at the contact-frame hand pose, against the housing and the distal (see "Deep
+     grasps" below).
    - `placement`: `from_grounding` (object_pose for the moved object, target_pose for the target).
    - `solver`: `pick` then `place`. `success`: `inside` or `on_top`, plus `released` and `settled`.
    - `textures: none` until step 4.
@@ -108,6 +111,22 @@ co-training anchor. So aim for the real scene, but never block on it:
 REPORT says which level was reached. Below level 1, recommend to the operator a mapping episode at
 the start of the next sessions (objects removed, a slow sweep of the table from 30-40 cm, then a
 slow turn on the spot); do not wait for it.
+
+## Deep grasps (object against the housing)
+
+Learnt on `grab_coke_can` (66 mm rigid can, REPORT.md there):
+- **Check the fit before generating.** At the real held angles, the rigid can did not fit
+  against the housing in the sim gripper: worst penetration p50 3.7 mm (rigid housing and links
+  ~3 mm). Measure this first. If it does not fit, stop and report the penetration; do not tune
+  around it. The operator then chose to open the fingers by the smallest offset that fits
+  (`housing_fit` records it per episode); episodes with no fit are excluded.
+- **Sim limits** (engine, not task fixes): the housing hulls (`grip_r`) do not collide with task
+  objects, so nothing in sim stops an object pushed into the palm; the pads are rigid, so the
+  sim holds ~0.2 rad under the real proximal angle. Report held angles sim vs real.
+- **Expect the style pool to drop.** Deeper, the object is hit by the distal tip during the
+  approach and tips over (can: 75 -> 12 styles). Trace a failing style before changing anything.
+- A fingertip grasp had passed solve and conversion (10/10 one close): only the grasp sheet
+  showed it was the wrong grasp.
 
 ## Rules
 
