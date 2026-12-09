@@ -252,7 +252,8 @@ def ground(clean_root: Path, raw_repo: str, orig_root: Path, out: Path, cache_di
 @main.command("style-pool")
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.option("--seeds", default=5, show_default=True,
-              help="Grounded scenes (seeds 0..SEEDS-1) each real style is tried on.")
+              help="Grounded scenes each real style is tried on: the SEEDS nearest its demo's "
+                   "geometry (where generation pairs it).")
 @click.option("--min-success", default=None, type=int,
               help="Keep a style with at least this many successes [default: all SEEDS].")
 @click.option("--embodiment", type=click.Choice(sorted(MIN_RATE)), default="floating",

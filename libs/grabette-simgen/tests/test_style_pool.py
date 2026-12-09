@@ -123,6 +123,27 @@ def test_style_pool_cli(tmp_path):
     assert sorted(loaded.demo_paths) == sorted(d["episodes"])
 
 
+def test_sweep_uses_nearest_scenes(monkeypatch):
+    """Each style is swept on the scenes nearest its demo (where nearest_styles pairs it),
+    with the next nearest as spares, not on the same seeds 0..n-1 for every style."""
+    import grabette_simgen.style_pool as sp
+    from grabette_simgen.sampling import nearest_scenes, sample_scene
+    jobs = []
+    monkeypatch.setattr(sp, "demo_paths", lambda g: {e["episode"]: None for e in g.episodes})
+    monkeypatch.setattr(sp, "_sweep_one", lambda job: jobs.append(job) or {})
+    import grabette_simgen.pool as pool
+    monkeypatch.setattr(pool, "limit_process", lambda n: None)
+    sp.sweep(RED_CUBE, 2, candidates=12)
+    spec = load_task(RED_CUBE)
+    g = load_grounding(RED_CUBE, spec, pool=False)
+    scenes = {s: sample_scene(spec, g, np.random.default_rng(s)) for s in range(12)}
+    assert len(jobs) == len(g.episodes)
+    for (_, _, i, seeds, _, spares) in jobs[:10]:
+        near = nearest_scenes(g.episodes[i], scenes, spec)
+        assert seeds == near[:2] and spares == near[2:6]
+    assert len({tuple(j[3]) for j in jobs}) > 1                 # not the same seeds for all
+
+
 def test_committed_pool_has_demo_paths():
     """Every committed pool style has its demo hand path: increasing times from frame 0 at
     ~PATH_HZ, the ordered key frame times among them, one pose row per time; the file stays

@@ -178,36 +178,76 @@ def _wrap(a: float, period: float) -> float:
 def _geometry(start_T_L, obj_pose, tgt_pose, obj_period: float | None, tgt_period: float):
     """Scene geometry used to pair a style with a scene (Task 10f): (start -> object
     vector (3,), object -> target xy vector (2,), object yaw and target yaw relative to
-    the start heading (rad; the object's taken modulo its yaw period, None = any))."""
+    the start heading (rad; the object's taken modulo its yaw period, None = any)).
+    tgt_pose None (no grounded target): the two target terms are None."""
     S = np.asarray(start_T_L, dtype=float)
     heading = math.atan2(S[1, 2], S[0, 2])                      # optical axis on the table
     v1 = np.array([obj_pose[0], obj_pose[1], 0.0]) - S[:3, 3]
+    if tgt_pose is None:
+        return v1, None, None if obj_period is None else obj_pose[2] - heading, None
     v2 = np.subtract(tgt_pose[:2], obj_pose[:2])
     return v1, v2, None if obj_period is None else obj_pose[2] - heading, tgt_pose[2] - heading
 
 
-def nearest_styles(grounding, idx, scene, spec, k: int = PAIR_K) -> list[int]:
-    """The k positions of `idx` (grounding episodes) whose demo geometry (`_geometry`:
-    start -> object, object -> target, relative yaws, the yaws weighted PAIR_YAW_M m per
-    rad, wrapped modulo the object / target yaw periods) is nearest the scene's."""
+def _pairing(spec):
+    """(geometry of a scene, geometry of a grounding episode, squared distance) used to pair
+    styles and scenes, or None when the spec grounds no object. Distance: start -> object,
+    object -> target, relative yaws weighted PAIR_YAW_M m per rad and wrapped modulo the
+    object / target yaw periods; the target terms are dropped when no target is grounded
+    (a pick-only task, e.g. grab_coke_can: the style then still matches the object's side)."""
     from .grounding import grounded_object, grounded_target
     from .localize import tray_period
     from .skills import _yaw_symmetry
     oname, ospec = grounded_object(spec)
     tname, tspec = grounded_target(spec)
-    if oname is None or tname is None:             # nothing grounded to compare
-        return list(idx)
-    op, tp =_yaw_symmetry(ospec), tray_period(tspec)
-    ref = _geometry(scene.start_T_L, scene.poses[oname], scene.poses[tname], op, tp)
+    if oname is None:                              # nothing grounded to compare
+        return None
+    op = _yaw_symmetry(ospec)
+    tp = None if tname is None else tray_period(tspec)
 
-    def dist(e):
-        g = _geometry(e["start_T_L"], e["object_pose_L"], e["target_pose_L"], op, tp)
-        d2 = np.sum((g[0] - ref[0]) ** 2) + np.sum((g[1] - ref[1]) ** 2)
+    def of_scene(scene):
+        return _geometry(scene.start_T_L, scene.poses[oname],
+                         None if tname is None else scene.poses[tname], op, tp)
+
+    def of_episode(e):
+        return _geometry(e["start_T_L"], e["object_pose_L"],
+                         None if tname is None else e["target_pose_L"], op, tp)
+
+    def dist(a, b):
+        d2 = np.sum((a[0] - b[0]) ** 2)              # (terms in the pre-pick-only order)
+        if tp is not None:
+            d2 = d2 + np.sum((a[1] - b[1]) ** 2)
         if op is not None:
-            d2 += (PAIR_YAW_M * _wrap(g[2] - ref[2], op)) ** 2
-        return d2 + (PAIR_YAW_M * _wrap(g[3] - ref[3], tp)) ** 2
+            d2 += (PAIR_YAW_M * _wrap(a[2] - b[2], op)) ** 2
+        if tp is not None:
+            d2 += (PAIR_YAW_M * _wrap(a[3] - b[3], tp)) ** 2
+        return d2
 
-    return sorted(idx, key=lambda i: dist(grounding.episodes[i]))[:k]
+    return of_scene, of_episode, dist
+
+
+def nearest_styles(grounding, idx, scene, spec, k: int = PAIR_K) -> list[int]:
+    """The k positions of `idx` (grounding episodes) whose demo geometry (`_pairing`) is
+    nearest the scene's; all of `idx` when the spec grounds no object."""
+    p = _pairing(spec)
+    if p is None:
+        return list(idx)
+    of_scene, of_episode, dist = p
+    ref = of_scene(scene)
+    return sorted(idx, key=lambda i: dist(of_episode(grounding.episodes[i]), ref))[:k]
+
+
+def nearest_scenes(e: dict, scenes: dict, spec) -> list:
+    """The keys of `scenes` ({seed: SceneSample}) sorted by how near their geometry is to
+    grounding episode e's (`_pairing`, ties by key): the scenes `nearest_styles` would pair
+    with e's style (the style-pool sweep tests each style there). Unsorted keys when the
+    spec grounds no object."""
+    p = _pairing(spec)
+    if p is None:
+        return sorted(scenes)
+    of_scene, of_episode, dist = p
+    ref = of_episode(e)
+    return sorted(scenes, key=lambda s: (dist(of_scene(scenes[s]), ref), s))
 
 
 def sample_style(grounding, rng: np.random.Generator, scene: SceneSample | None = None,

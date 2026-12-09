@@ -2,8 +2,12 @@
 
 Some real styles fail in sim (e.g. flatter grasps the all-geometry table
 clearance lifts above the cube). The sweep runs each grounding episode's style
-(no jitter) on the grounded scenes of seeds 0..seeds-1 and keeps the episodes
-with at least `min_success` successes. The result, `style_pool.json` next to
+(no jitter) on the `seeds` grounded scenes (among seeds 0..MATCH_CANDIDATES-1) whose
+geometry is nearest its demo's (`sampling.nearest_scenes`): where generation's pairing
+(`sampling.nearest_styles`) uses it. It keeps the episodes with at least `min_success`
+successes. (Before: the same seeds 0..seeds-1 for every style; on grab_coke_can, 3 of
+those 5 scenes had the can on the right, and no left-can style was kept: 0/68 vs 29/68
+on matched scenes.) The result, `style_pool.json` next to
 the grounding file, is loaded by `grounding.load_grounding`, which checks its
 recorded grounding sha256 (error) and spec hash (warning).
 
@@ -35,6 +39,10 @@ ONSET_ANGLE_DEG = 3.0
 # 3 deg the demo hand already moves at p50 0.18 m/s there; at 3 mm / 1 deg, p50 0.04 m/s.
 LIFTOFF_DIST = 0.003     # m
 LIFTOFF_ANGLE_DEG = 1.0
+# Candidate scenes (seeds 0..MATCH_CANDIDATES-1) the sweep picks each style's nearest
+# scenes from. grab_coke_can, 300: the 5 nearest scenes of every one of its 126 styles are
+# on the side of its demo (start -> can bearing).
+MATCH_CANDIDATES = 300
 
 
 def reach_end(x: np.ndarray, kc: int, pregrasp_dist: float) -> int:
@@ -98,23 +106,23 @@ def demo_paths(g: Grounding, clean_root: Path | None = None) -> dict[int, dict]:
 
 
 def _sweep_one(args) -> dict:
-    """(task dir, embodiment, grounding position, seeds, demo path) -> per-run
+    """(task dir, embodiment, grounding position, seeds, demo path, spare seeds) -> per-run
     results of that style. With spec.arm_reachable (Task 24) a draw no OpenArm placement
     reaches (or, Task 25, whose reaching placements all collide) is rejected (listed in
-    "unreachable" with its cause) and redrawn with the next seed after the
-    last one, as generation does (at most 2 x len(seeds) redraws)."""
+    "unreachable" with its cause) and redrawn with the next spare seed (the next nearest
+    scenes, see `sweep`; at most len(spares) redraws)."""
     from .embodiments import get_embodiment
     from .grounding import load_grounding
     from .runner import ARM_REJECTS, run_episode
     from .spec import load_task
-    task, embodiment, i, seeds, path = args
+    task, embodiment, i, seeds, path, spares = args
     spec = load_task(task)
     g = load_grounding(task, spec, pool=False)
     e = g.episodes[i]
     emb = get_embodiment(embodiment, rig=g.rig)        # the grounding's recording rig
     style = episode_style(e, path=path)
     runs, unreachable = [], []
-    extra = iter(range(max(seeds) + 1, max(seeds) + 1 + 2 * len(seeds)))
+    extra = iter(spares)
     todo = list(seeds)
     while todo:
         seed = todo.pop(0)
@@ -131,13 +139,24 @@ def _sweep_one(args) -> dict:
             "seeds": list(seeds), "unreachable": unreachable}
 
 
-def sweep(task: Path, seeds: int, embodiment: str = "floating", workers: int = 1) -> list[dict]:
-    """Per grounding episode: its style (with its demo path) runs on seeds 0..seeds-1."""
+def sweep(task: Path, seeds: int, embodiment: str = "floating", workers: int = 1,
+          candidates: int = MATCH_CANDIDATES) -> list[dict]:
+    """Per grounding episode: its style (with its demo path) runs on the `seeds` scenes of
+    seeds 0..candidates-1 nearest its demo's geometry (`nearest_scenes`); the next 2 x seeds
+    nearest are its spares (redraws after an arm rejection)."""
+    from .grounding import load_grounding
+    from .sampling import nearest_scenes, sample_scene
     from .spec import load_task
-    g = Grounding.from_json(grounding_path(task, load_task(task)))
+    spec = load_task(task)
+    g = load_grounding(task, spec, pool=False)
+    # the scene of a seed is the first draw of its rng (runner.sample_episode)
+    scenes = {s: sample_scene(spec, g, np.random.default_rng(s)) for s in range(candidates)}
     paths = demo_paths(g)
-    jobs = [(Path(task), embodiment, i, list(range(seeds)), paths[e["episode"]])
-            for i, e in enumerate(g.episodes)]
+    jobs = []
+    for i, e in enumerate(g.episodes):
+        near = nearest_scenes(e, scenes, spec)
+        jobs.append((Path(task), embodiment, i, near[:seeds], paths[e["episode"]],
+                     near[seeds:3 * seeds]))
     if workers <= 1:
         from .pool import limit_process
         limit_process(1)                       # serial: same caps as a worker
@@ -162,10 +181,12 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "command": f"simgen style-pool {Path(task).name} --seeds {len(seeds)} "
                    f"--min-success {min_success} --embodiment {embodiment}",
         "criterion": f"the episode's style (no jitter) succeeds on >= {min_success} of the "
-                     f"grounded scenes of seeds {seeds[0]}-{seeds[-1]} ({embodiment})"
+                     f"{len(seeds)} grounded scenes (among seeds 0-{MATCH_CANDIDATES - 1}) whose "
+                     f"geometry is nearest its demo's (sampling.nearest_scenes; per_style_seeds) "
+                     f"({embodiment})"
                      + (f"; with the arm_reachable filter, a draw no OpenArm placement reaches (or, with "
                         f"the arm_collision_gate, whose reaching placements all collide) is "
-                        f"redrawn with the next seeds after {seeds[-1]} (at most {2 * len(seeds)} "
+                        f"redrawn with the next nearest scenes (at most {2 * len(seeds)} "
                         f"redraws per style), so the scenes are the first {len(seeds)} reachable ones; "
                         f"per_style_ok = successes / {len(seeds)} requested runs (user decision "
                         f"2026-12-02: a style left with fewer reachable runs is dropped, pool "
@@ -176,11 +197,12 @@ def write_pool(task: Path, rows: list[dict], min_success: int, embodiment: str) 
         "kept": len(keep), "total": len(rows),
         "kept_low_distal": sum(e in low for e in keep), "total_low_distal": len(low),
         "per_style_ok": {str(ep): f"{k}/{len(seeds)}" for ep, k in n_ok.items()},
+        "per_style_seeds": {str(r["episode"]): [x["seed"] for x in r["runs"]] for r in rows},
         **({"unreachable_redrawn": {"what": "draws no OpenArm placement reaches (spec arm_reachable; cause "
                                             "unreachable_arm) or whose reaching placements all collide (spec "
                                             "arm_collision_gate; cause arm_collision; "
-                                            "arm_reach.py): rejected, redrawn with the next seeds after "
-                                            f"{seeds[-1]}", "per_style": unreachable}}
+                                            "arm_reach.py): rejected, redrawn with the next nearest "
+                                            "scenes", "per_style": unreachable}}
            if unreachable else {}),
         "demo_paths": f"per kept episode: the demo's root poses in L at {PATH_HZ} Hz from frame 0 "
                       f"to its end (t (s), pose = x y z rotvec), with its key frame times: motion "
