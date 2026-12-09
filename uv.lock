@@ -1344,7 +1344,7 @@ test = [
 requires-dist = [
     { name = "click" },
     { name = "grabette-chunkrel", editable = "libs/grabette-chunkrel" },
-    { name = "gripette", git = "https://github.com/pollen-robotics/grabette?subdirectory=packages%2Fgripette&rev=a209c431ef8f9aa1be09e9fc1bfaf16e3baafca9" },
+    { name = "gripette", git = "https://github.com/pollen-robotics/grabette?subdirectory=packages%2Fgripette&rev=1a0db7fe5703642120c296a9b1e5333ef240df56" },
     { name = "huggingface-hub" },
     { name = "lerobot", extras = ["dataset"], marker = "python_full_version >= '3.12'", specifier = ">=0.6.1,<0.7.0" },
     { name = "numpy" },
@@ -1400,7 +1400,7 @@ provides-extras = ["eval", "test"]
 [[package]]
 name = "gripette"
 version = "0.1.0"
-source = { git = "https://github.com/pollen-robotics/grabette?subdirectory=packages%2Fgripette&rev=a209c431ef8f9aa1be09e9fc1bfaf16e3baafca9#a209c431ef8f9aa1be09e9fc1bfaf16e3baafca9" }
+source = { git = "https://github.com/pollen-robotics/grabette?subdirectory=packages%2Fgripette&rev=1a0db7fe5703642120c296a9b1e5333ef240df56#1a0db7fe5703642120c296a9b1e5333ef240df56" }
 dependencies = [
     { name = "cryptography" },
     { name = "grpcio" },

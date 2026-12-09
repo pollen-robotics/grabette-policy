@@ -2,8 +2,13 @@ syntax = "proto3";
 package gripette;
 
 service GripperService {
-  // Server-streaming: 10Hz camera frames + motor positions
+  // Server-streaming: every captured frame (GRIPPER_STREAM_HZ) + motor state.
+  // A reader slower than that rate falls behind: unread frames queue in
+  // gRPC's buffers (seconds of lag). For inference, poll GetLatestFrame.
   rpc StreamState (StreamRequest) returns (stream GripperFrame);
+  // Unary: the newest captured frame, returned at once. Polling it at your
+  // own pace never lags; compare `sequence` to skip a frame already seen.
+  rpc GetLatestFrame (LatestFrameRequest) returns (GripperFrame);
   // Unary: send goal positions to motors
   rpc SendMotorCommand (MotorCommand) returns (MotorCommandResponse);
   // Unary: read motor positions (lightweight, no camera)
@@ -12,15 +17,37 @@ service GripperService {
   rpc SetTorque (TorqueCommand) returns (TorqueResponse);
   // Unary: health check
   rpc Ping (PingRequest) returns (PingResponse);
+  // Unary: zero calibration only. Re-centre each servo's own zero (EEPROM
+  // offset) on the current pose, which must be fully open, so the closing
+  // travel never crosses the encoder's 0/4095 seam. Turns torque off. The
+  // GRIPPER_MOTOR*_OFFSET values must be recalibrated right after and the
+  // service restarted; until then goals and torque-on are refused.
+  rpc CenterServos (CenterServosRequest) returns (CenterServosResponse);
+}
+
+message CenterServosRequest {}
+
+message CenterServosResponse {
+  bool success = 1;
+  string error = 2;
+  bool changed = 3;                    // false: already centred, nothing written
+  repeated int32 old_offset_steps = 4; // per motor, servo offset before
+  repeated int32 new_offset_steps = 5; // per motor, servo offset after
 }
 
 message StreamRequest {}
 
+message LatestFrameRequest {}
+
 message GripperFrame {
   bytes jpeg_data = 1;
   MotorState motor_state = 2;
-  double timestamp_ms = 3;       // monotonic, ms since server start
-  uint64 sequence = 4;
+  // When the frame was exposed (libcamera SensorTimestamp), in ms on the
+  // service clock (monotonic, since server start; same clock as Ping's
+  // uptime). motor_state is read just after the frame arrives, i.e. a few
+  // tens of ms later.
+  double timestamp_ms = 3;
+  uint64 sequence = 4;           // per captured frame, shared by all clients
 }
 
 message MotorState {

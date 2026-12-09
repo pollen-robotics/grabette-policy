@@ -722,18 +722,11 @@ class CameraStream:
     # reader thread and pause frame fetching while they do (~3 round trips).
     CLOCK_OFFSET_REFRESH_S = 30.0
 
-    def __init__(self, gripper_stub, gripper_pb2, channel=None):
+    def __init__(self, gripper_stub, gripper_pb2):
         self._stub = gripper_stub
         self._pb2 = gripper_pb2
-        # GetLatestFrame is bound by name: this repo's gripper.proto is pinned
-        # to a grabette commit without it (proto-sync CI job). Its request is
-        # empty, like StreamRequest, so both serialize to the same bytes.
-        # TODO: use the generated stub method once the pin includes it.
-        self._get_latest = (channel.unary_unary(
-            "/gripette.GripperService/GetLatestFrame",
-            request_serializer=gripper_pb2.StreamRequest.SerializeToString,
-            response_deserializer=gripper_pb2.GripperFrame.FromString,
-        ) if channel is not None else None)
+        # Cleared on the first UNIMPLEMENTED answer: StreamState fallback.
+        self._use_latest = True
         self._lock = threading.Lock()
         self._latest = None
         self._latest_sequence = None  # server sequence of self._latest
@@ -757,18 +750,17 @@ class CameraStream:
     def _reader(self):
         while not self._stop:
             try:
-                if self._get_latest is not None:
+                if self._use_latest:
                     self._poll_latest()
                 else:
                     self._read_stream()
             except grpc.RpcError as e:
-                if (self._get_latest is not None
-                        and e.code() == grpc.StatusCode.UNIMPLEMENTED):
+                if self._use_latest and e.code() == grpc.StatusCode.UNIMPLEMENTED:
                     logger.warning(
                         "This gripette service has no GetLatestFrame (simulator or "
                         "older gripette): falling back to StreamState, whose "
                         "frames fall seconds behind on a slow network.")
-                    self._get_latest = None
+                    self._use_latest = False
                 elif not self._stop:
                     logger.warning(f"Camera stream dropped ({e}); reconnecting...")
                     time.sleep(0.2)
@@ -781,7 +773,7 @@ class CameraStream:
         """Ask for the newest frame as soon as the previous one is in."""
         while not self._stop:
             self._refresh_clock_offset()
-            frame = self._get_latest(self._pb2.StreamRequest(), timeout=1.0)
+            frame = self._stub.GetLatestFrame(self._pb2.LatestFrameRequest(), timeout=1.0)
             if frame.sequence == self._latest_sequence:
                 # Asked faster than the camera produces: wait a bit.
                 time.sleep(0.005)
@@ -2555,7 +2547,7 @@ def main():
     # Persistent camera stream: opened ONCE for the whole run. Opening a fresh
     # gRPC stream per observation blocked ~200 ms/step (measured), silently
     # turning the 50 Hz control loop into a ~5 Hz one.
-    camera = CameraStream(gripper_stub, gripper_pb2, channel=gripper_channel)
+    camera = CameraStream(gripper_stub, gripper_pb2)
     camera.get()  # block until the first frame arrives
     logger.info("Camera stream up")
 

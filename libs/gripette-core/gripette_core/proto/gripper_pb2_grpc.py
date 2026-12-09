@@ -39,6 +39,11 @@ class GripperServiceStub:
                 request_serializer=gripper__pb2.StreamRequest.SerializeToString,
                 response_deserializer=gripper__pb2.GripperFrame.FromString,
                 _registered_method=True)
+        self.GetLatestFrame = channel.unary_unary(
+                '/gripette.GripperService/GetLatestFrame',
+                request_serializer=gripper__pb2.LatestFrameRequest.SerializeToString,
+                response_deserializer=gripper__pb2.GripperFrame.FromString,
+                _registered_method=True)
         self.SendMotorCommand = channel.unary_unary(
                 '/gripette.GripperService/SendMotorCommand',
                 request_serializer=gripper__pb2.MotorCommand.SerializeToString,
@@ -59,13 +64,28 @@ class GripperServiceStub:
                 request_serializer=gripper__pb2.PingRequest.SerializeToString,
                 response_deserializer=gripper__pb2.PingResponse.FromString,
                 _registered_method=True)
+        self.CenterServos = channel.unary_unary(
+                '/gripette.GripperService/CenterServos',
+                request_serializer=gripper__pb2.CenterServosRequest.SerializeToString,
+                response_deserializer=gripper__pb2.CenterServosResponse.FromString,
+                _registered_method=True)
 
 
 class GripperServiceServicer:
     """Missing associated documentation comment in .proto file."""
 
     def StreamState(self, request, context):
-        """Server-streaming: 10Hz camera frames + motor positions
+        """Server-streaming: every captured frame (GRIPPER_STREAM_HZ) + motor state.
+        A reader slower than that rate falls behind: unread frames queue in
+        gRPC's buffers (seconds of lag). For inference, poll GetLatestFrame.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetLatestFrame(self, request, context):
+        """Unary: the newest captured frame, returned at once. Polling it at your
+        own pace never lags; compare `sequence` to skip a frame already seen.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -99,12 +119,28 @@ class GripperServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def CenterServos(self, request, context):
+        """Unary: zero calibration only. Re-centre each servo's own zero (EEPROM
+        offset) on the current pose, which must be fully open, so the closing
+        travel never crosses the encoder's 0/4095 seam. Turns torque off. The
+        GRIPPER_MOTOR*_OFFSET values must be recalibrated right after and the
+        service restarted; until then goals and torque-on are refused.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_GripperServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'StreamState': grpc.unary_stream_rpc_method_handler(
                     servicer.StreamState,
                     request_deserializer=gripper__pb2.StreamRequest.FromString,
+                    response_serializer=gripper__pb2.GripperFrame.SerializeToString,
+            ),
+            'GetLatestFrame': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetLatestFrame,
+                    request_deserializer=gripper__pb2.LatestFrameRequest.FromString,
                     response_serializer=gripper__pb2.GripperFrame.SerializeToString,
             ),
             'SendMotorCommand': grpc.unary_unary_rpc_method_handler(
@@ -126,6 +162,11 @@ def add_GripperServiceServicer_to_server(servicer, server):
                     servicer.Ping,
                     request_deserializer=gripper__pb2.PingRequest.FromString,
                     response_serializer=gripper__pb2.PingResponse.SerializeToString,
+            ),
+            'CenterServos': grpc.unary_unary_rpc_method_handler(
+                    servicer.CenterServos,
+                    request_deserializer=gripper__pb2.CenterServosRequest.FromString,
+                    response_serializer=gripper__pb2.CenterServosResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -154,6 +195,33 @@ class GripperService:
             target,
             '/gripette.GripperService/StreamState',
             gripper__pb2.StreamRequest.SerializeToString,
+            gripper__pb2.GripperFrame.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetLatestFrame(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/gripette.GripperService/GetLatestFrame',
+            gripper__pb2.LatestFrameRequest.SerializeToString,
             gripper__pb2.GripperFrame.FromString,
             options,
             channel_credentials,
@@ -263,6 +331,33 @@ class GripperService:
             '/gripette.GripperService/Ping',
             gripper__pb2.PingRequest.SerializeToString,
             gripper__pb2.PingResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CenterServos(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/gripette.GripperService/CenterServos',
+            gripper__pb2.CenterServosRequest.SerializeToString,
+            gripper__pb2.CenterServosResponse.FromString,
             options,
             channel_credentials,
             insecure,

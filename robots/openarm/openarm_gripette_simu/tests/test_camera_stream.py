@@ -5,8 +5,8 @@ has it, falls back to StreamState when it does not (simulator, older
 gripette), and refuses a frame that ARRIVES but is old (a backlog), which the
 arrival-time freeze check alone cannot see.
 
-The fake service is registered by method name, so it can offer GetLatestFrame
-although this repo's gripper.proto (pinned to grabette) does not declare it.
+The fake service is registered method by method, so one instance can leave
+GetLatestFrame out (what the simulator and older gripettes look like).
 
 Needs the `eval` extra (evaluate.py imports lerobot/torch).
 """
@@ -62,7 +62,7 @@ class FakeGripette:
         if with_get_latest:
             handlers["GetLatestFrame"] = grpc.unary_unary_rpc_method_handler(
                 self.get_latest_frame,
-                request_deserializer=gripper_pb2.StreamRequest.FromString,
+                request_deserializer=gripper_pb2.LatestFrameRequest.FromString,
                 response_serializer=gripper_pb2.GripperFrame.SerializeToString)
         self.server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
         self.server.add_generic_rpc_handlers(
@@ -104,7 +104,7 @@ def connect(ev):
         fake = FakeGripette(**fake_kwargs)
         channel = grpc.insecure_channel(f"127.0.0.1:{fake.port}")
         stub = gripper_pb2_grpc.GripperServiceStub(channel)
-        cam = ev.CameraStream(stub, gripper_pb2, channel=channel)
+        cam = ev.CameraStream(stub, gripper_pb2)
         made.append((cam, channel, fake))
         return cam, fake
 
