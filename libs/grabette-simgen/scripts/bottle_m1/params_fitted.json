@@ -1,0 +1,6 @@
+{
+ "cap_frictionloss": 0.05,
+ "cap_damping": 0.01,
+ "pad_friction": [2.0, 0.05, 0.001],
+ "squeeze_rad": 0.0
+}

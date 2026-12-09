@@ -12,7 +12,9 @@ from test_bottle import synthetic_episode
 
 from grabette_simgen import bottle, replay_bimanual as rb
 
-PARAMS = {"cap_frictionloss": 0.05, "cap_damping": 0.002, "pad_friction": (1.5, 0.05, 0.001)}
+# The synthetic cap is touched exactly at the recorded angles: these tests squeeze explicitly
+# (the module default is the day-1 fitted set, squeeze 0).
+PARAMS = {"cap_frictionloss": 0.05, "cap_damping": 0.002, "pad_friction": (1.5, 0.05, 0.001), "squeeze_rad": 0.1}
 
 
 N_REST, N_MOVE = 30, 30                    # synthetic_episode's segments (then the twist, the hold)
@@ -72,6 +74,10 @@ def test_replay_turns_the_cap_and_open_fingers_do_not(clean, tmp_path):
     assert r["success"], r
     assert r["twist_end_cap_deg"] >= rb.SUCCESS_DEG and r["reason"] is None
     assert r["bottle_tilt_deg"] < rb.MAX_TILT_DEG
+    # I3 bookkeeping: the bottle held, the cap follows the hand relative to it (no overrun)
+    assert abs(r["bottle_turn_deg"]) < 5.0 and not r["cap_overrun"] and r["success_no_overrun"]
+    assert r["hand_rel_bottle_turn_deg"] == pytest.approx(r["hand_turn_deg"] - r["bottle_turn_deg"])
+    assert r["pad_cap_slip_deg"] == pytest.approx(r["hand_rel_bottle_turn_deg"] - r["cap_turn_deg"])
     assert r["demo_turn_deg"] == pytest.approx(120.0, abs=10.0)
     assert r["unreliable_frames"] == {"left": 0, "right": 0}
     o = rb.replay_episode(p, tmp_path / "open", anchor_right_on_cap=False, fingers_open=True, params=PARAMS)
@@ -80,7 +86,8 @@ def test_replay_turns_the_cap_and_open_fingers_do_not(clean, tmp_path):
 
 def test_unreliable_frames_are_interpolated(tmp_path):
     """A right-hand stretch flagged unreliable and corrupted by a 100 mm / 60 deg jump: the driven
-    path ignores it (interpolated between the reliable frames), no mocap step above 20 mm."""
+    path ignores it (interpolated between the reliable frames), no mocap step above 20 mm, and the
+    twist run still spans the whole twist (60-99): the stretch does not end it (fix round 1, I1)."""
     df, _ = bimanual_episode()
     bad = slice(70, 79)                                   # 10 frames (.loc: inclusive), inside the twist
     df.loc[bad, "right_gc_x"] += 0.1
@@ -91,7 +98,7 @@ def test_unreliable_frames_are_interpolated(tmp_path):
     df.to_parquet(p)
     geom = bottle.estimate_bottle(df)
     xml = bottle.build_bimanual_bottle_scene(geom, tmp_path / "scene", **{
-        k: (tuple(v) if k == "pad_friction" else v) for k, v in PARAMS.items()})
+        k: (tuple(v) if k == "pad_friction" else v) for k, v in PARAMS.items() if k != "squeeze_rad"})
     m = mujoco.MjModel.from_xml_path(str(xml))
     for anchor in (False, True):
         paths = rb.hand_paths(df, geom, anchor_right_on_cap=anchor)
@@ -101,6 +108,8 @@ def test_unreliable_frames_are_interpolated(tmp_path):
             assert steps.max() < 0.020, (hand, anchor, steps.max())
     r = rb.replay_episode(p, tmp_path / "run", anchor_right_on_cap=False, params=PARAMS)
     assert r["unreliable_frames"] == {"left": 0, "right": 10}
+    assert (r["frames"]["twist_start"], r["frames"]["twist_end"]) == (60, 99), r["frames"]
+    assert r["demo_turn_deg"] == pytest.approx(120.0, abs=10.0)
     assert r["success"], r
 
 
@@ -128,7 +137,7 @@ def test_anchor_right_on_cap_absorbs_a_15mm_offset(tmp_path):
 
 def test_without_squeeze_the_recorded_angles_do_not_grip(clean, tmp_path):
     """The recorded angles are the touching angles (Task 2 sizes the cap at them): squeeze 0
-    transmits ~nothing, which is why the replay squeezes by default."""
+    transmits ~nothing on it, which is why these tests squeeze."""
     p, _ = clean
     r = rb.replay_episode(p, tmp_path / "s0", anchor_right_on_cap=False, params={**PARAMS, "squeeze_rad": 0.0},
                           stop_at_twist_end=True)
@@ -137,10 +146,61 @@ def test_without_squeeze_the_recorded_angles_do_not_grip(clean, tmp_path):
 
 def test_twist_run_stops_before_the_pull_off(monkeypatch):
     """Twist-like frames after a pause (the real pull-off passes the twist rule too) are not
-    part of the twist run; short gaps inside the twist are."""
-    k = np.r_[100:106, 110:121, 140:150]                  # gap 4 (kept), then 19 (pull-off)
+    part of the twist run; short gaps inside the twist are, and so is a long gap made of
+    unreliable frames (bridged, I1)."""
+    df, _ = bimanual_episode()
+    k = np.r_[10:16, 20:31, 50:60]                        # gap 4 (kept), then 19 (pull-off)
     monkeypatch.setattr(bottle, "twist_frames", lambda ep: k)
-    np.testing.assert_array_equal(rb.twist_run(None), np.r_[100:106, 110:121])
+    np.testing.assert_array_equal(rb.twist_run(df), np.r_[10:16, 20:31])
+    df.loc[31:49, "right_reliable"] = False              # the 19-frame gap is a SLAM dropout
+    np.testing.assert_array_equal(rb.twist_run(df), k)
+
+
+def test_default_params_are_the_fitted_set():
+    import json
+    from pathlib import Path
+    f = Path(__file__).parents[1] / "scripts" / "bottle_m1" / "params_fitted.json"
+    fitted = json.loads(f.read_text())
+    assert {k: (list(v) if isinstance(v, tuple) else v) for k, v in rb.DEFAULT_PARAMS.items()} == fitted
+
+
+def test_anchor_ramps_in_before_the_approach_and_releases_after_the_twist(clean):
+    _, df = clean
+    g = bottle.estimate_bottle(df)
+    P = rb.hand_paths(df, g, anchor_right_on_cap=True)
+    w, t, a, k1 = P["anchor_weight"], P["t"], P["approach"], P["twist_end"]
+    assert w[a] == 1.0 and np.all(w[a:k1 + 1] == 1.0)
+    assert np.all(w[t <= t[a] - rb.ANCHOR_RAMP_S] == 0.0) and np.all(w[t >= t[k1] + rb.RELEASE_S] == 0.0)
+    assert np.all(np.diff(w[:a + 1]) >= 0) and np.all(np.diff(w[k1:]) <= 0)
+    U = rb.hand_paths(df, g, anchor_right_on_cap=False)
+    np.testing.assert_allclose(P["right"][:, :3, 3] - U["right"][:, :3, 3], w[:, None] * P["delta"], atol=1e-12)
+
+
+def test_finger_commands_squeeze_from_the_onsets_and_open_overrides(clean):
+    _, df = clean
+    g = bottle.estimate_bottle(df)
+    P = rb.hand_paths(df, g, anchor_right_on_cap=False)
+    a, lo = P["approach"], P["left_onset"]
+    q = rb.finger_commands(P, 0.1, False)
+    np.testing.assert_allclose(q["r"][a:] - P["right_q"][a:], 0.1)
+    np.testing.assert_allclose(q["r"][:a], P["right_q"][:a])
+    np.testing.assert_allclose(q["l"][lo:] - P["left_q"][lo:], 0.1)
+    np.testing.assert_allclose(q["l"][:lo], P["left_q"][:lo])
+    o = rb.finger_commands(P, 0.1, True)
+    assert np.all(o["r"][a:] == 0.0)                     # open, no squeeze
+    np.testing.assert_allclose(o["l"], q["l"])            # the left still holds
+    assert 30 <= a < 60                                     # the synthetic approach: fingers open then close
+
+
+def test_contact_check_rejection_reports_the_reason(clean, tmp_path, monkeypatch):
+    p, _ = clean
+
+    def broken(*a, **k):
+        raise ValueError("broken bottle scene: at the grasp poses a hand geom sinks 9.0 mm")
+    monkeypatch.setattr(bottle, "build_bimanual_bottle_scene", broken)
+    r = rb.replay_episode(p, tmp_path / "x", anchor_right_on_cap=True, params=PARAMS)
+    assert not r["success"] and r["reason"].startswith("contact check: broken") and r["max_cap_deg"] is None
+    assert r["geometry"] is not None
 
 
 def test_success_is_relative_to_the_demo_turn(clean, tmp_path):
@@ -172,10 +232,12 @@ def test_cli_writes_episode_json_and_summary(clean, tmp_path):
     fused.mkdir()
     df.to_parquet(fused / "episode_000000.parquet")
     out = tmp_path / "out"
+    pf = tmp_path / "params.json"
+    pf.write_text(json.dumps({k: (list(v) if isinstance(v, tuple) else v) for k, v in PARAMS.items()}))
     res = CliRunner().invoke(main, ["replay-bimanual", str(fused), "--episodes", "0", "--out", str(out),
-                                    "--anchor-right-on-cap", "--workers", "1"])
+                                    "--anchor-right-on-cap", "--workers", "1", "--params", f"@{pf}"])
     assert res.exit_code == 0, res.output
     s = json.loads((out / "summary.json").read_text())
     assert s["n"] == 1 and s["replayed"] == 1 and s["success"] == 1
     r = json.loads((out / "episode_000000.json").read_text())
-    assert r["episode"] == 0 and r["anchor"] and r["success"]
+    assert r["episode"] == 0 and r["anchor"] and r["success"] and r["params"]["squeeze_rad"] == 0.1

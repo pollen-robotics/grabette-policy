@@ -15,7 +15,7 @@ angles, 4.2-4.7 mm on day 1 (flagged on every episode, task-2 I3, pending the re
 finger calibration); torque arm, breakaway and friction scale with it, so these parameters hold
 for that cap only.
 
-Usage: python fit.py OUT_DIR [--workers 3]   (writes OUT_DIR/grid.json and prints the table)
+Usage: python fit.py OUT_DIR [--workers 3] [--fused DIR]   (writes OUT_DIR/grid.json, prints the table)
 """
 import argparse
 import itertools
@@ -37,16 +37,16 @@ GRID = {
 
 
 def _job(args):
-    e, out, params, anchor, fo = args
+    e, out, params, anchor, fo, fused = args
     from grabette_simgen import replay_bimanual as rb
-    r = rb.replay_episode(FUSED / f"episode_{e:06d}.parquet", Path(out), anchor_right_on_cap=anchor,
+    r = rb.replay_episode(Path(fused) / f"episode_{e:06d}.parquet", Path(out), anchor_right_on_cap=anchor,
                           fingers_open=fo, params=params, stop_at_twist_end=True)
     keep = ("success", "twist_end_cap_deg", "demo_rel_turn_deg", "transmission", "bottle_tilt_deg",
             "bottle_slide_mm", "reason")
     return {"episode": e, "anchor": anchor, "fingers_open": fo, "params": params, **{k: r.get(k) for k in keep}}
 
 
-def replayable(eps):
+def replayable(eps, fused: Path = FUSED):
     """The episodes estimate_bottle + the build contact check accept (no replay)."""
     import tempfile
 
@@ -57,9 +57,10 @@ def replayable(eps):
     p = rb.DEFAULT_PARAMS
     for e in eps:
         try:
-            g = bottle.estimate_bottle(pd.read_parquet(FUSED / f"episode_{e:06d}.parquet"))
-            bottle.build_bimanual_bottle_scene(g, tempfile.mkdtemp(), cap_frictionloss=p["cap_frictionloss"],
-                                               cap_damping=p["cap_damping"], pad_friction=p["pad_friction"])
+            g = bottle.estimate_bottle(pd.read_parquet(fused / f"episode_{e:06d}.parquet"))
+            with tempfile.TemporaryDirectory() as tmp:
+                bottle.build_bimanual_bottle_scene(g, tmp, cap_frictionloss=p["cap_frictionloss"],
+                                                   cap_damping=p["cap_damping"], pad_friction=p["pad_friction"])
             ok.append(e)
         except ValueError as err:
             rejected[e] = str(err).split(" (BottleGeom")[0]
@@ -94,17 +95,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=Path)
     ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--fused", type=Path, default=FUSED)
     a = ap.parse_args()
     from grabette_simgen import replay_bimanual as rb
     from grabette_simgen.pool import single_thread_pool
     from grabette_simgen.replay import evenly_spaced
     os.environ.setdefault("MUJOCO_GL", "egl")
-    lenient = rb.lenient_episodes(FUSED)
-    ok, rejected = replayable(lenient)
+    lenient = rb.lenient_episodes(a.fused)
+    ok, rejected = replayable(lenient, a.fused)
     fit_eps = [ok[i] for i in evenly_spaced(len(ok), FIT_N)]
     print(f"lenient {len(lenient)}, replayable {len(ok)}, rejected {rejected}; fit episodes {fit_eps}", flush=True)
     points = [dict(zip(GRID, v)) for v in itertools.product(*GRID.values())]
-    jobs = [(e, str(a.out / "scenes" / f"{e}_{j}_{int(anc)}{int(fo)}"), p, anc, fo)
+    jobs = [(e, str(a.out / "scenes" / f"{e}_{j}_{int(anc)}{int(fo)}"), p, anc, fo, str(a.fused))
             for j, p in enumerate(points) for e in fit_eps for anc in (False, True) for fo in (False, True)]
     print(f"{len(points)} grid points, {len(jobs)} replays", flush=True)
     with single_thread_pool(a.workers) as pool:

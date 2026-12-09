@@ -43,7 +43,15 @@ def main():
     L.append("- Modes: **rec** = the right path as recorded (fused frame); **anc** = anchored on the cap "
              "(the right path shifted by the constant inter-hand offset from the approach to the twist end, "
              "released after it).")
-    L.append("- **open**: the control, the right fingers open from the approach; it must never succeed.\n")
+    L.append("- **open**: the control, the right fingers open from the approach; it must never succeed.")
+    L.append("- **cap_overrun** (fix round 1): the sim cap turns more than 1.1 x the sim right hand's turn RELATIVE "
+             "TO THE BOTTLE over the twist run (hand yaw minus the bottle's own yaw in the left grip). Successes are "
+             "reported with and without the flagged rows.")
+    L.append("- **Replay set**: the lenient set (worst seam <= 20 mm and <= 5 deg, right hand >= 95 % reliable; "
+             "recomputed from index.json) minus every episode `estimate_bottle` or the scene build rejects: the "
+             "estimate's own raises (e.g. no twist) AND the build's grasp contact check (a hand geom in the bottle "
+             "/ cap or the table above 6 mm at p95), which is geometry only (independent of the contact "
+             "parameters).\n")
     L.append("## Parameters (fit, `scripts/bottle_m1/fit.py`)\n")
     L.append(f"cap_frictionloss {p['cap_frictionloss']} N.m, cap_damping {p['cap_damping']} N.m.s/rad, "
              f"pad friction {tuple(p['pad_friction'])}, squeeze_rad {p['squeeze_rad']} rad. Fit on episodes "
@@ -52,18 +60,36 @@ def main():
     L.append("**These parameters are conditional on the sim cap radius (4.2-4.7 mm: the model's pad gap / 2 at "
              "the recorded twist angles, flagged on every episode, pending the real cap size / finger "
              "calibration). Torque arm, breakaway and friction scale with it; refit once the radius changes.**\n")
+    L.append("## Reproduce\n")
+    L.append("From `libs/grabette-simgen` (uv, Python 3.12, MUJOCO_GL=egl; SIM = sim_data):\n")
+    L.append("```")
+    L.append("python scripts/bottle_m1/fit.py SIM/bottle_m1/fit --workers 3        # 1152 replays -> grid.json")
+    L.append("python scripts/bottle_m1/run_all.py SIM/bottle_m1/fit/grid.json SIM/bottle_m1/final --workers 3")
+    L.append("simgen replay-bimanual SIM/t35_bottle_fused --episodes 0,20,26,32,42,49 "
+             "--out SIM/bottle_m1/final/videos_anchored --anchor-right-on-cap --video 6 --workers 1")
+    L.append("simgen replay-bimanual SIM/t35_bottle_fused --episodes 0,20,26,32,42,49 "
+             "--out SIM/bottle_m1/final/videos_recorded --video 6 --workers 1")
+    L.append("python scripts/bottle_m1/report.py SIM/bottle_m1/final SIM/bottle_m1/fit/grid.json "
+             "scripts/bottle_m1/RESULTS.md")
+    L.append("```\n")
+    L.append("The fitted set is committed as `scripts/bottle_m1/params_fitted.json` and equals "
+             "`replay_bimanual.DEFAULT_PARAMS` (a test keeps them equal), so `simgen replay-bimanual` uses it by "
+             "default (`--params @scripts/bottle_m1/params_fitted.json` is the same); run_all.py reads it from "
+             "grid.json.\n")
     L.append("## Per episode\n")
     L.append("Angles in deg, lengths in mm, at the twist end unless marked *end*. cap = sim cap angle; "
-             "ratio = cap / demo turn; slip = sim right-hand turn minus cap turn over the twist run (anc).\n")
+             "ratio = cap / demo turn; over the twist run (anc): hand-bottle = the sim right hand's turn relative "
+             "to the bottle, bottle yaw = the bottle's own turn in the left grip, slip = hand-bottle minus the cap's "
+             "turn (negative = the cap out-turns the hand), overrun = cap_overrun.\n")
     L.append("| ep | status | demo turn | cap rec | cap anc | ratio anc | OK rec | OK anc | open cap rec / anc "
-             "| alt-squeeze cap rec / anc | tilt / slide anc | tilt / slide anc *end* | slide rec | slip anc "
-             "| anchor offset |")
-    L.append("|" + "---|" * 15)
-    tot = {k: 0 for k in ("rec", "anc", "rec90", "anc90", "orec", "oanc", "srec", "sanc", "n")}
+             "| alt-squeeze cap rec / anc | tilt / slide anc | tilt / slide anc *end* | slide rec | hand-bottle anc "
+             "| bottle yaw anc | slip anc | overrun anc | anchor offset |")
+    L.append("|" + "---|" * 18)
+    tot = {k: 0 for k in ("rec", "anc", "rec90", "anc90", "orec", "oanc", "srec", "sanc", "n", "recno", "ancno")}
     for e in eps:
         r, a = C["recorded"][e], C["anchored"][e]
         if a.get("max_cap_deg") is None:
-            L.append(f"| {e} | rejected: {_short(a['reason'])} |" + " - |" * 13)
+            L.append(f"| {e} | rejected: {_short(a['reason'])} |" + " - |" * 16)
             continue
         tot["n"] += 1
         ro, ao = C["recorded_open"][e], C["anchored_open"][e]
@@ -72,6 +98,8 @@ def main():
             tot[k] += bool(x["success"])
         tot["rec90"] += bool(r["success_90"])
         tot["anc90"] += bool(a["success_90"])
+        tot["recno"] += bool(r["success_no_overrun"])
+        tot["ancno"] += bool(a["success_no_overrun"])
         off = sum(v * v for v in a["anchor_delta_mm"]) ** 0.5
         L.append(f"| {e} | replayed | {_f(a['demo_rel_turn_deg'])} | {_f(r['twist_end_cap_deg'])} | "
                  f"{_f(a['twist_end_cap_deg'])} | {_f(a['transmission'], '{:.2f}')} | {'yes' if r['success'] else 'no'} | "
@@ -79,10 +107,15 @@ def main():
                  f"{_f(rs['twist_end_cap_deg'])} / {_f(as_['twist_end_cap_deg'])} | "
                  f"{_f(a['bottle_tilt_deg'], '{:.1f}')} / {_f(a['bottle_slide_mm'], '{:.1f}')} | "
                  f"{_f(a['bottle_tilt_end_deg'], '{:.1f}')} / {_f(a['bottle_slide_end_mm'], '{:.1f}')} | "
-                 f"{_f(r['bottle_slide_mm'], '{:.1f}')} | {_f(a['pad_cap_slip_deg'])} | {off:.0f} |")
+                 f"{_f(r['bottle_slide_mm'], '{:.1f}')} | {_f(a['hand_rel_bottle_turn_deg'])} | "
+                 f"{_f(a['bottle_turn_deg'], '{:.1f}')} | {_f(a['pad_cap_slip_deg'])} | "
+                 f"{'**yes**' if a['cap_overrun'] else 'no'} | {off:.0f} |")
     n = tot["n"]
     L.append(f"| **total** | {n} replayed / {len(eps)} | | | | | **{tot['rec']}/{n}** | **{tot['anc']}/{n}** | "
-             f"{tot['orec']} / {tot['oanc']} succeed | {tot['srec']} / {tot['sanc']} succeed | | | | | |\n")
+             f"{tot['orec']} / {tot['oanc']} succeed | {tot['srec']} / {tot['sanc']} succeed | | | | | | | | |\n")
+    ov = [e for e in eps if C["anchored"][e].get("cap_overrun")]
+    L.append(f"- **Without the cap_overrun rows**: rec {tot['recno']}/{n}, anc {tot['ancno']}/{n} "
+             f"(anchored overrun rows: {ov}).")
     L.append(f"- success_90 (spec, absolute): rec {tot['rec90']}/{n}, anc {tot['anc90']}/{n}.")
     end = {m: sum(bool(C[m][e].get("success_end")) for e in eps) for m in ("recorded", "anchored")}
     L.append(f"- The same test at the episode end (after the pull-off, which a hinged cap cannot follow): "
@@ -95,12 +128,23 @@ def main():
                  f"{tr[-1]:.2f}.")
     L.append(f"- Videos (rec and anc): episodes {meta['videos']} (sim_data/bottle_m1/final/videos_<mode>/"
              "episode_XXXXXX/replay.mp4, mode = recorded / anchored).")
-    L.append("\n## Reading it\n")
-    L.append("- **rec** never turns the cap: the fused right path is 40-67 mm off the left-jaw bottle axis "
-             "(the anchor offset column), so its fingers close in the air beside a 9 mm cap.")
-    L.append("- **anc** turns it on about half the episodes; the misses (slip ~ the demo turn, e.g. eps 23, 26, 43) "
-             "are most likely the pinch missing a 9 mm post (not verified frame by frame): the recorded pinch point "
-             "moves 5-15 mm over the twist.")
+    L.append("\n## Reading it (day-1 analysis, hand-written: re-check if the data or the criterion change)\n")
+    L.append("- **rec** does not turn the cap open: the fused right path is 40-67 mm off the left-jaw bottle axis "
+             "(the anchor offset column), so its fingers mostly close beside the 9 mm cap. Some contact still "
+             "happens: ep 20 turns it -8 deg (the tightening way, the bottle tilted ~12 deg), ep 48 +5 deg.")
+    L.append("- **cap_overrun (eps 1, 25, 27; verified numerically in fix round 1)**: the bottle's own yaw over "
+             "the twist is <= 1.5 deg there, so it is NOT bottle rotation. The right pads' contact points migrate "
+             "around the 4.5 mm cap faster than the hand turns (ep 1: thumb-pad contact +41 deg about the cap axis, "
+             "finger-pad +28, hand +29 relative to the bottle, cap +38.5; from MuJoCo's contacts frame by frame): "
+             "the pads roll / slide over the tiny cap and drive it like a pinion (1 mm of tangential pad travel = "
+             "12.7 deg). An artefact of the cap radius. Ep 20's apparent excess (cap 33.8 vs a world hand turn of "
+             "30.5) is the bottle turning -3.3 deg in the left grip: relative to the bottle the hand turns 33.8, "
+             "no overrun.")
+    L.append("- **anc** turns it on about half the episodes. Two kinds of miss: (a) slip ~ the hand's turn "
+             "relative to the bottle (eps 23, 26, 28; ep 49 half): the pads turn without the cap, most likely the "
+             "pinch missing a 9 mm post (not verified frame by frame; the recorded pinch point moves 5-15 mm over "
+             "the twist); (b) the BOTTLE turns with the hand in the left grip (eps 32, 43: bottle yaw 29-36 deg, "
+             "eps 6, 38 about 20 deg), so the cap does not turn relative to it.")
     L.append("- Ep 30: the recorded LEFT approach knocks the bottle over before the grasp (its path has 13-16 mm "
              "frame steps); the bottle is not welded (Review Focus 3), so the episode fails in both modes.")
     L.append("- The *end* columns follow the real pull-off, which lifts the cap off; the hinged sim cap cannot, "

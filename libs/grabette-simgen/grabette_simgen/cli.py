@@ -404,7 +404,8 @@ def replay_real(task: Path, clean_root: Path, episodes: str, min_rate: float, ou
 @click.option("--fingers-open", is_flag=True, help="Control: the right fingers open from the approach on.")
 @click.option("--video", default=0, show_default=True, help="Render N evenly spaced episodes (serially).")
 @click.option("--params", "params_json", default="{}", show_default=True,
-              help="JSON contact parameters over replay_bimanual.DEFAULT_PARAMS (cap_frictionloss, "
+              help="Contact parameters over replay_bimanual.DEFAULT_PARAMS (= the fitted set, "
+                   "scripts/bottle_m1/params_fitted.json): JSON, or @FILE of JSON (cap_frictionloss, "
                    "cap_damping, pad_friction, squeeze_rad).")
 @click.option("--min-ratio", type=float, default=None,
               help="Success: cap turn >= this x the demo turn [default: replay_bimanual.SUCCESS_RATIO].")
@@ -425,14 +426,16 @@ def replay_bimanual_cmd(fused_dir: Path, episodes: str, out: Path, anchor_right_
         except ValueError:
             raise click.UsageError("--episodes: comma-separated integers or 'lenient'") from None
     vids = [eps[i] for i in evenly_spaced(len(eps), video)] if video > 0 else []
-    kw = {"anchor_right_on_cap": anchor_right_on_cap, "fingers_open": fingers_open, "params": json.loads(params_json)}
+    params = json.loads(Path(params_json[1:]).read_text() if params_json.startswith("@") else params_json)
+    kw = {"anchor_right_on_cap": anchor_right_on_cap, "fingers_open": fingers_open, "params": params}
     if min_ratio is not None:
         kw["min_ratio"] = min_ratio
     rows = rb.replay_many(fused_dir, eps, out, workers=workers, video_episodes=vids, **kw)
     s = rb.summary(rows)
     click.echo(f"replay-bimanual ({'anchored' if anchor_right_on_cap else 'as recorded'}"
                f"{', fingers open' if fingers_open else ''}): {s['success']}/{s['replayed']} replayed succeed "
-               f"(90 deg: {s['success_90']}); {len(s['rejected'])} rejected of {s['n']}")
+               f"({s['success_no_overrun']} without cap_overrun {s['cap_overrun']}; 90 deg: {s['success_90']}); "
+               f"{len(s['rejected'])} rejected of {s['n']}")
     for r in rows:
         if r.get("max_cap_deg") is None:
             click.echo(f"  ep {r['episode']}: rejected: {r['reason']}")

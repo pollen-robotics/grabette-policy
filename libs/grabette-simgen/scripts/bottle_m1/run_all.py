@@ -10,7 +10,7 @@ rendered in a separate serial pass (one GPU render job at a time, not alongside 
   simgen replay-bimanual FUSED --episodes <them> --out OUT/videos_<mode> [--anchor-right-on-cap]
   --params '<params>' --video 6 --workers 1
 
-Usage: python run_all.py GRID_JSON OUT_DIR [--workers 3]
+Usage: python run_all.py GRID_JSON OUT_DIR [--workers 3] [--fused DIR]
 """
 import argparse
 import json
@@ -26,6 +26,7 @@ def main():
     ap.add_argument("grid", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--fused", type=Path, default=FUSED)
     a = ap.parse_args()
     os.environ.setdefault("MUJOCO_GL", "egl")
     from grabette_simgen import replay_bimanual as rb
@@ -45,7 +46,7 @@ def main():
         "anchored_sqalt": dict(anchor_right_on_cap=True, fingers_open=False, params={**params, "squeeze_rad": alt}),
     }
     for name, kw in configs.items():
-        rows = rb.replay_many(FUSED, eps, a.out / name, workers=a.workers, **kw)
+        rows = rb.replay_many(a.fused, eps, a.out / name, workers=a.workers, **kw)
         s = rb.summary(rows)
         print(f"{name}: {s['success']}/{s['replayed']} (90 deg {s['success_90']}), rejected {len(s['rejected'])}",
               flush=True)
