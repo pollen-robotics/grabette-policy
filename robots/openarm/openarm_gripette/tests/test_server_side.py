@@ -50,8 +50,9 @@ class FakeFollower:
     def get_observation(self):
         return {f"joint_{i}.pos": 10.0 * i for i in range(1, 8)}
 
-    def send_action(self, action):
+    def send_action(self, action, **kw):
         self.actions.append(action)
+        self.action_kw = kw
 
     def disconnect(self):
         pass
@@ -80,7 +81,7 @@ def run_main(monkeypatch, *argv):
 
     class Servicer:
         def __init__(self, arm, kin, home, start_time, **kw):
-            got.update(arm=arm, kin=kin, home=home)
+            got.update(arm=arm, kin=kin, home=home, servicer_kw=kw)
 
         def stop(self):
             pass
@@ -127,6 +128,19 @@ def test_right_server_is_unchanged(monkeypatch):
     assert srv.default_arm_joint_map("r") == srv.DEFAULT_ARM_JOINT_MAP
     np.testing.assert_allclose(arm.get_positions(), [math.radians(10.0 * i) for i in range(1, 8)])
     assert arm._lerobot_arm_names == [f"joint_{i}" for i in range(1, 8)]
+
+
+def test_motor_vel_ff_flag_and_velocity_units(monkeypatch):
+    """Off by default; --motor_vel_ff reaches the servicer, and a velocity sent
+    with a command reaches the follower in deg/s, keyed by driver joint."""
+    assert run_main(monkeypatch)["servicer_kw"]["motor_vel_ff"] is False
+    got = run_main(monkeypatch, "--motor_vel_ff")
+    assert got["servicer_kw"]["motor_vel_ff"] is True
+    arm, robot = got["arm"], got["robot"]
+    arm.send_command_rad(np.zeros(7))
+    assert robot.action_kw == {}                       # no velocity: the plain call
+    arm.send_command_rad(np.zeros(7), np.radians(np.arange(1.0, 8.0)))
+    assert robot.action_kw["velocity_deg_s"] == pytest.approx({f"joint_{i}": float(i) for i in range(1, 8)})
 
 
 def test_the_right_calibration_file_is_refused_on_the_left(monkeypatch):

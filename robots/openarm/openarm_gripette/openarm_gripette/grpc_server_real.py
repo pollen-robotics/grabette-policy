@@ -144,15 +144,22 @@ class ArmInterface:
             self._cached_positions_ts = time.monotonic()
             return self._cached_positions_rad.copy()
 
-    def send_command_rad(self, joint_angles_rad: np.ndarray):
-        """Send arm joint commands (radians, in simulator order)."""
+    def send_command_rad(self, joint_angles_rad: np.ndarray, joint_vel_rad_s: np.ndarray | None = None):
+        """Send arm joint commands (radians, in simulator order), optionally with
+        the joint velocity reference (rad/s) for the motors' MIT damping term."""
         joint_angles_deg = joint_angles_rad * RAD_TO_DEG
         action = {
             f"{self._lerobot_arm_names[i]}.pos": float(joint_angles_deg[i])
             for i in range(len(joint_angles_rad))
         }
         with self._lock:
-            self._robot.send_action(action)
+            if joint_vel_rad_s is None:
+                self._robot.send_action(action)
+                return
+            velocity_deg_s = {
+                name: float(v * RAD_TO_DEG) for name, v in zip(self._lerobot_arm_names, joint_vel_rad_s)
+            }
+            self._robot.send_action(action, velocity_deg_s=velocity_deg_s)
 
     def set_torque(self, enable: bool):
         """Enable/disable torque on all arm motors (Damiao enable/disable).
@@ -261,6 +268,12 @@ def parse_args():
         help="Joint setpoint interpolator: 'exp' (default) = the --interp_alpha exponential filter; "
         "'ff2' = critically damped 2nd-order filter with a velocity feedforward from successive IK "
         "targets (zero lag on constant-velocity motion; --interp_alpha unused).",
+    )
+    p.add_argument(
+        "--motor_vel_ff",
+        action="store_true",
+        help="Also send the interpolated joint velocity as the motors' MIT velocity reference, so "
+        "the damping term (kd) tracks the motion instead of braking it toward zero speed. Off by default.",
     )
     p.add_argument(
         "--max_ik_jump_deg",
@@ -400,6 +413,7 @@ def main():
         max_ik_jump_violations=args.max_ik_jump_violations,
         max_target_lead_mm=args.max_target_lead_mm,
         interp_mode=args.interp_mode,
+        motor_vel_ff=args.motor_vel_ff,
     )
     arm_pb2_grpc.add_ArmServiceServicer_to_server(servicer, server)
     # grpcio signals a failed bind either by returning 0 (older) or by raising

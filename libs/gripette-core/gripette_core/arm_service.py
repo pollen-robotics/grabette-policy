@@ -99,7 +99,11 @@ class ArmInterface(Protocol):
         ...
 
     def send_command_rad(self, joint_angles_rad: np.ndarray) -> None:
-        """Command joint positions (rad), in ArmSpec order."""
+        """Command joint positions (rad), in ArmSpec order.
+
+        An arm that supports a motor velocity reference also accepts a second
+        argument, the joint velocities (rad/s); the servicer passes it only when
+        built with motor_vel_ff=True, so other arms need not accept it."""
         ...
 
     def set_torque(self, enable: bool) -> None:
@@ -144,11 +148,16 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         object_tracker=None,
         interp_mode: str = "exp",
         clock=time.monotonic,
+        motor_vel_ff: bool = False,
     ):
         """interp_mode: the joint setpoint interpolator, INTERP_MODES ("exp" = the
         alpha filter, unchanged default; "ff2" = zero-lag 2nd-order with velocity
         feedforward). clock: the time source that stamps each new IK target (ff2's
-        velocity estimate and extrapolation); a simulator passes its sim time."""
+        velocity estimate and extrapolation); a simulator passes its sim time.
+        motor_vel_ff: also send the command's joint velocity to the arm
+        (send_command_rad(q, vel)): with MIT-style motors the damping term then
+        tracks that velocity instead of braking every motion toward zero speed.
+        Off by default; the arm must accept the second argument."""
         if interp_mode not in INTERP_MODES:
             raise ValueError(f"interp_mode must be one of {INTERP_MODES}, got {interp_mode!r}")
         if interp_mode == "ff2" and interp_hz < FF2_MIN_HZ:
@@ -156,6 +165,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             raise ValueError(f"interp_mode 'ff2' needs interp_hz >= {FF2_MIN_HZ:.0f}, got {interp_hz}")
         self._interp_mode = interp_mode
         self._clock = clock
+        self._motor_vel_ff = bool(motor_vel_ff)
         # (target array, its arrival stamp), published as ONE tuple by
         # SendCartesianDelta so a tick never pairs a target with another one's
         # stamp (review M2). A target written without it (a seed: start, Reset,
@@ -262,10 +272,38 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
 
     def _sync_target_from_robot(self):
         """Reset internal target from the current robot FK pose."""
-        arm_joints = self._arm.get_positions()
-        tf = self._kin.forward(arm_joints)
+        self._sync_target_from_joints(self._arm.get_positions())
+
+    def _sync_target_from_joints(self, joints: np.ndarray):
+        """Set the internal Cartesian target to the FK of `joints`."""
+        tf = self._kin.forward(joints)
         self._target_pos = tf[:3, 3].copy()
         self._target_r6d = rotation_matrix_to_6d(tf[:3, :3]).copy()
+
+    def _tick(self):
+        """One interpolator step: the next command toward the latest target, sent
+        to the arm (with its joint velocity when motor_vel_ff)."""
+        target = self._latest_target_joints  # atomic read (ref assignment)
+        if target is None:
+            return
+        if self._current_cmd_joints is None:
+            # Seeding from the measured pose can RAISE: a driver may refuse to
+            # report a pose when a motor sent no feedback, rather than
+            # substituting 0.0 (which on the reBot is a hard stop for two
+            # joints). The caller catches it: nothing joins the interp thread,
+            # so an escaping exception would stop the arm being driven with no
+            # error surfacing anywhere.
+            self._current_cmd_joints = self._arm.get_positions()
+        prev = self._current_cmd_joints
+        self._current_cmd_joints = self._interp_next(target, self._clock())
+        if not self._motor_vel_ff:
+            self._arm.send_command_rad(self._current_cmd_joints)
+            return
+        if self._interp_mode == "ff2":
+            vel = self._ff_cmd_vel.copy()        # the filter's own command velocity
+        else:
+            vel = (self._current_cmd_joints - prev) * self._interp_hz
+        self._arm.send_command_rad(self._current_cmd_joints, vel)
 
     def _interp_loop(self):
         """Drive motors at interp_hz toward the latest target (_interp_next: the
@@ -274,22 +312,10 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         while self._interp_running:
             tick = time.monotonic()
             if self._interp_enabled:
-                target = self._latest_target_joints  # atomic read (ref assignment)
-                if target is not None:
-                    try:
-                        if self._current_cmd_joints is None:
-                            # Seeding from the measured pose can RAISE: a driver
-                            # may refuse to report a pose when a motor sent no
-                            # feedback, rather than substituting 0.0 (which on
-                            # the reBot is a hard stop for two joints). Inside
-                            # the try because nothing joins this thread — an
-                            # escaping exception would stop the arm being driven
-                            # with no error surfacing anywhere.
-                            self._current_cmd_joints = self._arm.get_positions()
-                        self._current_cmd_joints = self._interp_next(target, self._clock())
-                        self._arm.send_command_rad(self._current_cmd_joints)
-                    except Exception as e:
-                        logger.warning(f"Interp tick skipped: {e}")
+                try:
+                    self._tick()
+                except Exception as e:
+                    logger.warning(f"Interp tick skipped: {e}")
             elapsed = time.monotonic() - tick
             sleep_for = period - elapsed
             if sleep_for > 0:
@@ -672,7 +698,12 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     # Resync interp state so it picks up from here without a jump.
                     self._current_cmd_joints = target_joints.copy()
                     self._latest_target_joints = target_joints.copy()
-                    self._sync_target_from_robot()
+                    # The Cartesian target is the COMMANDED pose, not the measured
+                    # one: a PD-held arm sags under gravity, and taking the sagged
+                    # pose as the target made the next command lower the joint
+                    # target by that sag, so the arm sagged a second time (~8 mm
+                    # in z on the OpenArm at home, over the first second).
+                    self._sync_target_from_joints(target_joints)
                     # Re-homing un-latches the IK-jump watchdog: fresh count.
                     self._ik_jump_violations = 0
             finally:
