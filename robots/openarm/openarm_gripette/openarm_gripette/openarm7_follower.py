@@ -147,6 +147,7 @@ class OpenArm7Follower(OpenArmFollower):
         action: RobotAction,
         custom_kp: dict[str, float] | None = None,
         custom_kd: dict[str, float] | None = None,
+        velocity_deg_s: dict[str, float] | None = None,
     ) -> RobotAction:
         """Send joint position commands over CAN using MIT control.
 
@@ -157,6 +158,9 @@ class OpenArm7Follower(OpenArmFollower):
         (default +1, no flip), symmetric to the read path in
         `get_observation`. Use this when a specific motor's wiring direction
         disagrees with the URDF axis.
+
+        velocity_deg_s: optional per-joint velocity reference (URDF space, deg/s)
+        for the MIT command; default 0 (the damping term brakes toward rest).
         """
         # URDF-space goal from the incoming action.
         urdf_goal = {
@@ -210,7 +214,9 @@ class OpenArm7Follower(OpenArmFollower):
                     if isinstance(self.config.position_kd, list)
                     else self.config.position_kd
                 )
-            commands[motor_name] = (kp, kd, position_degrees, 0.0, 0.0)
+            # velocity reference: flipped into motor space like the position
+            vel = 0.0 if velocity_deg_s is None else velocity_deg_s.get(motor_name, 0.0) * self._joint_sign(motor_name)
+            commands[motor_name] = (kp, kd, position_degrees, vel, 0.0)
 
         self.bus._mit_control_batch(commands)
 

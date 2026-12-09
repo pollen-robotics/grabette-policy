@@ -74,6 +74,9 @@ class FakeArm:
         # would otherwise substitute 0.0 deg and zero is a hard stop on two of
         # its joints.
         self.read_fails = False
+        # A PD-held arm under gravity settles BELOW its command: measured =
+        # commanded - sag (rad, per joint). 0 = perfect tracking.
+        self.sag = 0.0
 
     def get_positions(self):
         with self._lock:
@@ -85,12 +88,25 @@ class FakeArm:
         with self._lock:
             self.commands.append(np.asarray(joint_angles_rad).copy())
             if not self.stalled:
-                self.positions = np.asarray(joint_angles_rad, float).copy()
+                self.positions = np.asarray(joint_angles_rad, float) - self.sag
 
     def set_torque(self, enable):
         with self._lock:
             self.torque = enable
             self.torque_calls.append(enable)
+
+
+class FakeVelArm(FakeArm):
+    """An arm that also takes a velocity reference (the OpenArm's MIT motors)."""
+
+    def __init__(self, n, start=None):
+        super().__init__(n, start)
+        self.velocities = []
+
+    def send_command_rad(self, joint_angles_rad, joint_vel_rad_s=None):
+        super().send_command_rad(joint_angles_rad)
+        with self._lock:
+            self.velocities.append(None if joint_vel_rad_s is None else np.asarray(joint_vel_rad_s).copy())
 
 
 @pytest.fixture(scope="session")
@@ -300,6 +316,21 @@ def test_reset_ramps_rather_than_jumping(rig):
     assert len(steps) > 50, f"reset issued only {len(steps)} commands"
     biggest = max(float(np.max(np.abs(b - a))) for a, b in zip(steps, steps[1:]))
     assert biggest < np.deg2rad(5.0), f"reset step of {np.rad2deg(biggest):.1f} deg"
+
+
+def test_reset_targets_the_commanded_pose_not_the_sagged_one(rig):
+    """After Reset the Cartesian target is FK(commanded home), not FK(measured):
+    otherwise a zero delta lowers the joint command by the sag and the arm sags
+    a second time (seen on the real OpenArm: ~8 mm in z at the episode start)."""
+    servicer, arm, kin, home = rig
+    arm.sag = np.deg2rad(1.0)
+    resp = servicer.Reset(_ResetReq(), _Ctx())
+    assert resp.success, resp.error
+    assert np.allclose(servicer._target_pos, kin.forward(home)[:3, 3], atol=1e-9)
+    resp = servicer.SendCartesianDelta(_Delta(), _Ctx())          # hold
+    assert resp.success, resp.error
+    assert np.abs(servicer._latest_target_joints - home).max() < np.deg2rad(0.1), \
+        "a hold after Reset moved the joint command (double sag)"
 
 
 def test_set_torque_false_stops_commanding(rig):
@@ -658,3 +689,51 @@ def test_ff2_lead_guard_rejection_stops_the_feedforward(rig):
     assert s._ff_halt
     s._interp_next(s._latest_target_joints, now[0])
     assert np.all(s._ff_vel_est == 0.0)
+
+
+# --------------------------------------------------------------------------- #
+# Motor velocity feedforward (motor_vel_ff)
+# --------------------------------------------------------------------------- #
+
+def _ramp_ticks(mode, kin, home, motor_vel_ff, arm_cls=FakeVelArm, v=0.3, seconds=1.0):
+    """Tick the servicer (no thread) on a fake clock while IK targets ramp at v
+    rad/s, 30 Hz commands, 50 Hz ticks. Returns (arm, tick times)."""
+    now = [0.0]
+    arm = arm_cls(len(home), start=home)
+    s = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode=mode,
+                    clock=lambda: now[0], motor_vel_ff=motor_vel_ff)
+    s.stop()
+    s._current_cmd_joints = np.array(home, float)
+    ts, k, t = [], 0, 0.0
+    while t < seconds:
+        while k / 30.0 <= t + 1e-9:
+            now[0] = k / 30.0
+            _publish(s, home + v * k / 30.0, now[0])
+            k += 1
+        now[0] = t
+        s._tick()
+        ts.append(t)
+        t += 1.0 / 50.0
+    return arm, np.array(ts)
+
+
+@pytest.mark.parametrize("mode", ["ff2", "exp"])
+def test_motor_vel_ff_sends_the_command_velocity(rig, mode):
+    """On a ramp the velocity sent with each command settles at the ramp's speed,
+    on every joint: tick by tick with ff2 (smooth), on average with exp (30 Hz
+    targets into 50 Hz ticks make its command velocity ripple, ~+-25 %)."""
+    _, _, kin, home = rig
+    v = 0.3
+    arm, ts = _ramp_ticks(mode, kin, home, motor_vel_ff=True, v=v)
+    assert all(vel is not None for vel in arm.velocities)
+    late = np.stack([vel for vel, t in zip(arm.velocities, ts) if t > 0.6])
+    assert np.abs(late.mean(0) - v).max() < 0.1 * v, f"{mode}: mean sent velocity {late.mean():.3f}"
+    if mode == "ff2":
+        assert np.abs(late - v).max() < 0.1 * v, f"ff2: sent velocities {late.min():.3f}..{late.max():.3f}"
+
+
+def test_motor_vel_ff_off_keeps_the_one_argument_call(rig):
+    """Off (the default): arms that only take positions keep working unchanged."""
+    _, _, kin, home = rig
+    arm, _ = _ramp_ticks("ff2", kin, home, motor_vel_ff=False, arm_cls=FakeArm)
+    assert len(arm.commands) > 10
