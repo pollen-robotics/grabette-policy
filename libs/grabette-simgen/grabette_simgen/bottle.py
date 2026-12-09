@@ -33,9 +33,9 @@ Geometry, all from the episode through the Grabette models (`rig.SIDE_SCENES`):
   the real-to-sim finger mapping) is suspected, not a 9 mm cap; kept as ruled pending the real cap
   size.
 * cap height: a MODELLING CHOICE derived from the episode's pose, not a measurement ("the pads
-  cover the cap"): 2 x the right pads' vertical reach below the pinch point at the mid-twist pose
-  + CAP_HEIGHT_MARGIN (31-40 mm on day 1). The real right gc z is 42-71 deg from vertical during
-  the twists (`info["right_gc_tilt_deg"]`), so the pads reach 15-19 mm below the pinch point; a
+  cover the cap"): 2 x the right pads' vertical reach below the pinch point over the twist frames
+  + CAP_HEIGHT_MARGIN (32-56 mm on day 1). The real right gc z is 42-71 deg from vertical during
+  the twists (`info["right_gc_tilt_deg"]`), so the pads reach 15-27 mm below the pinch point; a
   shorter cap (fix round 0 used the pad half-width, 23.2 mm) put them 5-7 mm into the bottle's top.
   The bottle height inherits (true cap height - this) / 2 of error.
 * bottle radius: the largest circle inscribed in the left hand's jaw at its median grasp angles
@@ -43,7 +43,10 @@ Geometry, all from the episode through the Grabette models (`rig.SIDE_SCENES`):
   day 1, `info["left_gc_tilt_deg"]`, so the jaw plane is about the bottle's cross-section).
 * table z: the lowest, over the hands, of (median gc z at rest - `rest_height`), rest = the
   leading frames where the hand stands still and level. `rest_height` is the gc height above the
-  Grabette's lowest point (its base) standing at the rest finger angles.
+  Grabette's lowest point (its base) standing at the rest finger angles. Then lowered to the left
+  hand's lowest collision point (finger links reach 81 mm below gc) over the grasp frames when
+  that is lower (fix round 2; `info["table_z_correction_mm"]`, flagged above 5 mm), so the
+  recorded grasp clears the table.
 * bottle height: cap_center z - cap_height / 2 - table_z.
 Implausible values raise ValueError (Review Focus 4); softer inconsistencies go to
 `info["flags"]` (cap radius, cross-hand axis offset, left tilt, table_z spread between the hands,
@@ -56,9 +59,11 @@ under a side prefix, then the prefix is STRIPPED from its elements (bodies, join
 disjoint between the hands; a clash would fail at compile); assets and default classes keep the
 prefix. A table plane; the bottle on a free joint; the cap on the hinge `cap_hinge` about the
 bottle axis, with frictionloss (breakaway torque) and damping. Build-time contact check
-(`grasp_contacts`): both hands at their grasp / mid-twist poses must not sink a hand geom more than
-CONTACT_PENETRATION_MAX into the bottle or the cap.
+(`grasp_contacts`, over every twist frame: left as recorded, right anchored on the cap): the 95th
+percentile of a hand geom's penetration into the bottle / cap, or the table, must not exceed
+CONTACT_PENETRATION_MAX.
 """
+import json
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -95,7 +100,8 @@ PIVOT_PINCH_MAX = 0.020                  # m, pivot vs tip-pinch point (xy)
 PIVOT_COND_MAX = 10.0
 CROSS_HAND_FLAG = 0.020                  # m, left-jaw axis vs right-hand axis: flagged above
 TABLE_SPREAD_FLAG = 0.010                # m, table_z from the two hands' rests: flagged above
-LEFT_TILT_FLAG_DEG = 10.0                # left gc z vs vertical at the grasp: flagged above
+TABLE_CORRECTION_FLAG = 0.005            # m, table lowered under the left grasp: flagged above
+LEFT_TILT_FLAG_DEG = 10.0               # left gc z vs vertical at the grasp: flagged above
 CAP_HEIGHT_MARGIN = 0.002                # m, added to the right pads' vertical span (cap height)
 # Rest: leading frames within REST_MOVE_MAX of frame 0 with gc z within REST_TILT_MAX_DEG of up
 REST_MOVE_MAX = 0.01
@@ -117,7 +123,10 @@ TIMESTEP = 0.001                         # = the floating scenes'
 ARENA_BYTES = 256 * 2 ** 20
 # Build-time grasp check: a sanity check against GROSS errors (the review's C1 case was 25-41 mm),
 # not a fit; 6 mm passes the left pads' lean from the 9-14 deg left gc tilt (ruling, fix round 1).
-CONTACT_PENETRATION_MAX = 0.006          # m
+# Evaluated over every twist frame: the 95th percentile is gated (the max is reported).
+CONTACT_PENETRATION_MAX = 0.006          # m, raise above (hand vs bottle/cap, hand vs table)
+TABLE_CONTACT_FLAG = 0.002               # m, hand vs table: flagged above
+CHECK_FILE = "bottle_bimanual_check.json"  # the contact check, written next to the scene
 
 
 # --- the hand models ------------------------------------------------------------------------
@@ -311,25 +320,38 @@ def _pad_low(side: str, q_real) -> np.ndarray:
     return np.concatenate(P["thumb"] + P["finger"])
 
 
+def _collision_points(side: str, q_real) -> np.ndarray:
+    """(n,3) every world-colliding hull vertex of the hand (pads and finger links) in the gc frame
+    at the real angles."""
+    N, m, d, R, p = _set_fingers(side, q_real)
+    hand = {m.body(b).id for b in N.grabette_links}
+    return np.concatenate([_verts_in_gc(m, d, g, R, p) for g in range(m.ngeom)
+                           if m.geom_bodyid[g] in hand and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH
+                           and (m.geom_contype[g] or m.geom_conaffinity[g])])
+
+
 # --- the estimate ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, eq=False)
 class BottleGeom:
     """The bottle + cap of one fused episode, in the episode's world frame (m). How each field is
     estimated (module doc for the detail):
-    table_z: lowest over the hands of (median gc z at rest - rest_height), the table plane height;
+    table_z: the table plane height: lowest over the hands of (median gc z at rest - rest_height),
+        lowered to the left hand's lowest collision point over the grasp frames when that is lower
+        (info["table_z_correction_mm"], flagged above TABLE_CORRECTION_FLAG);
     axis_xy: (2,) the vertical bottle/cap axis: the left jaw-circle centre at the grasp;
     radius: the bottle radius, the left jaw's inscribed circle at the grasp angles;
     height: bottle body height, table_z to the cap's bottom = cap_center z - cap_height/2 - table_z;
     cap_radius: half the right pad gap at the tips at the twist angles (flagged when implausible);
-    cap_height: a modelling choice from the episode's pose: 2 x the right pads' vertical reach
-        below the pinch point at mid-twist + 2 mm (the pads cover the cap), not a measurement;
+    cap_height: a modelling choice from the episode's poses, not a measurement: 2 x the right
+        pads' vertical reach below the pinch point (largest over the twist frames) + 2 mm (the
+        pads cover the cap);
     cap_center: (3,) (axis_xy, median right tip-pinch z over the twist frames);
     open_sign: +1 / -1, the cap's opening direction about +z (the right hand's roll at the twist);
-    left_grasp_gc / right_twist_gc: (4,4) T_world<-gc of the hands at the mid-twist frame, the
-        left shifted so its jaw centre is on the axis, the right so its tip-pinch point is the cap
-        centre (anchored); left_grasp_q / right_twist_q: their median real finger angles (the
-        build-time contact check poses);
+    left_grasp_gc / right_twist_gc: (n,4,4) T_world<-gc of the hands at the n twist frames: the
+        left as RECORDED (the replay drives it so), the right ANCHORED (shifted so its tip-pinch
+        point is the cap centre, Task 3's anchor-right-on-cap); left_grasp_q / right_twist_q:
+        (n,2) their real finger angles there. The build-time contact check poses (`grasp_contacts`);
     info: diagnostics (twist frames, methods, residuals, cross-checks, tilts, margins, flags)."""
     table_z: float
     axis_xy: np.ndarray
@@ -434,7 +456,6 @@ def estimate_bottle(ep) -> BottleGeom:
 
     flags: dict = {}
     info["flags"] = flags
-    mid = len(k) // 2                                    # the mid-twist frame k[mid]
 
     # bottle: the left jaw at its grasp (the left holds during the twist) defines radius and axis
     q_grasp = np.median(ql[k], axis=0)
@@ -474,11 +495,12 @@ def estimate_bottle(ep) -> BottleGeom:
                                f"(> {CROSS_HAND_FLAG * 1e3:.0f} mm: inter-hand fusion offset)")
 
     cap_radius = pad_gap("r", q_twist) / 2
-    # cap height (a modelling choice from this episode's pose, not a measurement): the cap spans
-    # the right pads' vertical reach below the pinch point at the mid-twist pose, on both sides,
-    # + CAP_HEIGHT_MARGIN, so the pads cover the cap and never reach the bottle body
+    # cap height (a modelling choice from this episode's poses, not a measurement): the cap spans
+    # the right pads' vertical reach below the pinch point, the largest over the twist frames
+    # (fix round 2: the mid-twist pose alone left the pads 7-9 mm in the bottle top at other
+    # frames), on both sides, + CAP_HEIGHT_MARGIN, so the pads cover the cap, not the bottle body
     pads_r = _pad_low("r", q_twist) - pinch_point("r", q_twist)
-    reach = float(-(Rr[k[mid]].apply(pads_r)[:, 2]).min())
+    reach = float(max(-(Rr[i].apply(pads_r)[:, 2]).min() for i in k))
     cap_height = 2 * reach + CAP_HEIGHT_MARGIN
     info["right_pad_reach_below_pinch_mm"] = reach * 1e3
     cap_center = np.array([*axis_xy, pinch_med[2]])
@@ -490,11 +512,10 @@ def estimate_bottle(ep) -> BottleGeom:
     open_sign = 1 if wz.sum() >= 0 else -1
     info["open_sign"] = open_sign
 
-    # the contact-check poses at the mid-twist frame: the left with its jaw centre on the axis,
-    # the right with its tip-pinch point at the cap centre
-    i = k[mid]
-    T_left = _T(Rl[i].as_matrix(), Pl[i] + np.r_[axis_xy - jaw_w[mid, :2], 0.0])
-    T_right = _T(Rr[i].as_matrix(), Pr[i] + cap_center - pinch[mid])
+    # the contact-check poses at every twist frame: the left as recorded, the right anchored (its
+    # tip-pinch point at the cap centre)
+    T_left = np.stack([_T(Rl[i].as_matrix(), Pl[i]) for i in k])
+    T_right = np.stack([_T(Rr[i].as_matrix(), Pr[i] + cap_center - pinch[j]) for j, i in enumerate(k)])
 
     # table: rest heights
     tables = {}
@@ -506,20 +527,35 @@ def estimate_bottle(ep) -> BottleGeom:
             tables[hand] = float(np.median(P[r, 2]) - rest_height(SIDE_OF[hand], q_rest))
     if not tables:
         raise ValueError(f"no rest: neither hand has {MIN_REST_FRAMES} leading still, level, reliable frames")
-    table_z = min(tables.values())
+    rest_table = min(tables.values())
     info["table_z_per_hand"] = tables
-    spread = max(tables.values()) - table_z
+    spread = max(tables.values()) - rest_table
     if spread > TABLE_SPREAD_FLAG:
         flags["table_spread"] = f"table_z from the two hands' rests differs by {spread * 1e3:.1f} mm"
-    height = float(cap_center[2] - cap_height / 2 - table_z)
 
-    # left grasp: its gc and its lowest / highest pad point (median over the twist frames)
+    # left grasp: its gc and its lowest / highest pad point (median over the twist frames); the
+    # pads-in-the-table check is against the REST table (a gross error: the pads are 23 mm below
+    # gc, the links 81 mm)
     pads = _pad_low("l", q_grasp)
     left_gc_z = float(np.median(Pl[k, 2]))
     pad_z = np.array([Rl[i].apply(pads)[:, 2] + Pl[i, 2] for i in k])
     pad_low, pad_top = float(np.median(pad_z.min(1))), float(np.median(pad_z.max(1)))
     info["left_grasp_gc_z"] = left_gc_z
-    info["left_pad_table_margin_mm"] = (pad_low - table_z) * 1e3
+    info["left_pad_table_margin_mm"] = (pad_low - rest_table) * 1e3
+
+    # table correction (fix round 2): the left hand's links reach 81 mm below gc and, at the
+    # recorded grasp, can dip below the rest-based plane (world-up / tilt error); lower the table
+    # to the left hand's lowest collision point over the grasp frames, so the grasp clears it
+    # (the bottle lengthens by the same amount; hand-bottle placement unchanged)
+    low = float(min((Rl[i].apply(_collision_points("l", ql[i]))[:, 2] + Pl[i, 2]).min() for i in k))
+    table_z = min(rest_table, low)
+    corr = rest_table - table_z
+    info["rest_table_z"] = rest_table
+    info["table_z_correction_mm"] = corr * 1e3
+    if corr > TABLE_CORRECTION_FLAG:
+        flags["table_correction"] = (f"table lowered {corr * 1e3:.1f} mm below the rest estimate: the "
+                                     f"left links reached it at the grasp")
+    height = float(cap_center[2] - cap_height / 2 - table_z)
     cap_bottom = cap_center[2] - cap_height / 2
     info["cap_bottom_above_left_pads_mm"] = (cap_bottom - pad_top) * 1e3
     if cap_bottom < pad_top:
@@ -529,7 +565,7 @@ def estimate_bottle(ep) -> BottleGeom:
     geom = BottleGeom(table_z=float(table_z), axis_xy=np.asarray(axis_xy, float), radius=float(radius),
                       height=height, cap_radius=float(cap_radius), cap_height=float(cap_height),
                       cap_center=cap_center, open_sign=open_sign, left_grasp_gc=T_left,
-                      left_grasp_q=q_grasp, right_twist_gc=T_right, right_twist_q=q_twist, info=info)
+                      left_grasp_q=ql[k], right_twist_gc=T_right, right_twist_q=qr[k], info=info)
     bad = []
     if radius <= 0 or cap_radius <= 0:
         bad.append(f"radius {radius * 1e3:.1f} mm / cap radius {cap_radius * 1e3:.1f} mm <= 0")
@@ -537,8 +573,8 @@ def estimate_bottle(ep) -> BottleGeom:
         bad.append(f"height {height * 1e3:.0f} mm outside {HEIGHT_RANGE[0] * 1e3:.0f}-{HEIGHT_RANGE[1] * 1e3:.0f} mm")
     if cap_center[2] <= left_gc_z:
         bad.append(f"cap centre z {cap_center[2]:.3f} not above the left grasp gc z {left_gc_z:.3f}")
-    if pad_low < table_z - LEFT_PAD_TABLE_TOL:
-        bad.append(f"left pads {(table_z - pad_low) * 1e3:.1f} mm below the table")
+    if pad_low < rest_table - LEFT_PAD_TABLE_TOL:
+        bad.append(f"left pads {(rest_table - pad_low) * 1e3:.1f} mm below the rest table")
     if bad:
         raise ValueError("implausible bottle geometry: " + "; ".join(bad) + f" ({geom})")
     return geom
@@ -619,35 +655,46 @@ def place_hand(model, data, side: str, T_gc: np.ndarray, q_real=None, *, joint: 
             data.qpos[model.joint(N.distal).qposadr[0]] = qs[1]
 
 
+CONTACT_PAIRS = ("left_pads_vs_bottle", "right_pads_vs_cap", "hand_vs_objects", "hand_vs_table")
+
+
 def grasp_contacts(model, geom: BottleGeom) -> dict:
-    """Both hands at geom's contact-check poses (left at its grasp, right anchored on the cap, both
-    at their median finger angles), kinematics + collision only (no solver: a bad overlap cannot
-    overflow the arena here). Returns the deepest contact distance (m, negative = penetration;
-    None = no contact) of: left pads vs bottle, right pads vs cap, and any hand geom vs bottle or
-    cap (`hand_vs_objects`)."""
-    d = mujoco.MjData(model)
-    place_hand(model, d, "l", geom.left_grasp_gc, geom.left_grasp_q)
-    place_hand(model, d, "r", geom.right_twist_gc, geom.right_twist_q)
-    mujoco.mj_kinematics(model, d)
-    mujoco.mj_collision(model, d)
+    """Both hands at geom's contact-check poses, frame by frame over the twist frames (left as
+    recorded, right anchored on the cap, at each frame's finger angles), kinematics + collision
+    only (no solver: a bad overlap cannot overflow the arena here).
+
+    Returns {pair: {"p95": m, "max": m, "touch": fraction of frames in contact}} for the pairs
+    CONTACT_PAIRS: left pads vs bottle, right pads vs cap, any hand geom vs bottle or cap, any hand
+    geom vs the table. A frame's depth is its deepest penetration (0 without contact)."""
+    TL, TR = np.asarray(geom.left_grasp_gc), np.asarray(geom.right_twist_gc)
+    QL, QR = np.asarray(geom.left_grasp_q, float), np.asarray(geom.right_twist_q, float)
+    if TL.ndim == 2:                                     # a single pose
+        TL, TR, QL, QR = TL[None], TR[None], QL[None], QR[None]
     hands = {s: {g for g in range(model.ngeom) if model.geom_bodyid[g] in
                  {model.body(b).id for b in names.for_side(s).grabette_links}} for s in ("r", "l")}
+    hand = hands["l"] | hands["r"]
     pads = set(pad_geom_ids(model))
-    bottle, cap = model.geom(BOTTLE).id, model.geom(CAP).id
-    out = {"left_pads_vs_bottle": None, "right_pads_vs_cap": None, "hand_vs_objects": None}
-
-    def upd(key, dist):
-        out[key] = dist if out[key] is None else min(out[key], dist)
-    for c in d.contact[:d.ncon]:
-        g1, g2, dist = int(c.geom1), int(c.geom2), float(c.dist)
-        for a, b in ((g1, g2), (g2, g1)):
-            if b in (bottle, cap) and (a in hands["l"] or a in hands["r"]):
-                upd("hand_vs_objects", dist)
-            if b == bottle and a in pads and a in hands["l"]:
-                upd("left_pads_vs_bottle", dist)
-            if b == cap and a in pads and a in hands["r"]:
-                upd("right_pads_vs_cap", dist)
-    return out
+    bottle, cap, table = model.geom(BOTTLE).id, model.geom(CAP).id, model.geom("table").id
+    tests = {"left_pads_vs_bottle": lambda a, b: b == bottle and a in pads and a in hands["l"],
+             "right_pads_vs_cap": lambda a, b: b == cap and a in pads and a in hands["r"],
+             "hand_vs_objects": lambda a, b: b in (bottle, cap) and a in hand,
+             "hand_vs_table": lambda a, b: b == table and a in hand}
+    depth = {p: np.zeros(len(TL)) for p in CONTACT_PAIRS}
+    touch = {p: np.zeros(len(TL), bool) for p in CONTACT_PAIRS}
+    d = mujoco.MjData(model)
+    for f in range(len(TL)):
+        place_hand(model, d, "l", TL[f], QL[f])
+        place_hand(model, d, "r", TR[f], QR[f])
+        mujoco.mj_kinematics(model, d)
+        mujoco.mj_collision(model, d)
+        for c in d.contact[:d.ncon]:
+            g1, g2, dist = int(c.geom1), int(c.geom2), float(c.dist)
+            for p, hit in tests.items():
+                if hit(g1, g2) or hit(g2, g1):
+                    touch[p][f] = True
+                    depth[p][f] = max(depth[p][f], -dist)
+    return {p: {"p95": float(np.percentile(depth[p], 95)), "max": float(depth[p].max()),
+                "touch": float(touch[p].mean())} for p in CONTACT_PAIRS}
 
 
 def build_bimanual_bottle_scene(geom: BottleGeom, out_dir: Path, *, cap_frictionloss: float,
@@ -659,8 +706,10 @@ def build_bimanual_bottle_scene(geom: BottleGeom, out_dir: Path, *, cap_friction
     impratio 10, noslip 3; arena ARENA_BYTES. Finger actuators torque-capped as the floating
     embodiment's (GRIP_TORQUE_CAP). Returns the XML path.
 
-    Contact check (when geom carries the grasp poses): ValueError if a hand geom sinks more than
-    CONTACT_PENETRATION_MAX into the bottle or the cap at those poses (`grasp_contacts`).
+    Contact check (when geom carries the grasp poses, `grasp_contacts` over the twist frames):
+    ValueError if the 95th-percentile penetration of a hand geom into the bottle / cap, or into the
+    table, exceeds CONTACT_PENETRATION_MAX; hand-vs-table above TABLE_CONTACT_FLAG is flagged. The
+    result (per pair p95 / max / touch, and flags) is written to out_dir/CHECK_FILE.
 
     Mesh files are referenced by ABSOLUTE path: the XML loads only on this checkout (per-episode
     scenes built at run time; do not ship it in a dataset).
@@ -700,14 +749,21 @@ def build_bimanual_bottle_scene(geom: BottleGeom, out_dir: Path, *, cap_friction
     c.add_geom(name=CAP, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[geom.cap_radius, geom.cap_height / 2, 0],
                mass=CAP_MASS, condim=6, friction=list(OBJECT_FRICTION), rgba=[0.2, 0.3, 0.8, 1])
     model = spec.compile()                              # fail here, not at load
+    check = None
     if geom.left_grasp_gc is not None and geom.right_twist_gc is not None:
-        deepest = grasp_contacts(model, geom)
-        worst = deepest["hand_vs_objects"]
-        if worst is not None and worst < -CONTACT_PENETRATION_MAX:
-            raise ValueError(f"broken bottle scene: at the grasp poses a hand geom sinks {-worst * 1e3:.1f} mm "
-                             f"into the bottle or cap (> {CONTACT_PENETRATION_MAX * 1e3:.0f} mm; {deepest})")
+        check = grasp_contacts(model, geom)
+        for pair, what in (("hand_vs_objects", "the bottle or cap"), ("hand_vs_table", "the table")):
+            p95 = check[pair]["p95"]
+            if p95 > CONTACT_PENETRATION_MAX:
+                raise ValueError(f"broken bottle scene: at the grasp poses a hand geom sinks {p95 * 1e3:.1f} mm "
+                                 f"(95th percentile over the twist frames; max {check[pair]['max'] * 1e3:.1f}) "
+                                 f"into {what} (> {CONTACT_PENETRATION_MAX * 1e3:.0f} mm)")
+        check["flags"] = {"hand_vs_table": f"hand sinks {check['hand_vs_table']['p95'] * 1e3:.1f} mm (p95) "
+                                           f"into the table"} if check["hand_vs_table"]["p95"] > TABLE_CONTACT_FLAG else {}
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     xml = out_dir / "bottle_bimanual.xml"
     xml.write_text(spec.to_xml())
+    if check is not None:                               # the contact check, next to the scene
+        (out_dir / CHECK_FILE).write_text(json.dumps(check, indent=1))
     return xml

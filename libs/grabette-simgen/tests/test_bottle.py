@@ -56,12 +56,14 @@ def _interp(a, b, n):
 
 def synthetic_episode(table_z=TABLE_Z, axis=AXIS, cap_z=CAP_Z, twist_deg=TWIST_DEG, n_twist=40,
                       right_twist_q=RIGHT_TWIST_Q, noise_m=0.0, seed=0, right_offset=(0, 0, 0),
-                      right_drift=(0, 0, 0)):
+                      right_drift=(0, 0, 0), pivot_offset=(0, 0, 0), left_gc_above_table=None):
     """A fused episode of the known geometry: both hands stand at rest, the left grasps the
     bottle (jaw circle centred on the axis), the right approaches open, closes on the cap
     (tip-pinch point on the axis, at cap_z) and turns `twist_deg` about the vertical axis, then
     holds. Fusion errors: `right_offset` shifts the right hand's whole path after its rest (a
-    cross-hand offset); `right_drift` translates it linearly by that much over the twist.
+    cross-hand offset); `right_drift` translates it linearly by that much over the twist;
+    `pivot_offset` makes it turn rigidly about a vertical line that far from the pinch point.
+    `left_gc_above_table` (default LEFT_GC_ABOVE_TABLE) sets the left grasp height.
     Returns (DataFrame, dict of the hands' poses used)."""
     rng = np.random.default_rng(seed)
     n_rest, n_move, n_hold = 30, 30, 20
@@ -72,7 +74,8 @@ def synthetic_episode(table_z=TABLE_Z, axis=AXIS, cap_z=CAP_Z, twist_deg=TWIST_D
     l_rest = np.array([0.05, 0.0, table_z + bottle.rest_height("l", REST_Q)])
     R_l = Rz(LEFT_YAW_DEG)
     r_jaw, jaw_c = bottle.jaw_circle("l", LEFT_GRASP_Q)
-    l_grasp = np.array([*axis, table_z + LEFT_GC_ABOVE_TABLE]) - R_l @ np.array([*jaw_c, 0.0])
+    above = LEFT_GC_ABOVE_TABLE if left_gc_above_table is None else left_gc_above_table
+    l_grasp = np.array([*axis, table_z + above]) - R_l @ np.array([*jaw_c, 0.0])
     lP = np.vstack([np.tile(l_rest, (n_rest, 1)), _interp(l_rest, l_grasp, n_move),
                     np.tile(l_grasp, (n_twist + n_hold, 1))])
     lR = np.concatenate([np.tile(np.eye(3), (n_rest, 1, 1)),
@@ -87,7 +90,8 @@ def synthetic_episode(table_z=TABLE_Z, axis=AXIS, cap_z=CAP_Z, twist_deg=TWIST_D
     p0 = c - R_RIGHT0 @ m
     th = np.linspace(0.0, twist_deg, n_twist)
     tw_R = np.stack([Rz(a) @ R_RIGHT0 for a in th])
-    tw_P = np.stack([c + Rz(a) @ (p0 - c) for a in th]) + _interp((0, 0, 0), right_drift, n_twist)
+    c_rot = c + np.asarray(pivot_offset, float)          # the vertical line the hand turns about
+    tw_P = np.stack([c_rot + Rz(a) @ (p0 - c_rot) for a in th]) + _interp((0, 0, 0), right_drift, n_twist)
     key = Rotation.from_matrix(np.stack([np.eye(3), R_RIGHT0]))
     from scipy.spatial.transform import Slerp
     app_R = Slerp([0, 1], key)(np.linspace(0, 1, n_move)).as_matrix()
@@ -128,11 +132,30 @@ def test_estimate_recovers_synthetic_geometry():
     assert g.info["left_pad_table_margin_mm"] > -2.0
     assert g.open_sign == 1
     assert set(g.info["flags"]) == {"cap_radius"}          # the model's 4.9 mm cap (I3, ruled)
-    # the contact-check poses: left jaw centre on the axis, right tip-pinch point at the cap centre
-    jc = bottle.jaw_circle("l", g.left_grasp_q)[1]
-    np.testing.assert_allclose((g.left_grasp_gc @ [*jc, 0, 1])[:2], g.axis_xy, atol=1e-9)
-    pin = g.right_twist_gc @ [*bottle.pinch_point("r", g.right_twist_q), 1]
-    np.testing.assert_allclose(pin[:3], g.cap_center, atol=1e-9)
+    assert g.info["table_z_correction_mm"] == 0.0           # the left links clear the rest table
+    # the contact-check poses, one per twist frame: the left as recorded (jaw centre on the axis
+    # here, up to the noise), the right anchored (its tip-pinch point at the cap centre)
+    n = len(g.left_grasp_gc)
+    assert n == g.info["twist_frames"] and g.right_twist_gc.shape == (n, 4, 4) and g.left_grasp_q.shape == (n, 2)
+    jc = bottle.jaw_circle("l", LEFT_GRASP_Q)[1]
+    np.testing.assert_allclose((g.left_grasp_gc[n // 2] @ [*jc, 0, 1])[:2], g.axis_xy, atol=0.003)
+    pin = bottle.pinch_point("r", np.median(g.right_twist_q, axis=0))
+    for T in g.right_twist_gc:
+        np.testing.assert_allclose((T @ [*pin, 1])[:3], g.cap_center, atol=1e-9)
+
+
+def test_table_lowered_under_the_left_links():
+    """The left grasp 15 mm lower than the rest table allows (its links, 81 mm below gc, in the
+    table): table_z drops to the left hand's lowest collision point, the correction is recorded
+    and flagged, and the bottle lengthens by it; the build check then finds no table contact."""
+    df0, _ = synthetic_episode()
+    g0 = bottle.estimate_bottle(df0)
+    df, _ = synthetic_episode(left_gc_above_table=LEFT_GC_ABOVE_TABLE - 0.015)
+    g = bottle.estimate_bottle(df)
+    corr = g.info["table_z_correction_mm"]
+    assert corr > bottle.TABLE_CORRECTION_FLAG * 1e3 and "table_correction" in g.info["flags"]
+    assert abs((g0.table_z - g.table_z) * 1e3 - corr) < 0.01
+    assert abs((g.height - g0.height) * 1e3 - corr) < 0.01
 
 
 def test_cross_hand_offset_keeps_the_left_axis_and_flags_it():
@@ -146,17 +169,27 @@ def test_cross_hand_offset_keeps_the_left_axis_and_flags_it():
     np.testing.assert_allclose(g.cap_center, [*AXIS, CAP_Z], atol=0.002)
 
 
-def test_translating_hand_pivot_is_gated():
-    """The right hand also translates 40 mm during the twist: the pivot must not be accepted far
-    from the tip-pinch point (falls back, or stays within the gate), and the axis stays the
-    left jaw's."""
+def test_bad_pivot_falls_back_to_the_pinch_point():
+    """The right hand turns 120 deg RIGIDLY about a vertical line 40 mm from its pinch point: a
+    clean pivot fit (span >= 60 deg, ~0 residual, well conditioned) that is NOT the cap. Only the
+    pivot-vs-pinch gate catches it: the right estimate must fall back to the pinch point (this
+    fails if that gate is removed), and the axis stays the left jaw's."""
+    df, _ = synthetic_episode(pivot_offset=(0.04, 0.0, 0.0))
+    g = bottle.estimate_bottle(df)
+    gates = g.info["pivot_gates"]
+    assert gates["span"] and gates["residual"] and gates["cond"], g.info
+    assert not gates["pivot_vs_pinch"] and g.info["pivot_vs_pinch_xy_mm"] > bottle.PIVOT_PINCH_MAX * 1e3
+    assert g.info["right_axis_method"] == "pinch"
+    np.testing.assert_allclose(g.info["right_axis_xy"], g.info["pinch_xy"])
+    np.testing.assert_allclose(g.info["pivot_xy"], AXIS + [0.04, 0.0], atol=0.002)   # the fit is right
+    np.testing.assert_allclose(g.axis_xy, AXIS, atol=0.002)
+
+
+def test_translating_hand_keeps_the_left_axis():
+    """The right hand also translates 40 mm during the twist: the axis stays the left jaw's."""
     df, _ = synthetic_episode(right_drift=(0.04, 0.0, 0.0))
     g = bottle.estimate_bottle(df)
     np.testing.assert_allclose(g.axis_xy, AXIS, atol=0.002)
-    if g.info["right_axis_method"] == "pivot":
-        assert g.info["pivot_vs_pinch_xy_mm"] <= bottle.PIVOT_PINCH_MAX * 1e3
-    else:
-        assert not all(g.info["pivot_gates"].values())
     assert "pivot_cond" in g.info
 
 
@@ -252,14 +285,20 @@ def test_scene_compiles(scene):
 
 def test_grasp_poses_touch_without_penetration(scene):
     """MuJoCo's own collision as the conversions' oracle: at the estimate's contact-check poses
-    the left pads touch the bottle and the right pads the cap, none deeper than 5 mm."""
+    (every twist frame) the left pads touch the bottle and the right pads the cap, none deeper
+    than CONTACT_PENETRATION_MAX (6 mm), and no hand geom touches the table; the build wrote the
+    check next to the scene."""
     g, _, xml = scene
     m = mujoco.MjModel.from_xml_path(str(xml))
     c = bottle.grasp_contacts(m, g)
     for key in ("left_pads_vs_bottle", "right_pads_vs_cap"):
-        assert c[key] is not None, (key, c)
-        assert c[key] >= -bottle.CONTACT_PENETRATION_MAX, (key, c)
-    assert c["hand_vs_objects"] >= -bottle.CONTACT_PENETRATION_MAX
+        assert c[key]["touch"] == 1.0, (key, c)
+        assert c[key]["max"] <= bottle.CONTACT_PENETRATION_MAX, (key, c)
+    assert c["hand_vs_objects"]["max"] <= bottle.CONTACT_PENETRATION_MAX
+    assert c["hand_vs_table"]["max"] == 0.0
+    import json
+    written = json.loads((xml.parent / bottle.CHECK_FILE).read_text())
+    assert written["flags"] == {} and set(bottle.CONTACT_PAIRS) <= set(written)
 
 
 def test_broken_geometry_raises_at_build(tmp_path):
@@ -269,7 +308,17 @@ def test_broken_geometry_raises_at_build(tmp_path):
     g = bottle.estimate_bottle(df)
     bad = dataclasses.replace(g, axis_xy=g.axis_xy + [0.04, 0.0],
                               cap_center=g.cap_center + [0.04, 0.0, 0.0])
-    with pytest.raises(ValueError, match="sinks"):
+    with pytest.raises(ValueError, match="sinks .* into the bottle or cap"):
+        bottle.build_bimanual_bottle_scene(bad, tmp_path, cap_frictionloss=CAP_FRICTIONLOSS,
+                                           cap_damping=CAP_DAMPING, pad_friction=PAD_FRICTION)
+
+
+def test_table_through_the_hand_raises_at_build(tmp_path):
+    """A table 20 mm too high (through the left links at the grasp): a clear ValueError."""
+    df, _ = synthetic_episode()
+    g = bottle.estimate_bottle(df)
+    bad = dataclasses.replace(g, table_z=g.table_z + 0.02, height=g.height - 0.02)
+    with pytest.raises(ValueError, match="sinks .* into the table"):
         bottle.build_bimanual_bottle_scene(bad, tmp_path, cap_frictionloss=CAP_FRICTIONLOSS,
                                            cap_damping=CAP_DAMPING, pad_friction=PAD_FRICTION)
 
@@ -350,4 +399,30 @@ def test_tightening_twist_does_not_count(scene):
 def test_twist_with_open_fingers_does_not_turn_the_cap(scene):
     s = _twist(scene, fingers_closed=False)
     assert abs(bottle.cap_angle_deg(s.m, s.d)) < 5.0
+
+
+@pytest.fixture(scope="module")
+def scene_cw(tmp_path_factory):
+    """A demo that opens CLOCKWISE (its twist turns -120 deg about +z): open_sign = -1."""
+    df, poses = synthetic_episode(twist_deg=-TWIST_DEG)
+    g = bottle.estimate_bottle(df)
+    xml = bottle.build_bimanual_bottle_scene(g, tmp_path_factory.mktemp("bottle_cw"),
+                                             cap_frictionloss=CAP_FRICTIONLOSS, cap_damping=CAP_DAMPING,
+                                             pad_friction=PAD_FRICTION)
+    return g, poses, xml
+
+
+def test_open_sign_minus_one_scene(scene_cw):
+    """open_sign -1: the hinge axis is -z, so the demo-direction (clockwise) twist reads POSITIVE
+    and counts; the counter-clockwise one reads negative and does not."""
+    g, _, xml = scene_cw
+    assert g.open_sign == -1
+    m = mujoco.MjModel.from_xml_path(str(xml))
+    np.testing.assert_allclose(m.jnt_axis[m.joint("cap_hinge").id], [0, 0, -1])
+    s = _twist(scene_cw, fingers_closed=True, deg=-TWIST_DEG)
+    assert bottle.cap_angle_deg(s.m, s.d) >= 90.0
+    assert PREDICATES["cap_angle"](s.m, s.d, None)
+    s = _twist(scene_cw, fingers_closed=True, deg=TWIST_DEG)
+    assert bottle.cap_angle_deg(s.m, s.d) <= -90.0
+    assert not PREDICATES["cap_angle"](s.m, s.d, None)
 
