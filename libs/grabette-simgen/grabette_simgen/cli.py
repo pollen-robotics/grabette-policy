@@ -394,6 +394,55 @@ def replay_real(task: Path, clean_root: Path, episodes: str, min_rate: float, ou
         sys.exit(1)
 
 
+@main.command("replay-bimanual")
+@click.argument("fused_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--episodes", default="lenient", show_default=True,
+              help="Comma-separated episode indices, or 'lenient' (the spec's lenient set from index.json).")
+@click.option("--out", "out", type=click.Path(file_okay=False, path_type=Path), required=True,
+              help="Output directory: episode_XXXXXX.json (+ its scene / video dir) and summary.json.")
+@click.option("--anchor-right-on-cap", is_flag=True, help="Replay the right path relative to the cap.")
+@click.option("--fingers-open", is_flag=True, help="Control: the right fingers open from the approach on.")
+@click.option("--video", default=0, show_default=True, help="Render N evenly spaced episodes (serially).")
+@click.option("--params", "params_json", default="{}", show_default=True,
+              help="JSON contact parameters over replay_bimanual.DEFAULT_PARAMS (cap_frictionloss, "
+                   "cap_damping, pad_friction, squeeze_rad).")
+@click.option("--min-ratio", type=float, default=None,
+              help="Success: cap turn >= this x the demo turn [default: replay_bimanual.SUCCESS_RATIO].")
+@click.option("--workers", default=WORKERS_DEFAULT, show_default=True, help="Parallel processes.")
+def replay_bimanual_cmd(fused_dir: Path, episodes: str, out: Path, anchor_right_on_cap: bool, fingers_open: bool,
+                        video: int, params_json: str, min_ratio: float | None, workers: int):
+    """Open-loop two-hand replay of the fused bottle demos of FUSED_DIR in their own bottle + cap
+    scenes (replay_bimanual.py); print the counts and one line per episode."""
+    from . import replay_bimanual as rb
+    from .replay import evenly_spaced
+    if not 1 <= workers <= WORKERS_DEFAULT:
+        raise click.UsageError(f"--workers must be in 1..{WORKERS_DEFAULT} (pool.WORKERS_DEFAULT)")
+    if episodes == "lenient":
+        eps = rb.lenient_episodes(fused_dir)
+    else:
+        try:
+            eps = [int(x) for x in episodes.split(",") if x.strip()]
+        except ValueError:
+            raise click.UsageError("--episodes: comma-separated integers or 'lenient'") from None
+    vids = [eps[i] for i in evenly_spaced(len(eps), video)] if video > 0 else []
+    kw = {"anchor_right_on_cap": anchor_right_on_cap, "fingers_open": fingers_open, "params": json.loads(params_json)}
+    if min_ratio is not None:
+        kw["min_ratio"] = min_ratio
+    rows = rb.replay_many(fused_dir, eps, out, workers=workers, video_episodes=vids, **kw)
+    s = rb.summary(rows)
+    click.echo(f"replay-bimanual ({'anchored' if anchor_right_on_cap else 'as recorded'}"
+               f"{', fingers open' if fingers_open else ''}): {s['success']}/{s['replayed']} replayed succeed "
+               f"(90 deg: {s['success_90']}); {len(s['rejected'])} rejected of {s['n']}")
+    for r in rows:
+        if r.get("max_cap_deg") is None:
+            click.echo(f"  ep {r['episode']}: rejected: {r['reason']}")
+        else:
+            click.echo(f"  ep {r['episode']}: {'OK ' if r['success'] else 'no '} cap {r['twist_end_cap_deg']:.0f} / demo "
+                       f"{r['demo_rel_turn_deg']:.0f} deg, tilt {r['bottle_tilt_deg']:.1f} deg, slide "
+                       f"{r['bottle_slide_mm']:.1f} mm{'' if r['success'] else '  (' + r['reason'] + ')'}")
+    click.echo(f"-> {out / 'summary.json'}")
+
+
 @main.command("track-lead")
 @click.argument("task", type=click.Path(exists=True, path_type=Path))
 @click.argument("clean_root", type=click.Path(exists=True, file_okay=False, path_type=Path))
