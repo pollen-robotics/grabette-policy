@@ -33,9 +33,9 @@ Geometry, all from the episode through the Grabette models (`rig.SIDE_SCENES`):
   the real-to-sim finger mapping) is suspected, not a 9 mm cap; kept as ruled pending the real cap
   size.
 * cap height: a MODELLING CHOICE derived from the episode's pose, not a measurement ("the pads
-  cover the cap"): 2 x the right pads' vertical reach below the pinch point over the twist frames
-  + CAP_HEIGHT_MARGIN (32-56 mm on day 1). The real right gc z is 42-71 deg from vertical during
-  the twists (`info["right_gc_tilt_deg"]`), so the pads reach 15-27 mm below the pinch point; a
+  cover the cap"): 2 x the right pads' vertical reach below the pinch point (95th percentile over the twist frames)
+  + CAP_HEIGHT_MARGIN (32-61 mm on the day-1 lenient set). The real right gc z is 42-71 deg from vertical during
+  the twists (`info["right_gc_tilt_deg"]`), so the pads reach 15-30 mm below the pinch point; a
   shorter cap (fix round 0 used the pad half-width, 23.2 mm) put them 5-7 mm into the bottle's top.
   The bottle height inherits (true cap height - this) / 2 of error.
 * bottle radius: the largest circle inscribed in the left hand's jaw at its median grasp angles
@@ -93,7 +93,8 @@ MIN_TWIST_FRAMES = 5
 OMEGA_HALF_WINDOW = 2                    # angular velocity: centred difference over +-2 frames
 # Right-hand pivot fit (a cross-check; fix round 1, I1): accepted only within all four gates.
 # The fit's exact null direction (along the axis) is dropped from the condition number: cond =
-# s_1 / s_4 of its 5 singular values.
+# s_1 / s_4 of its 5 singular values. On the day-1 data cond is ~6-10, so the cond gate does not
+# discriminate: the span and pivot-vs-pinch gates do the work (kept as is, fix round 3 ruling).
 MIN_TWIST_SPAN_DEG = 60.0
 PIVOT_RESIDUAL_MAX = 0.005               # m, median horizontal residual
 PIVOT_PINCH_MAX = 0.020                  # m, pivot vs tip-pinch point (xy)
@@ -344,7 +345,7 @@ class BottleGeom:
     height: bottle body height, table_z to the cap's bottom = cap_center z - cap_height/2 - table_z;
     cap_radius: half the right pad gap at the tips at the twist angles (flagged when implausible);
     cap_height: a modelling choice from the episode's poses, not a measurement: 2 x the right
-        pads' vertical reach below the pinch point (largest over the twist frames) + 2 mm (the
+        pads' vertical reach below the pinch point (95th percentile over the twist frames) + 2 mm (the
         pads cover the cap);
     cap_center: (3,) (axis_xy, median right tip-pinch z over the twist frames);
     open_sign: +1 / -1, the cap's opening direction about +z (the right hand's roll at the twist);
@@ -496,11 +497,12 @@ def estimate_bottle(ep) -> BottleGeom:
 
     cap_radius = pad_gap("r", q_twist) / 2
     # cap height (a modelling choice from this episode's poses, not a measurement): the cap spans
-    # the right pads' vertical reach below the pinch point, the largest over the twist frames
-    # (fix round 2: the mid-twist pose alone left the pads 7-9 mm in the bottle top at other
-    # frames), on both sides, + CAP_HEIGHT_MARGIN, so the pads cover the cap, not the bottle body
+    # the right pads' vertical reach below the pinch point, its 95th percentile over the twist
+    # frames (fix round 3; consistent with the p95 contact check: the mid-twist pose alone left
+    # the pads 7-9 mm in the bottle top at other frames, the max made 54-56 mm caps), on both
+    # sides, + CAP_HEIGHT_MARGIN, so the pads cover the cap, not the bottle body
     pads_r = _pad_low("r", q_twist) - pinch_point("r", q_twist)
-    reach = float(max(-(Rr[i].apply(pads_r)[:, 2]).min() for i in k))
+    reach = float(np.percentile([-(Rr[i].apply(pads_r)[:, 2]).min() for i in k], 95))
     cap_height = 2 * reach + CAP_HEIGHT_MARGIN
     info["right_pad_reach_below_pinch_mm"] = reach * 1e3
     cap_center = np.array([*axis_xy, pinch_med[2]])
