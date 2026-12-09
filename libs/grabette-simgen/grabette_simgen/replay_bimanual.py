@@ -53,13 +53,15 @@ from pathlib import Path
 import mujoco
 import numpy as np
 import pandas as pd
-from scipy.spatial.transform import Rotation, Slerp
+from scipy.spatial.transform import Rotation
 
 from . import bottle, names
+from .bottle import TWIST_GAP_MAX, interpolate_unreliable, twist_run  # noqa: F401  (one twist window)
+from .predicates import cap_angle_deg
 from .embodiments.floating import TRACK_LEAD_S
 from .writer import real_grip_to_sim
 
-SIDES = {"left": "l", "right": "r"}
+SIDES = bottle.SIDE_OF                 # {"left": "l", "right": "r"}
 # The fitted contact set (scripts/bottle_m1/fit.py on day 1; committed as
 # scripts/bottle_m1/params_fitted.json, a test keeps them equal). Conditional on the 4.2-4.7 mm
 # sim cap radius (task-2 I3): refit when it changes. squeeze_rad 0 here; the synthetic tests,
@@ -72,7 +74,6 @@ MAX_TILT_DEG = 10.0
 ON_TABLE_TOL = 0.01                    # m, the bottle lifted more than this is off the table
 OVERRUN_TOL = 0.10                     # cap_overrun: the cap turn beyond (1 + this) x the sim hand's
 OVERRUN_MIN_DEG = 1.0                  # ... relative to the bottle (and above this)
-TWIST_GAP_MAX = 6                      # frames: a longer gap ends the twist run (pull-off after)
 APPROACH_OPEN_TOL = 0.05               # rad: approach = last frame within this of the open minimum
 ANCHOR_RAMP_S = 0.5                    # the anchor offset ramps in over this, ending at the approach
 RELEASE_S = 0.5                        # ... and out over this after the twist end
@@ -81,46 +82,6 @@ VIDEO_FPS = 30
 
 
 # --- paths ------------------------------------------------------------------------------------
-
-def interpolate_unreliable(t: np.ndarray, P: np.ndarray, R: Rotation, reliable: np.ndarray):
-    """(P, R) with every unreliable frame replaced by the interpolation between the reliable
-    frames on either side (position linear in t, rotation slerp); frames before the first /
-    after the last reliable one take that frame's pose. ValueError without a reliable frame."""
-    ok = np.flatnonzero(np.asarray(reliable, bool))
-    if len(ok) == 0:
-        raise ValueError("no reliable frame")
-    if len(ok) == len(t):
-        return P.copy(), R
-    tc = np.clip(t, t[ok[0]], t[ok[-1]])
-    P2 = np.stack([np.interp(tc, t[ok], P[ok, c]) for c in range(3)], axis=1)
-    R2 = Slerp(t[ok], R[ok])(tc) if len(ok) > 1 else Rotation.from_quat(np.tile(R[ok[0]].as_quat(), (len(t), 1)))
-    return P2, R2
-
-
-def twist_run(ep) -> np.ndarray:
-    """The twist run (module doc): the first run of twist frames, detected on the right hand's
-    path with its unreliable frames INTERPOLATED (bottle.twist_frames on a bridged copy: the rule's
-    reliability gate would otherwise drop them and spoil their neighbours' angular velocity), split
-    where a gap holds more than TWIST_GAP_MAX RELIABLE frames (a gap made of unreliable frames does
-    not end it; on day 1 the inner gaps are 1 frame, the pause before the pull-off 14-42). The
-    reliability of the run's frames gates what feeds the geometry / anchor estimates, not the
-    run's boundaries (fix round 1, I1). Empty if there are no twist frames."""
-    ep = ep.reset_index(drop=True)
-    rel = ep["right_reliable"].to_numpy(bool)
-    br = ep
-    if not rel.all():
-        P, R = bottle._poses(ep, "right")
-        P, R = interpolate_unreliable(ep["t"].to_numpy(float), P, R, rel)
-        br = ep.copy()
-        br[[f"right_gc_{c}" for c in "xyz"]] = P
-        br[[f"right_gc_q{c}" for c in "xyzw"]] = R.as_quat()
-        br["right_reliable"] = True
-    k = bottle.twist_frames(br)
-    for i in range(len(k) - 1):
-        if rel[k[i] + 1:k[i + 1]].sum() > TWIST_GAP_MAX:
-            return k[:i + 1]
-    return k
-
 
 def approach_frame(ep, k0: int, hand: str = "right") -> int:
     """The frame the hand's fingers start closing on its object (right: the cap, left: the bottle):
@@ -145,7 +106,7 @@ def hand_paths(ep, geom: bottle.BottleGeom, *, anchor_right_on_cap: bool) -> dic
     t = ep["t"].to_numpy(float)
     out = {"t": t, "unreliable": {}}
     for hand in ("left", "right"):
-        P, R = bottle._poses(ep, hand)
+        P, R = bottle.poses(ep, hand)
         rel = ep[f"{hand}_reliable"].to_numpy(bool)
         P, R = interpolate_unreliable(t, P, R, rel)
         out[hand] = _T(R.as_matrix(), P)
@@ -194,18 +155,20 @@ def _ok(cap_deg: float, need_deg: float, st: dict) -> bool:
     return bool(cap_deg >= need_deg and st["tilt_deg"] < MAX_TILT_DEG and st["lift_mm"] < ON_TABLE_TOL * 1e3)
 
 
-def _failure(reason: str, unreliable=None, geometry=None) -> dict:
-    return {"success": False, "reason": reason, "max_cap_deg": None, "final_cap_deg": None,
-            "bottle_slide_mm": None, "bottle_tilt_deg": None, "pad_cap_slip_deg": None,
+def _failure(reason: str, unreliable=None, geometry=None, *, rejected: bool = True) -> dict:
+    """A row with no replay result: rejected before the replay (estimate / contact check), or
+    rejected=False for a replay that ran and diverged (a replayed failure, not a rejection)."""
+    return {"success": False, "reason": reason, "rejected": rejected, "max_cap_deg": None,
+            "final_cap_deg": None, "bottle_slide_mm": None, "bottle_tilt_deg": None, "pad_cap_slip_deg": None,
             "unreliable_frames": unreliable, "geometry": geometry}
 
 
 def geometry_dict(geom: bottle.BottleGeom) -> dict:
     """The JSON-able geometry: the BottleGeom scalars (mm) and its flags."""
-    return {"table_z": geom.table_z, "axis_xy": [float(v) for v in geom.axis_xy],
+    return {"table_z_m": geom.table_z, "axis_xy_m": [float(v) for v in geom.axis_xy],
             "radius_mm": geom.radius * 1e3, "height_mm": geom.height * 1e3,
             "cap_radius_mm": geom.cap_radius * 1e3, "cap_height_mm": geom.cap_height * 1e3,
-            "cap_center": [float(v) for v in geom.cap_center], "open_sign": int(geom.open_sign),
+            "cap_center_m": [float(v) for v in geom.cap_center], "open_sign": int(geom.open_sign),
             "left_jaw_vs_right_axis_mm": geom.info.get("left_jaw_vs_right_axis_mm"),
             "table_z_correction_mm": geom.info.get("table_z_correction_mm"),
             "flags": sorted(geom.info.get("flags", {}))}
@@ -221,6 +184,26 @@ def finger_commands(paths: dict, squeeze_rad: float, fingers_open: bool) -> dict
     if fingers_open:
         q["r"][paths["approach"]:] = 0.0
     return q
+
+
+def replay_pose_contacts(model, geom: bottle.BottleGeom, paths: dict) -> dict:
+    """The build's contact metric (bottle.grasp_contacts: kinematics + collision, no solver) on the
+    poses THIS replay drives over the twist run (final fix wave, I2): the build check pins each
+    frame's right pinch point on the cap, the anchored replay applies one constant offset (and
+    the as-recorded one none), so its pinch wanders off the axis. Report only, the gate is the
+    build's. Returns {pair: {p95_mm, max_mm, touch}} for bottle.CONTACT_PAIRS, plus
+    pinch_off_axis_mm {median, max}: the right tip-pinch point's horizontal distance to the axis."""
+    import dataclasses
+    k = paths["twist"]
+    g = dataclasses.replace(geom, left_grasp_gc=paths["left"][k], left_grasp_q=paths["left_q"][k],
+                            right_twist_gc=paths["right"][k], right_twist_q=paths["right_q"][k])
+    c = bottle.grasp_contacts(model, g)
+    out = {pair: {"p95_mm": v["p95"] * 1e3, "max_mm": v["max"] * 1e3, "touch": v["touch"]} for pair, v in c.items()}
+    pin = bottle.pinch_point("r", np.asarray(geom.info["right_twist_q"], float))
+    T = paths["right"][k]
+    off = np.linalg.norm((np.einsum("nij,j->ni", T[:, :3, :3], pin) + T[:, :3, 3])[:, :2] - geom.axis_xy, axis=1)
+    out["pinch_off_axis_mm"] = {"median": float(np.median(off)) * 1e3, "max": float(off.max()) * 1e3}
+    return out
 
 
 def replay_episode(parquet: Path, out: Path, *, anchor_right_on_cap: bool, fingers_open: bool = False,
@@ -266,6 +249,7 @@ def replay_episode(parquet: Path, out: Path, *, anchor_right_on_cap: bool, finge
     n = k1 + 1 if stop_at_twist_end else len(t)
 
     m = mujoco.MjModel.from_xml_path(str(xml))
+    pose_check = replay_pose_contacts(m, geom, paths)
     d = mujoco.MjData(m)
     act = {s: (m.actuator(names.for_side(s).proximal).id, m.actuator(names.for_side(s).distal).id)
            for s in ("l", "r")}
@@ -293,7 +277,7 @@ def replay_episode(parquet: Path, out: Path, *, anchor_right_on_cap: bool, finge
         cam.lookat[:] = [*geom.axis_xy, geom.table_z + 0.6 * (geom.cap_center[2] - geom.table_z)]
         cam.distance, cam.azimuth, cam.elevation = 0.75, 135.0, -25.0
 
-    cap = [bottle.cap_angle_deg(m, d)]
+    cap = [cap_angle_deg(m, d)]
     states = [_bottle_state(m, d, b, p0)]
     hand_turn, R_prev, table_depth = 0.0, d.site_xmat[gc_r].reshape(3, 3).copy(), 0.0
     bottle_turn, Rb_prev = 0.0, d.xmat[b].reshape(3, 3).copy()
@@ -313,13 +297,13 @@ def replay_episode(parquet: Path, out: Path, *, anchor_right_on_cap: bool, finge
         for c in d.contact[:d.ncon]:
             if (c.geom1 == table and c.geom2 in hand_geoms) or (c.geom2 == table and c.geom1 in hand_geoms):
                 table_depth = max(table_depth, -float(c.dist))
-        cap.append(bottle.cap_angle_deg(m, d))
+        cap.append(cap_angle_deg(m, d))
         states.append(_bottle_state(m, d, b, p0))
         if renderer is not None:
             renderer.update_scene(d, cam)
             frames.append(renderer.render().copy())
         if not np.isfinite(d.qpos).all():
-            return {**_failure("sim diverged", unrel, gd)}
+            return _failure("sim diverged", unrel, gd, rejected=False)
     cap = np.asarray(cap)
     # the recorded hands' turns about the vertical over the twist run: the right one and the
     # right-minus-left (the cap relative to the bottle in the demo), opening direction (deg)
@@ -360,6 +344,7 @@ def replay_episode(parquet: Path, out: Path, *, anchor_right_on_cap: bool, finge
         "anchor": bool(anchor_right_on_cap), "fingers_open": bool(fingers_open),
         "anchor_delta_mm": [float(v) * 1e3 for v in paths["delta"]],
         "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in params.items()},
+        "replay_pose_contacts": pose_check,
         "geometry": gd,
     }
     res["reason"] = None if res["success"] else _why(twist_cap, need, st1)
@@ -423,9 +408,10 @@ def replay_many(fused_dir: Path, episodes, out: Path, *, workers: int = 1, video
 
 def summary(rows: list[dict]) -> dict:
     """Counts: replayed / rejected (with reasons), successes at the twist end and at the end."""
-    played = [r for r in rows if r.get("max_cap_deg") is not None]
+    rejected = {r["episode"]: r["reason"] for r in rows if r.get("rejected")}
+    played = [r for r in rows if r["episode"] not in rejected]          # diverged replays count as failures
     return {"episodes": [r["episode"] for r in rows], "n": len(rows), "replayed": len(played),
-            "rejected": {r["episode"]: r["reason"] for r in rows if r.get("max_cap_deg") is None},
+            "rejected": rejected, "diverged": [r["episode"] for r in played if r.get("max_cap_deg") is None],
             "success": sum(bool(r["success"]) for r in played),
             "success_end": sum(bool(r.get("success_end")) for r in played),
             "success_90": sum(bool(r.get("success_90")) for r in played),

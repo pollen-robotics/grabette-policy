@@ -1,6 +1,7 @@
 # Bottle milestone 1: replay both real hands in sim, bottle on the table, cap turns 90 deg
 
 Status: draft for user approval (2026-12-08).
+M1 run 2026-12-09: not met; see libs/grabette-simgen/scripts/bottle_m1/RESULTS.md.
 
 ## Intent
 This is the first end-to-end check of simgen on a second task, which is bimanual and not pick-place. It replays the

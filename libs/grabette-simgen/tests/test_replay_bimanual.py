@@ -219,6 +219,7 @@ def test_rejected_episode_reports_the_reason(tmp_path):
     p, _ = _parquet(tmp_path, right_twist_q=(0.9, 0.0))          # the fingers never close
     r = rb.replay_episode(p, tmp_path / "x", anchor_right_on_cap=True, params=PARAMS)
     assert not r["success"] and r["reason"].startswith("estimate: no twist") and r["max_cap_deg"] is None
+    assert r["rejected"]
 
 
 def test_cli_writes_episode_json_and_summary(clean, tmp_path):
@@ -241,3 +242,40 @@ def test_cli_writes_episode_json_and_summary(clean, tmp_path):
     assert s["n"] == 1 and s["replayed"] == 1 and s["success"] == 1
     r = json.loads((out / "episode_000000.json").read_text())
     assert r["episode"] == 0 and r["anchor"] and r["success"] and r["params"]["squeeze_rad"] == 0.1
+
+
+def test_clockwise_opening_replay(tmp_path):
+    """open_sign -1 end to end: a demo that opens by turning -120 deg about +z; the turns and the
+    cap read positive (opening) and the replay succeeds (final review m2)."""
+    p, _ = _parquet(tmp_path, twist_deg=-120.0)
+    r = rb.replay_episode(p, tmp_path / "cw", anchor_right_on_cap=False, params=PARAMS, stop_at_twist_end=True)
+    assert r["geometry"]["open_sign"] == -1
+    assert r["demo_rel_turn_deg"] == pytest.approx(120.0, abs=10.0) and r["hand_turn_deg"] > 100.0
+    assert r["success"] and r["twist_end_cap_deg"] >= 90.0, r
+
+
+def test_replay_pose_contacts_on_the_driven_poses(clean, tmp_path):
+    """The build's contact metric on the poses the replay drives (final review I2): on the exact
+    synthetic pinch the pinch point stays on the axis and the right pads touch the cap."""
+    p, _ = clean
+    r = rb.replay_episode(p, tmp_path / "pc", anchor_right_on_cap=True, params=PARAMS, stop_at_twist_end=True)
+    c = r["replay_pose_contacts"]
+    assert c["pinch_off_axis_mm"]["median"] < 2.0 and c["right_pads_vs_cap"]["touch"] > 0.9, c
+    assert c["hand_vs_objects"]["p95_mm"] <= bottle.CONTACT_PENETRATION_MAX * 1e3
+
+
+def test_summary_counts_a_divergence_as_a_replayed_failure():
+    rows = [{"episode": 1, "success": False, "rejected": True, "reason": "estimate: no twist", "max_cap_deg": None},
+            {"episode": 2, "success": False, "rejected": False, "reason": "sim diverged", "max_cap_deg": None},
+            {"episode": 3, "success": True, "max_cap_deg": 50.0, "success_no_overrun": True}]
+    s = rb.summary(rows)
+    assert s["replayed"] == 2 and list(s["rejected"]) == [1] and s["diverged"] == [2] and s["success"] == 1
+
+
+def test_cli_bad_params_is_a_usage_error(tmp_path):
+    from click.testing import CliRunner
+
+    from grabette_simgen.cli import main
+    res = CliRunner().invoke(main, ["replay-bimanual", str(tmp_path), "--episodes", "0", "--out", str(tmp_path / "o"),
+                                    "--params", "{not json", "--workers", "1"])
+    assert res.exit_code == 2 and "--params" in res.output

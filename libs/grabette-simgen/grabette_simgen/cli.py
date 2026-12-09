@@ -426,7 +426,12 @@ def replay_bimanual_cmd(fused_dir: Path, episodes: str, out: Path, anchor_right_
         except ValueError:
             raise click.UsageError("--episodes: comma-separated integers or 'lenient'") from None
     vids = [eps[i] for i in evenly_spaced(len(eps), video)] if video > 0 else []
-    params = json.loads(Path(params_json[1:]).read_text() if params_json.startswith("@") else params_json)
+    try:
+        params = json.loads(Path(params_json[1:]).read_text() if params_json.startswith("@") else params_json)
+    except (OSError, json.JSONDecodeError) as e:
+        raise click.UsageError(f"--params: {e}") from None
+    if not isinstance(params, dict):
+        raise click.UsageError("--params: a JSON object expected")
     kw = {"anchor_right_on_cap": anchor_right_on_cap, "fingers_open": fingers_open, "params": params}
     if min_ratio is not None:
         kw["min_ratio"] = min_ratio
@@ -438,7 +443,7 @@ def replay_bimanual_cmd(fused_dir: Path, episodes: str, out: Path, anchor_right_
                f"{len(s['rejected'])} rejected of {s['n']}")
     for r in rows:
         if r.get("max_cap_deg") is None:
-            click.echo(f"  ep {r['episode']}: rejected: {r['reason']}")
+            click.echo(f"  ep {r['episode']}: {'rejected' if r.get('rejected') else 'failed'}: {r['reason']}")
         else:
             click.echo(f"  ep {r['episode']}: {'OK ' if r['success'] else 'no '} cap {r['twist_end_cap_deg']:.0f} / demo "
                        f"{r['demo_rel_turn_deg']:.0f} deg, tilt {r['bottle_tilt_deg']:.1f} deg, slide "

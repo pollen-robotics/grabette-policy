@@ -56,14 +56,18 @@ def _interp(a, b, n):
 
 def synthetic_episode(table_z=TABLE_Z, axis=AXIS, cap_z=CAP_Z, twist_deg=TWIST_DEG, n_twist=40,
                       right_twist_q=RIGHT_TWIST_Q, noise_m=0.0, seed=0, right_offset=(0, 0, 0),
-                      right_drift=(0, 0, 0), pivot_offset=(0, 0, 0), left_gc_above_table=None):
+                      right_drift=(0, 0, 0), pivot_offset=(0, 0, 0), left_gc_above_table=None,
+                      pull_off=False):
     """A fused episode of the known geometry: both hands stand at rest, the left grasps the
     bottle (jaw circle centred on the axis), the right approaches open, closes on the cap
     (tip-pinch point on the axis, at cap_z) and turns `twist_deg` about the vertical axis, then
     holds. Fusion errors: `right_offset` shifts the right hand's whole path after its rest (a
     cross-hand offset); `right_drift` translates it linearly by that much over the twist;
     `pivot_offset` makes it turn rigidly about a vertical line that far from the pinch point.
-    `left_gc_above_table` (default LEFT_GC_ABOVE_TABLE) sets the left grasp height.
+    `left_gc_above_table` (default LEFT_GC_ABOVE_TABLE) sets the left grasp height. `pull_off`
+    appends, after the hold, a pull-off: the right hand keeps turning (+120 deg about the
+    vertical) while it tilts 30 deg about a horizontal axis and rises 80 mm over 50 frames, fingers
+    still closed (it passes the twist rule, as the day-1 pull-offs do; longer, so it moves medians).
     Returns (DataFrame, dict of the hands' poses used)."""
     rng = np.random.default_rng(seed)
     n_rest, n_move, n_hold = 30, 30, 20
@@ -102,6 +106,19 @@ def synthetic_episode(table_z=TABLE_Z, axis=AXIS, cap_z=CAP_Z, twist_deg=TWIST_D
     rq = np.vstack([np.tile(REST_Q, (n_rest, 1)), np.tile((0.9, 0.0), (n_move, 1)),
                     np.tile(right_twist_q, (n_twist + n_hold, 1))])
 
+    if pull_off:                                         # appended after the hold
+        n_pull = 50                                      # longer than the twist: shifts the medians
+        s_ = np.linspace(0.0, 1.0, n_pull + 1)[1:]
+        R_end = tw_R[-1]
+        pR = np.stack([Rz(120.0 * x) @ Rotation.from_euler("x", 30.0 * x, degrees=True).as_matrix() @ R_end
+                       for x in s_])
+        pP = np.stack([c + Rz(120.0 * x) @ Rotation.from_euler("x", 30.0 * x, degrees=True).as_matrix()
+                       @ (rP[-1] - c) + [0.0, 0.0, 0.08 * x] for x in s_])
+        rP, rR = np.vstack([rP, pP]), np.concatenate([rR, pR])
+        rq = np.vstack([rq, np.tile(right_twist_q, (n_pull, 1))])
+        lP, lR, lq = (np.vstack([lP, np.tile(lP[-1], (n_pull, 1))]),
+                      np.concatenate([lR, np.tile(lR[-1], (n_pull, 1, 1))]), np.vstack([lq, np.tile(lq[-1], (n_pull, 1))]))
+        n += n_pull
     if noise_m:
         lP = lP + rng.normal(0, noise_m, lP.shape)
         rP = rP + rng.normal(0, noise_m, rP.shape)
@@ -142,6 +159,22 @@ def test_estimate_recovers_synthetic_geometry():
     pin = bottle.pinch_point("r", np.median(g.right_twist_q, axis=0))
     for T in g.right_twist_gc:
         np.testing.assert_allclose((T @ [*pin, 1])[:3], g.cap_center, atol=1e-9)
+
+
+def test_pull_off_does_not_change_the_geometry():
+    """The pull-off after the twist (it passes the twist rule too) must not enter the estimate: the
+    geometry is the same with and without it (final fix wave, I1: on day 1 it had inflated the cap
+    height by 8-19 mm and wrongly rejected an episode)."""
+    df0, _ = synthetic_episode()
+    df1, _ = synthetic_episode(pull_off=True)
+    assert len(bottle.twist_frames(df1)) > len(bottle.twist_frames(df0))     # the rule sees it
+    np.testing.assert_array_equal(bottle.twist_run(df1), bottle.twist_frames(df0))
+    g0, g1 = bottle.estimate_bottle(df0), bottle.estimate_bottle(df1)
+    for k in ("table_z", "radius", "height", "cap_radius", "cap_height", "open_sign"):
+        assert getattr(g1, k) == pytest.approx(getattr(g0, k), abs=1e-9), k
+    np.testing.assert_allclose(g1.cap_center, g0.cap_center, atol=1e-9)
+    np.testing.assert_allclose(g1.axis_xy, g0.axis_xy, atol=1e-9)
+    np.testing.assert_allclose(g1.right_twist_gc, g0.right_twist_gc, atol=1e-9)
 
 
 def test_table_lowered_under_the_left_links():

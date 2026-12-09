@@ -9,7 +9,10 @@ gc z at its (standing) start.
 
 Geometry, all from the episode through the Grabette models (`rig.SIDE_SCENES`):
 * twist frames: right fingers closed (proximal >= CLOSED_MIN_RAD) and the right hand turning about
-  the world vertical (|w_z| >= ROLL_RATE_MIN, |w_z| / |w| >= VERTICAL_RATIO_MIN), reliable frames.
+  the world vertical (|w_z| >= ROLL_RATE_MIN, |w_z| / |w| >= VERTICAL_RATIO_MIN), reliable frames;
+  the estimate uses the reliable frames of the TWIST RUN only (`twist_run`: the first run of them,
+  unreliable gaps bridged; the pull-off after the pause also passes the rule and is left out, the
+  same window as the replay's).
 * bottle axis (vertical): the LEFT hand's jaw-circle centre (`jaw_circle` at its median grasp
   angles), through its gc pose, median over the twist frames (fix round 1, ruling C1). World is
   the left hand's SLAM frame and the left is fully reliable, so this carries no inter-hand fusion
@@ -34,7 +37,8 @@ Geometry, all from the episode through the Grabette models (`rig.SIDE_SCENES`):
   size.
 * cap height: a MODELLING CHOICE derived from the episode's pose, not a measurement ("the pads
   cover the cap"): 2 x the right pads' vertical reach below the pinch point (95th percentile over the twist frames)
-  + CAP_HEIGHT_MARGIN (32-61 mm on the day-1 lenient set). The real right gc z is 42-71 deg from vertical during
+  + CAP_HEIGHT_MARGIN (32-51 mm on the day-1 lenient set over the twist run; 32-61 mm when the pull-off
+  frames were included, before the final fix wave). The real right gc z is 42-71 deg from vertical during
   the twists (`info["right_gc_tilt_deg"]`), so the pads reach 15-30 mm below the pinch point; a
   shorter cap (fix round 0 used the pad half-width, 23.2 mm) put them 5-7 mm into the bottle's top.
   The bottle height inherits (true cap height - this) / 2 of error.
@@ -59,7 +63,9 @@ under a side prefix, then the prefix is STRIPPED from its elements (bodies, join
 disjoint between the hands; a clash would fail at compile); assets and default classes keep the
 prefix. A table plane; the bottle on a free joint; the cap on the hinge `cap_hinge` about the
 bottle axis, with frictionloss (breakaway torque) and damping. Build-time contact check
-(`grasp_contacts`, over every twist frame: left as recorded, right anchored on the cap): the 95th
+(`grasp_contacts`, over every twist frame: left as recorded, right with each frame's tip-pinch
+point PINNED on the cap centre, a per-frame pin; the replay's anchor-right-on-cap instead applies
+ONE constant offset, so its poses wander off this, see replay_bimanual): the 95th
 percentile of a hand geom's penetration into the bottle / cap, or the table, must not exceed
 CONTACT_PENETRATION_MAX.
 """
@@ -72,7 +78,7 @@ import mujoco
 import numpy as np
 from scipy import ndimage
 from scipy.spatial import ConvexHull
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation, Slerp
 
 from . import names, rig
 from .gen_floating_scene import PAD_HULLS, SELF_HULLS, hull_key
@@ -91,6 +97,7 @@ ROLL_RATE_MIN = 0.8                      # rad/s
 VERTICAL_RATIO_MIN = 0.7
 MIN_TWIST_FRAMES = 5
 OMEGA_HALF_WINDOW = 2                    # angular velocity: centred difference over +-2 frames
+TWIST_GAP_MAX = 6                        # twist_run: a gap of more reliable frames ends it (pull-off)
 # Right-hand pivot fit (a cross-check; fix round 1, I1): accepted only within all four gates.
 # The fit's exact null direction (along the axis) is dropped from the condition number: cond =
 # s_1 / s_4 of its 5 singular values. On the day-1 data cond is ~6-10, so the cond gate does not
@@ -350,8 +357,9 @@ class BottleGeom:
     cap_center: (3,) (axis_xy, median right tip-pinch z over the twist frames);
     open_sign: +1 / -1, the cap's opening direction about +z (the right hand's roll at the twist);
     left_grasp_gc / right_twist_gc: (n,4,4) T_world<-gc of the hands at the n twist frames: the
-        left as RECORDED (the replay drives it so), the right ANCHORED (shifted so its tip-pinch
-        point is the cap centre, Task 3's anchor-right-on-cap); left_grasp_q / right_twist_q:
+        left as RECORDED (the replay drives it so), the right PINNED per frame (each frame shifted so
+        its tip-pinch point is the cap centre; NOT Task 3's anchor-right-on-cap, which applies one
+        constant offset and keeps the real hand motion); left_grasp_q / right_twist_q:
         (n,2) their real finger angles there. The build-time contact check poses (`grasp_contacts`);
     info: diagnostics (twist frames, methods, residuals, cross-checks, tilts, margins, flags)."""
     table_z: float
@@ -369,7 +377,8 @@ class BottleGeom:
     info: dict = field(default_factory=dict)
 
 
-def _poses(ep, hand: str):
+def poses(ep, hand: str):
+    """(P (n,3), R Rotation) of the hand's gc path T_world<-gc (quaternion columns xyzw)."""
     P = ep[[f"{hand}_gc_{c}" for c in "xyz"]].to_numpy(float)
     R = Rotation.from_quat(ep[[f"{hand}_gc_q{c}" for c in "xyzw"]].to_numpy(float))
     return P, R
@@ -386,7 +395,7 @@ def _omega(R: Rotation, t: np.ndarray) -> np.ndarray:
 
 def twist_frames(ep) -> np.ndarray:
     """Indices of the twist frames (module doc)."""
-    _, R = _poses(ep, "right")
+    _, R = poses(ep, "right")
     w = _omega(R, ep["t"].to_numpy(float))
     wz = np.abs(w[:, 2])
     ratio = wz / np.maximum(np.linalg.norm(w, axis=1), 1e-12)
@@ -397,6 +406,49 @@ def twist_frames(ep) -> np.ndarray:
     ok = (opened & (prox >= CLOSED_MIN_RAD) & (wz >= ROLL_RATE_MIN)
           & (ratio >= VERTICAL_RATIO_MIN) & ep["right_reliable"].to_numpy(bool))
     return np.flatnonzero(ok)
+
+
+def interpolate_unreliable(t: np.ndarray, P: np.ndarray, R: Rotation, reliable: np.ndarray):
+    """(P, R) with every unreliable frame replaced by the interpolation between the reliable
+    frames on either side (position linear in t, rotation slerp); frames before the first /
+    after the last reliable one take that frame's pose. ValueError without a reliable frame."""
+    ok = np.flatnonzero(np.asarray(reliable, bool))
+    if len(ok) == 0:
+        raise ValueError("no reliable frame")
+    if len(ok) == len(t):
+        return P.copy(), R
+    tc = np.clip(t, t[ok[0]], t[ok[-1]])
+    P2 = np.stack([np.interp(tc, t[ok], P[ok, c]) for c in range(3)], axis=1)
+    R2 = Slerp(t[ok], R[ok])(tc) if len(ok) > 1 else Rotation.from_quat(np.tile(R[ok[0]].as_quat(), (len(t), 1)))
+    return P2, R2
+
+
+def twist_run(ep) -> np.ndarray:
+    """The twist run : the first run of twist frames, detected on the right hand's
+    path with its unreliable frames INTERPOLATED (twist_frames on a bridged copy: the rule's
+    reliability gate would otherwise drop them and spoil their neighbours' angular velocity), split
+    where a gap holds more than TWIST_GAP_MAX RELIABLE frames (a gap made of unreliable frames does
+    not end it; on day 1 the inner gaps are 1 frame, the pause before the pull-off 14-42). The
+    reliability of the run's frames gates what feeds the geometry / anchor estimates, not the
+    run's boundaries (task-3 fix round 1, I1). ONE twist window for the estimate (here) and the
+    replay (replay_bimanual), final fix wave: twist_frames alone also passes the pull-off, which
+    on day 1 inflated cap_height by 8-19 mm on 8 episodes and wrongly rejected ep 45. Empty if
+    there are no twist frames."""
+    ep = ep.reset_index(drop=True)
+    rel = ep["right_reliable"].to_numpy(bool)
+    br = ep
+    if not rel.all():
+        P, R = poses(ep, "right")
+        P, R = interpolate_unreliable(ep["t"].to_numpy(float), P, R, rel)
+        br = ep.copy()
+        br[[f"right_gc_{c}" for c in "xyz"]] = P
+        br[[f"right_gc_q{c}" for c in "xyzw"]] = R.as_quat()
+        br["right_reliable"] = True
+    k = twist_frames(br)
+    for i in range(len(k) - 1):
+        if rel[k[i] + 1:k[i + 1]].sum() > TWIST_GAP_MAX:
+            return k[:i + 1]
+    return k
 
 
 def _pivot_xy(P, R: Rotation, t, k) -> tuple[np.ndarray, float, float, float]:
@@ -430,7 +482,7 @@ def _tilt_deg(R: Rotation) -> np.ndarray:
 
 def _rest(ep, hand: str) -> np.ndarray:
     """Indices of the hand's leading rest frames (standing still and level, reliable)."""
-    P, R = _poses(ep, hand)
+    P, R = poses(ep, hand)
     up = R.as_matrix()[:, :, 2] @ np.array([0.0, 0.0, 1.0])
     still = np.linalg.norm(P - P[0], axis=1) <= REST_MOVE_MAX
     level = up >= np.cos(np.radians(REST_TILT_MAX_DEG))
@@ -445,13 +497,14 @@ def estimate_bottle(ep) -> BottleGeom:
     outside HEIGHT_RANGE, cap not above the left grasp, left pads below the table)."""
     ep = ep.reset_index(drop=True)
     t = ep["t"].to_numpy(float)
-    k = twist_frames(ep)
+    run = twist_run(ep)                                  # the twist only, not the pull-off (final fix)
+    k = run[ep["right_reliable"].to_numpy(bool)[run]] if len(run) else run   # reliable: the estimates
     if len(k) < MIN_TWIST_FRAMES:
         raise ValueError(f"no twist: {len(k)} twist frames (< {MIN_TWIST_FRAMES}; right fingers closed "
                          f">= {CLOSED_MIN_RAD} rad and turning about the vertical >= {ROLL_RATE_MIN} rad/s)")
     info: dict = {"twist_frames": len(k), "twist_t": (float(t[k].min()), float(t[k].max()))}
-    Pr, Rr = _poses(ep, "right")
-    Pl, Rl = _poses(ep, "left")
+    Pr, Rr = poses(ep, "right")
+    Pl, Rl = poses(ep, "left")
     qr = ep[["right_proximal", "right_distal"]].to_numpy(float)
     ql = ep[["left_proximal", "left_distal"]].to_numpy(float)
 
@@ -524,7 +577,7 @@ def estimate_bottle(ep) -> BottleGeom:
     for hand in ("left", "right"):
         r = _rest(ep, hand)
         if len(r) >= MIN_REST_FRAMES:
-            P, _ = _poses(ep, hand)
+            P, _ = poses(ep, hand)
             q_rest = np.median(ep[[f"{hand}_proximal", f"{hand}_distal"]].to_numpy(float)[r], axis=0)
             tables[hand] = float(np.median(P[r, 2]) - rest_height(SIDE_OF[hand], q_rest))
     if not tables:

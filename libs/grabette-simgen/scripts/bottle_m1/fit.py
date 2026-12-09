@@ -15,7 +15,7 @@ angles, 4.2-4.7 mm on day 1 (flagged on every episode, task-2 I3, pending the re
 finger calibration); torque arm, breakaway and friction scale with it, so these parameters hold
 for that cap only.
 
-Usage: python fit.py OUT_DIR [--workers 3] [--fused DIR]   (writes OUT_DIR/grid.json, prints the table)
+Usage: python fit.py OUT_DIR --fused DIR [--workers 3]   (writes OUT_DIR/grid.json, prints the table)
 """
 import argparse
 import itertools
@@ -25,7 +25,6 @@ from pathlib import Path
 
 import numpy as np
 
-FUSED = Path("/home/steve/Project/Repo/GRABETTE/GRABETTE_RELEASE/sim_data/t35_bottle_fused")
 FIT_N = 8
 OPEN_MAX_DEG = 5.0
 GRID = {
@@ -46,7 +45,7 @@ def _job(args):
     return {"episode": e, "anchor": anchor, "fingers_open": fo, "params": params, **{k: r.get(k) for k in keep}}
 
 
-def replayable(eps, fused: Path = FUSED):
+def replayable(eps, fused: Path):
     """The episodes estimate_bottle + the build contact check accept (no replay)."""
     import tempfile
 
@@ -95,7 +94,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=Path)
     ap.add_argument("--workers", type=int, default=3)
-    ap.add_argument("--fused", type=Path, default=FUSED)
+    ap.add_argument("--fused", type=Path, required=True, help="the fused episodes (sim_data/t35_bottle_fused)")
     a = ap.parse_args()
     from grabette_simgen import replay_bimanual as rb
     from grabette_simgen.pool import single_thread_pool
