@@ -1,0 +1,89 @@
+name: grab_coke_can
+# exactly the real dataset's task string (glannuzel/grab-coke-can, meta/tasks.parquet). It is a
+# slug, not an instruction (grabette_dataset_tools.normalize_raw's publish check flags it);
+# kept as is so sim and real share one string. See REPORT.md.
+language: "grab-coke-can"
+grounding: grounding.json
+frame: level_start
+objects:
+  can:
+    # NOMINAL (not measured): a standard 330 ml Coca-Cola Zero can (operator, 2026-12-02).
+    # Manufacturer spec of the 330 ml standard can (Crown): body diameter 66 mm, height 115.2 mm
+    # (0.2 mm below, kept). The wrist frames agree: the lid centre projected through the real
+    # camera poses lands at 115-130 mm in 12 real views (REPORT.md). A first guess from the
+    # fisheye frames (slim can, 58 x 146 mm) was wrong. One red cylinder: the silver lid
+    # (202 end, ~52 mm) and the print are not modelled.
+    shape: cylinder
+    radius: 0.033
+    height: 0.115
+    # unopened full can (tab flat in every frame looked at): 330 ml + ~13 g of aluminium
+    mass: 0.345
+    # Coke red, read by eye from the wrist frames (the realism build does not measure cylinders)
+    rgba: [0.75, 0.08, 0.10, 1]
+    friction: [0.8, 0.01, 0.001]
+    # no `detect:`: grounding localizes boxes only (grounding.grounded_object); the can pose is the
+    # fingertip-midpoint fallback at the contact frame
+placement:
+  # Bootstrapped from the demos (grounding.json): one real episode per scene, its can pose
+  # (fingertip fallback), + jitter of 0.2 x the demo std. No target: the demos never put the can down.
+  can: {from_grounding: object_pose, inflate: 1.2}
+environment:
+  # FALLBACK table, as red_cube_green_tray (same room and tablecloth); the look's table extent
+  # replaces the visible table when a demo look is used
+  table: {size: [0.8, 1.2], height_from_grounding: true}
+  randomize:
+    # lighting: the red-cube rig unchanged (same rooms; not re-calibrated for this task)
+    lighting:
+      intensity: [0.85, 1.15]
+      dir_jitter_deg: 15
+      rig:
+        table_light: 1.08
+        ambient: [0.3, 0.6]
+        key_elevation_deg: [50, 88]
+        side_lights: 2
+        side_on_prob: 0.5
+        side_elevation_deg: [10, 60]
+        side_weight: [0.2, 0.8]
+        shadow_prob: 0.5
+        spot_prob: 0.8
+        spot_distance_m: [1.0, 2.0]
+        lamp_min_dist_m: 0.4
+        spot_cutoff_deg: [55, 80]
+        specular: [0.0, 0.3]
+        color_temp_k: [4000, 6500]
+        bounce: [0.3, 0.9]
+        bounce_tilt_deg: 30
+        dark_room:
+          share: 0.0
+          table_light: 1.2
+          sky_scale: 0.65
+          ambient: [0.45, 0.7]
+          key_elevation_deg: [25, 55]
+          spot_prob: 1.0
+          spot_distance_m: [0.5, 0.8]
+    textures: {table: from_demos, floor: from_demos}
+    # realism/ is a VERBATIM COPY of red_cube_green_tray/realism (2026-12-02): `simgen realism
+    # build` on this task's demos registered 1/67 episode mosaics (low, near-horizontal camera:
+    # little table seen), with an empty room panorama and sky_gain inf, which also breaks the
+    # library looks (realism.real_ranges). The coke demos were recorded in the green-box room on the
+    # same tablecloth (checked by eye), so its two sessions s1, s2 are used; s3 (another kitchen)
+    # is not drawn. The can has no measured look colour (rgba above).
+    # LIBRARY ONLY (operator, 2026-12-03): a green_box look's table_rect is the red-cube room's
+    # table, estimated from the red-cube demos; 3/10 generated cans (seeds 3, 6, 9: y < -0.228)
+    # stood outside it, on the invisible colliding table. A library look shows the task.yaml table.
+    look_mix:
+      library: {weight: 1.0, library: true}
+    distractors: {count: [0, 4], shapes: [box, cylinder, sphere], size: [0.02, 0.08], avoid: [can]}
+    camera_jitter_m: 0.002
+    camera_rot_jitter_deg: 1.0
+solver:
+  - pick: {object: can, style: grounding}
+  # task-local skill (plugins.py): the demo's own motion after lift-off, holding the can
+  - lift: {object: can, style: grounding}
+success:
+  all:
+    # the engine's own not_lifted threshold (runner.LIFT_CHECK_H = 5 cm)
+    - lifted: {object: can, height: 0.05}
+    - grasped: can
+embodiments: [floating, openarm]
+cameras: [wrist]
