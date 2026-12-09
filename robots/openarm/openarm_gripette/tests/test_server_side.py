@@ -131,10 +131,13 @@ def test_right_server_is_unchanged(monkeypatch):
 
 
 def test_motor_vel_ff_flag_and_velocity_units(monkeypatch):
-    """Off by default; --motor_vel_ff reaches the servicer, and a velocity sent
-    with a command reaches the follower in deg/s, keyed by driver joint."""
-    assert run_main(monkeypatch)["servicer_kw"]["motor_vel_ff"] is False
-    got = run_main(monkeypatch, "--motor_vel_ff")
+    """Defaults are ff2 + motor velocity feedforward (benched on both arms);
+    --interp_mode exp --no-motor_vel_ff restores the old behaviour. A velocity
+    sent with a command reaches the follower in deg/s, keyed by driver joint."""
+    old = run_main(monkeypatch, "--interp_mode", "exp", "--no-motor_vel_ff")["servicer_kw"]
+    assert old["interp_mode"] == "exp" and old["motor_vel_ff"] is False
+    got = run_main(monkeypatch)
+    assert got["servicer_kw"]["interp_mode"] == "ff2"
     assert got["servicer_kw"]["motor_vel_ff"] is True
     arm, robot = got["arm"], got["robot"]
     arm.send_command_rad(np.zeros(7))

@@ -264,16 +264,20 @@ def parse_args():
     p.add_argument(
         "--interp_mode",
         choices=list(INTERP_MODES),
-        default="exp",
-        help="Joint setpoint interpolator: 'exp' (default) = the --interp_alpha exponential filter; "
-        "'ff2' = critically damped 2nd-order filter with a velocity feedforward from successive IK "
-        "targets (zero lag on constant-velocity motion; --interp_alpha unused).",
+        default="ff2",
+        help="Joint setpoint interpolator: 'ff2' (default) = critically damped 2nd-order filter with a "
+        "velocity feedforward from successive IK targets (zero lag on constant-velocity motion; "
+        "--interp_alpha unused); 'exp' = the older --interp_alpha exponential filter (~120 ms lag on the "
+        "real arms, interp_bench.py).",
     )
     p.add_argument(
         "--motor_vel_ff",
-        action="store_true",
-        help="Also send the interpolated joint velocity as the motors' MIT velocity reference, so "
-        "the damping term (kd) tracks the motion instead of braking it toward zero speed. Off by default.",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Send the interpolated joint velocity as the motors' MIT velocity reference, so the damping "
+        "term (kd) tracks the motion instead of braking it toward zero speed (on by default; "
+        "--no-motor_vel_ff sends 0 as before). Bench on both arms with ff2: lag 25-45 ms, p95 error "
+        "3-9 mm at 0.03-0.10 m/s, no static offset.",
     )
     p.add_argument(
         "--max_ik_jump_deg",

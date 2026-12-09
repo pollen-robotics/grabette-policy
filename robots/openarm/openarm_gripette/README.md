@@ -74,6 +74,22 @@ uv run python -m openarm_gripette.grpc_server_real \
 
 Client machines (running eval / teleop) connect to `arm_addr = <robot-ip>:50052` and to the gripette's own gRPC service ([`packages/gripette`](https://github.com/pollen-robotics/grabette/tree/develop/packages/gripette) in the grabette repo) for the gripper.
 
+### Joint interpolator: `--interp_mode ff2` and `--motor_vel_ff` (defaults)
+
+Policy commands (30 Hz) are smoothed into a 50 Hz joint trajectory by `ff2`, a
+critically damped 2nd-order filter with a velocity feedforward. With
+`--motor_vel_ff` the motors also get that trajectory's velocity as their MIT
+velocity reference, so the damping term (kd) follows the motion instead of
+braking it. Measured with `examples/interp_bench.py` (50 mm square at home, both
+arms):
+
+| | lag | p95 error, 0.03 / 0.06 / 0.10 m/s | corner overshoot | static offset |
+|---|---|---|---|---|
+| `exp` (old default) | 105-135 ms | 5-12 / 9-14 / 13-17 mm | 0-2 mm | up to 9 mm (right) |
+| `ff2` + `--motor_vel_ff` | 25-45 ms | 3 / 6 / 9-10 mm | 1.5 / 4-5 / 6-7 mm | < 1 mm |
+
+`--interp_mode exp --no-motor_vel_ff` restores the old behaviour.
+
 ### The contact guard: `--max_target_lead_mm`
 
 The server rejects any Cartesian delta that would put the interpolator **target**
