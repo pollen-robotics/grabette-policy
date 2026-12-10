@@ -24,9 +24,10 @@ gates, and remote deployment.
 ## Requirements
 
 - **Dataset**: produced by the shared pipeline
-  (`../DiffusionPolicy/run_pipeline.sh --grasp-projection`): 11D Cartesian
-  deltas + 2D gripper state + natural-language task strings, 480×360 wrist
-  camera. **Run the pipeline with `--grasp-projection`**: without it the two
+  (`../run_pipeline.sh --actions deltas --image-size 480x360 --grasp-projection`,
+  which is what `../DiffusionPolicy/run_pipeline.sh --grasp-projection` calls):
+  11D Cartesian deltas + 2D gripper state + natural-language task strings,
+  480×360 wrist camera. **Run the pipeline with `--grasp-projection`**: without it the two
   gripper channels are raw joint angles, and a position servo replaying a
   demonstrated angle under-closes — the recorded angle is where the human's
   fingers sat while *pressing* the object. The projected dataset's channels are

@@ -47,10 +47,13 @@ version you validate against (the recipe was validated on lerobot 0.6.0).
 
 ## Workflow
 
-**One-shot data prep:** `run_pipeline.sh` chains the filtering + conversion (steps
-2–3 below, plus QA and the 480×360 training resize) so you don't run them by hand.
+**One-shot data prep:** `run_pipeline.sh` is the Diffusion defaults for the shared
+pipeline ([`../run_pipeline.sh`](../run_pipeline.sh)): `--actions deltas` and
+`--image-size 480x360`. It chains the filtering + conversion (steps 2–3 below,
+plus QA and the 480×360 training resize) so you don't run them by hand.
 Training stays a separate, deliberate command — the script prints the exact
-`train.py` invocation at the end.
+`train.py` invocation at the end. Pass `--actions both` to also write the
+chunk-relative dataset, or `--image-size WxH` to override the training resolution.
 
 ```bash
 ./run_pipeline.sh <raw_repo_id> [--raw-root DIR] [--proprioception none|relative] \
