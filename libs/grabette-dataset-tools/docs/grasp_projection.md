@@ -121,8 +121,9 @@ uv run python -m grabette_dataset_tools.grasp_projection_convert \
 
 `--close_at` / `--close_stop_speed` delay the full close to the grasp, for
 operators who close while still approaching; see
-[When the full close fires](#when-the-full-close-fires). Through the pipelines
-(`policies/ACT` and `policies/DiffusionPolicy`): `run_pipeline.sh …
+[When the full close fires](#when-the-full-close-fires). Through the one prep
+pipeline (`policies/run_pipeline.sh`; the Diffusion and ACT scripts are wrappers
+that set `--actions` and `--image-size`): `run_pipeline.sh …
 --grasp-projection [--rest-is-closed] [--close-at 0.8 --close-stop-speed 0.03]`.
 
 **Evaluate.** `evaluate.py --grasp_projection {auto,on,off}`. `auto` inspects the
@@ -167,7 +168,7 @@ and 10th–90th percentiles):
 
 Check the margin before the lift against the servo's closing time: if the arm
 lifts before the fingers have closed, lower `F` (0.65–0.7 adds about 1 cm of
-remaining travel). Through the pipelines: `run_pipeline.sh … --grasp-projection
+remaining travel). Through the prep pipeline: `run_pipeline.sh … --grasp-projection
 --close-at 0.8 --close-stop-speed 0.03`.
 
 ## Results on hardware

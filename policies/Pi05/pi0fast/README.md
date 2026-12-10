@@ -51,8 +51,8 @@ Consequences:
 ## Workflow
 
 ```bash
-# 0. Prepare the dataset with the shared pipeline (see ../../DiffusionPolicy):
-#    ../../DiffusionPolicy/run_pipeline.sh <user>/<raw_dataset> [--smooth-poses 9]
+# 0. Prepare the dataset with the shared pipeline (see ../../run_pipeline.sh):
+#    ../../run_pipeline.sh <user>/<raw_dataset> --actions deltas --image-size 480x360 [--smooth-poses 9]
 
 # 1. Fit the action tokenizer on the converted dataset (chunk_size = policy's)
 uv run python fit_fast_tokenizer.py \

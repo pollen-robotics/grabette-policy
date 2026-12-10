@@ -7,10 +7,11 @@ ways, none of them handled downstream:
   - cameras are named `right_camN` rather than `cam0`, and `evaluate.py` sends
     `observation.images.cam0`, so a checkpoint trained on the prefixed key
     cannot be deployed;
-  - there is no `observation.state`. `convert_dataset.py` normally synthesises
-    it, but a chunk-relative dataset skips that script entirely — the delta
-    conversion is exactly what chunk-relative replaces — so the state has to be
-    added here instead.
+  - there is no `observation.state`, on captures older than generate_dataset.py.
+    `convert_dataset.py` synthesises it for the delta path, but a chunk-relative
+    dataset skips that script, so the state has to be added here instead. When
+    the column is already present it is kept; this step copies the dataset and
+    only applies the renames below.
 
 Written because the pick3 chunk-relative dataset was assembled with throwaway
 scripts (recorded in libs/grabette-chunkrel/docs/relative_actions_lerobot_native.md but not committed),
@@ -185,8 +186,16 @@ def main(src_root, dst_root, repo_id, camera, strip_prefix, task, overwrite):
 
     # observation.state first: modify_features writes the new dataset, so the
     # surgical edits below then apply to the copy and the source stays clean.
-    logger.info("Adding observation.state")
-    out = add_gripper_state(src_root, repo_id, dst_root)
+    # Newer captures already carry the column; copying leaves it untouched
+    # instead of refusing, which is what the shared prep pipeline needs.
+    info = json.loads((src_root / "meta" / "info.json").read_text())
+    if "observation.state" in info["features"]:
+        logger.info("observation.state already present; copying it unchanged")
+        shutil.copytree(src_root, dst_root, symlinks=False)
+        out = dst_root
+    else:
+        logger.info("Adding observation.state")
+        out = add_gripper_state(src_root, repo_id, dst_root)
 
     if camera:
         info = json.loads((out / "meta" / "info.json").read_text())
