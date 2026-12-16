@@ -70,15 +70,15 @@ jobs:
         # Mesa provides a software EGL device, no GPU or display needed.
         run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri
 
-      - name: OpenArm tests (sim + real driver, no hardware)
+      - name: Arm tests (shared servicer, OpenArm sim + real driver, reBot driver; no hardware)
         # Runs in this job because it already has the full workspace env
-        # (MuJoCo, placo, lerobot, torch) and the LFS meshes. Test dirs are
+        # (MuJoCo, placo, lerobot, torch, the reBot plugin) and the LFS meshes. Test dirs are
         # named explicitly: examples/ holds bench scripts named test_*.py that
-        # talk to live servers and must not be collected. The last four need
+        # talk to live servers and must not be collected. The model and sim dirs need
         # this env too (placo + mujoco + both robot models + LFS meshes) and
-        # ran in no lane before: the model postprocess tests, the shared sim
-        # wrapper, the reBot sim package, and the ArmServicer tests (skipped
-        # in the gripette-core lane, which has no placo).
+        # run in no other lane. gripette-core/tests is here for its servicer
+        # safety tests (skipped in the placo-free lane), rebot_gripette/tests
+        # for its plugin-dependent ones (skipped in the py3.11 lane).
         # MUJOCO_GL must be set before the first `import mujoco` of the run:
         # a per-module setdefault comes too late once an earlier test module
         # has imported mujoco (it then picks GLFW, which needs a display).
@@ -86,12 +86,16 @@ jobs:
           MUJOCO_GL: egl
         run: |
           uv run --no-sync --with pytest python -m pytest -q \
+            libs/gripette-core/tests \
             robots/openarm/openarm_gripette_simu/tests \
             robots/openarm/openarm_gripette/tests \
             robots/openarm/openarm_gripette_model/tests \
             libs/gripette-sim/tests \
-            robots/rebot/rebot_gripette_simu/tests \
-            libs/gripette-core/tests/test_arm_service.py
+            robots/rebot/rebot_gripette_simu/tests
+          # Own process: both arms' examples/ share module names (mirror_arm,
+          # reset_arm, ...), so in one process the reBot tests would import the
+          # OpenArm's scripts.
+          uv run --no-sync --with pytest python -m pytest -q robots/rebot/rebot_gripette/tests
 
   proto-sync:
     # The sim's gripper.proto must stay field-for-field identical to gripette's:
