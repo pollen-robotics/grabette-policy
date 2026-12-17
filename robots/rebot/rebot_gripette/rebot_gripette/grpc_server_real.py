@@ -254,6 +254,7 @@ def main():
             max_ik_jump_deg=args.max_ik_jump_deg,
             max_ik_jump_violations=args.max_ik_jump_violations,
             max_target_lead_mm=args.max_target_lead_mm,
+            torque_on=False,        # the arm comes up limp: SetTorque(enable=True) first
         )
         arm_pb2_grpc.add_ArmServiceServicer_to_server(servicer, server)
         server.start()

@@ -156,6 +156,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         interp_mode: str = "exp",
         clock=time.monotonic,
         motor_vel_ff: bool = False,
+        torque_on: bool = True,
     ):
         """interp_mode: the joint setpoint interpolator, INTERP_MODES ("exp" = the
         alpha filter, unchanged default; "ff2" = zero-lag 2nd-order with velocity
@@ -164,7 +165,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         motor_vel_ff: also send the command's joint velocity to the arm
         (send_command_rad(q, vel)): with MIT-style motors the damping term then
         tracks that velocity instead of braking every motion toward zero speed.
-        Off by default; the arm must accept the second argument."""
+        Off by default; the arm must accept the second argument.
+        torque_on: False for an arm whose motors are still disabled when the server starts (the
+        reBot): nothing moves and Reset is refused until SetTorque(enable=True)."""
         if interp_mode not in INTERP_MODES:
             raise ValueError(f"interp_mode must be one of {INTERP_MODES}, got {interp_mode!r}")
         if interp_mode == "ff2" and interp_hz < FF2_MIN_HZ:
@@ -230,8 +233,17 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         # detects that the array is not the one it last wrote (by identity), so
         # always assign a new array there, never modify one in place.
         self._current_cmd_joints: np.ndarray | None = None
-        self._interp_enabled = True
+        # Torque as last requested through SetTorque. While it is off the interpolator must stay
+        # paused: motors re-enabled under a streaming interpolator jump toward its target.
+        self._torque_off = not torque_on
+        self._interp_enabled = bool(torque_on)
         self._interp_running = True
+        # Held by the interpolator during each step: see _pause_interp.
+        self._tick_lock = threading.Lock()
+        # Held by the running Reset. Meanwhile every other command but a torque-off is refused, not
+        # queued: waiting calls would fill the gRPC workers and keep a torque-off from being
+        # received at all (and a queued move would run after the Reset).
+        self._reset_busy = threading.Lock()
         # Bumped by SetTorque(enable=False) BEFORE it waits for _cmd_lock. A
         # Reset ramp (which holds _cmd_lock for RESET_DURATION_S) polls it
         # every step and aborts, so the torque-off e-stop is never queued
@@ -321,17 +333,25 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             vel = (nxt - cur) * self._interp_hz
         self._arm.send_command_rad(nxt, vel)
 
+    def _pause_interp(self):
+        """Switch the interpolator off; when this returns, no step is under way any more, so
+        nothing can be sent after it."""
+        self._interp_enabled = False
+        with self._tick_lock:
+            pass
+
     def _interp_loop(self):
         """Drive motors at interp_hz toward the latest target (_interp_next: the
         exponential approach, or ff2)."""
         period = 1.0 / self._interp_hz
         while self._interp_running:
             tick = time.monotonic()
-            if self._interp_enabled:
-                try:
-                    self._tick()
-                except Exception as e:
-                    logger.warning(f"Interp tick skipped: {e}")
+            with self._tick_lock:
+                if self._interp_enabled:
+                    try:
+                        self._tick()
+                    except Exception as e:
+                        logger.warning(f"Interp tick skipped: {e}")
             elapsed = time.monotonic() - tick
             sleep_for = period - elapsed
             if sleep_for > 0:
@@ -459,6 +479,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 return arm_pb2.ArmCommandResponse(
                     success=False, error=f"dr6d must have 6 values, got {len(delta_r6d)}"
                 )
+            if self._reset_busy.locked():
+                return arm_pb2.ArmCommandResponse(success=False, error="refused: a Reset is running")
 
             with self._cmd_lock, self._rollback_on_error():
                 # Once the IK-jump watchdog latched (or torque is off), the
@@ -467,6 +489,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 # stale pre-latch joint solution just re-trips the watchdog
                 # with confusing repeated "would change by N°" errors while
                 # the arm isn't moving at all.
+                if self._torque_off:
+                    return arm_pb2.ArmCommandResponse(
+                        success=False, error="motion frozen (torque off) — turn it on with SetTorque")
                 if not self._interp_enabled:
                     return arm_pb2.ArmCommandResponse(
                         success=False,
@@ -741,11 +766,30 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     error=f"non-finite Reset joint target: {target_joints.tolist()}",
                 )
 
+            return self._reset_to(target_joints)
+
+        except Exception as e:
+            logger.exception("Reset failed")
+            return arm_pb2.ResetResponse(success=False, error=str(e))
+
+    def _reset_to(self, target_joints):
+        if not self._reset_busy.acquire(blocking=False):
+            return arm_pb2.ResetResponse(success=False, error="Reset refused: another Reset is running")
+        try:
             # Snapshot BEFORE taking the lock: a torque-off requested while
             # this Reset waits for (or holds) the lock must abort it.
             torque_off_seq = self._torque_off_seq
-            self._interp_enabled = False
             with self._cmd_lock:
+                if self._torque_off:
+                    # Disabled motors ignore the ramp, and the arm would then jump toward its end
+                    # as soon as the torque comes back.
+                    return arm_pb2.ResetResponse(
+                        success=False,
+                        error="Reset refused: the torque is off. Turn it on first (SetTorque): the arm then "
+                              "holds where it is, and Reset can move it")
+                # Paused under the lock: a SetTorque(enable=True) holding it would switch the
+                # interpolator back on under this ramp, and both would drive the motors.
+                self._pause_interp()
                 start_joints = self._arm.get_positions()
 
                 num_steps = int(RESET_DURATION_S * RESET_HZ)
@@ -804,10 +848,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 cube_z=0.0,
                 error="cube randomization skipped (real robot)",
             )
-
-        except Exception as e:
-            logger.exception("Reset failed")
-            return arm_pb2.ResetResponse(success=False, error=str(e))
+        finally:
+            self._reset_busy.release()
 
     def GetSuccessStatus(self, request, context):
         """Was the object picked up?
@@ -850,18 +892,26 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 # wait is at most one ramp step instead of the whole ramp.
                 self._torque_off_seq += 1
                 self._interp_enabled = False
+            elif self._reset_busy.locked():
+                return arm_pb2.ArmCommandResponse(
+                    success=False, error="refused: a Reset is running (the torque is on)")
             with self._cmd_lock:
                 if request.enable:
+                    # Nothing may be sent until the target is the held pose: a motor that had
+                    # dropped out (fault) and sagged would jump back.
+                    self._pause_interp()
                     self._arm.set_torque(True)
                     meas = self._arm.get_positions()
                     self._current_cmd_joints = meas.copy()
                     self._latest_target_joints = meas.copy()
                     self._sync_target_from_robot()
                     self._ik_jump_violations = 0
+                    self._torque_off = False
                     self._interp_enabled = True
                     logger.info("Torque ENABLED — holding the current pose.")
                 else:
-                    self._interp_enabled = False
+                    self._pause_interp()
+                    self._torque_off = True
                     self._latest_target_joints = None
                     self._current_cmd_joints = None
                     self._arm.set_torque(False)

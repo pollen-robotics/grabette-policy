@@ -973,3 +973,172 @@ def test_an_exception_leaves_no_delta_in_the_integrator(rig, where):
     broken[0], arm.read_fails = False, False
     assert srv.SendCartesianDelta(_Delta(dz=0.001), _Ctx()).success
     assert np.linalg.norm(srv._target_pos - pos) < 0.002   # this command's 1 mm only
+
+
+# --------------------------------------------------------------------------- #
+# Torque off: nothing may be waiting to move the arm when the torque comes back
+# --------------------------------------------------------------------------- #
+
+class LimpArm(FakeArm):
+    """Motors that ignore commands while the torque is off (as the real ones)."""
+
+    def send_command_rad(self, joint_angles_rad):
+        with self._lock:
+            on = self.torque
+            self.commands.append((on, np.asarray(joint_angles_rad) - self.positions))
+            if on:
+                self.positions = np.asarray(joint_angles_rad, float).copy()
+
+    def moved_by(self):
+        """The largest step (rad) sent to powered motors."""
+        with self._lock:
+            return max((np.abs(d).max() for on, d in self.commands if on), default=0.0)
+
+
+def _torque(srv, on):
+    return srv.SetTorque(type("R", (), {"enable": on})(), _Ctx())
+
+
+@pytest.mark.parametrize("starts_limp", [False, True])
+def test_torque_on_never_kicks_the_arm(rig, fast_reset, starts_limp):
+    """Torque off (or never on yet: the reBot server), the arm moved by hand, then Reset and moves
+    BEFORE the torque-on. Reset used to report success and leave the interpolator streaming home, so
+    the motors were enabled far from their command and the arm jumped. Both are refused."""
+    rig[0].stop()
+    _, _, kin, home = rig
+    arm = LimpArm(len(home), start=home)
+    arm.torque = not starts_limp
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0, interp_alpha=0.3, torque_on=not starts_limp)
+    try:
+        if not starts_limp:
+            assert _torque(srv, False).success
+        with arm._lock:
+            arm.positions = home + 0.3                           # moved by hand
+        r = srv.Reset(_ResetReq(), _Ctx())
+        assert not r.success and "torque is off" in r.error
+        r = srv.SendCartesianDelta(_Delta(dz=0.002), _Ctx())
+        assert not r.success and "frozen" in r.error and "turn it on" in r.error
+        _settle(0.05)
+        assert not arm.commands
+        assert _torque(srv, True).success
+        _settle(0.1)
+        assert arm.commands and arm.moved_by() < 1e-9            # holds where the hand left it
+        np.testing.assert_allclose(arm.get_positions(), home + 0.3)
+        assert srv.Reset(_ResetReq(), _Ctx()).success            # and Reset works again
+        np.testing.assert_allclose(arm.get_positions(), home, atol=1e-6)
+    finally:
+        srv.stop()
+
+
+def test_torque_on_after_a_motor_fault_holds_the_sagged_pose(rig):
+    """The motors dropped out on their own (fault, power) and the arm sagged while the interpolator
+    kept streaming: switching the torque on again must hold the sagged pose, not jump back."""
+    rig[0].stop()
+    _, _, kin, home = rig
+    arm = LimpArm(len(home), start=home)
+    enable = arm.set_torque
+
+    def slow_enable(on):                                         # the real enable takes several CAN frames
+        enable(on)
+        time.sleep(0.05)
+
+    arm.set_torque = slow_enable
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0, interp_alpha=0.3)
+    try:
+        assert _torque(srv, True).success                        # a target to hold: the stream starts
+        with arm._lock:
+            arm.torque = False                                   # not through SetTorque
+            arm.positions = home - 0.2
+            arm.commands.clear()
+        _settle(0.05)
+        assert arm.commands                                      # still streaming
+        assert _torque(srv, True).success
+        _settle(0.05)
+        assert arm.moved_by() < 1e-9
+        np.testing.assert_allclose(arm.get_positions(), home - 0.2)
+    finally:
+        srv.stop()
+
+
+def test_no_command_is_sent_after_a_pause(rig):
+    """A step under way when the interpolator is paused (here: waiting for the bus) must finish
+    before the pause returns, or it would reach the motors after they were enabled."""
+    servicer, arm, _, _ = rig
+    _torque(servicer, True)                                      # a target: the stream runs
+    entered, go, real = threading.Event(), threading.Event(), arm.send_command_rad
+
+    def slow_bus(q):
+        entered.set()
+        go.wait(2.0)
+        real(q)
+
+    arm.send_command_rad = slow_bus
+    assert entered.wait(1.0)
+    p = threading.Thread(target=servicer._pause_interp)
+    p.start()
+    _settle(0.05)
+    assert p.is_alive()                                          # waits for the step
+    go.set()
+    p.join()
+    n = len(arm.commands)
+    _settle(0.05)
+    assert len(arm.commands) == n
+
+
+def _reset_during_set_torque(servicer, arm, goal, on):
+    """A Reset that arrives while SetTorque(on) is at work: it waits for the lock and runs next.
+    Returns its reply, and the interpolator's state at each command the Reset itself sent."""
+    out, seen, real_torque, real_send = {}, [], arm.set_torque, arm.send_command_rad
+    t = threading.Thread(target=lambda: out.setdefault("r", servicer.Reset(_ResetReq(goal.tolist()), _Ctx())))
+
+    def set_torque(enable):
+        real_torque(enable)
+        t.start()
+        while not servicer._reset_busy.locked():
+            time.sleep(0.001)
+
+    def send(q):
+        if threading.current_thread() is t:
+            seen.append(servicer._interp_enabled)
+        real_send(q)
+
+    arm.set_torque, arm.send_command_rad = set_torque, send
+    assert _torque(servicer, on).success
+    t.join()
+    return out["r"], seen
+
+
+def test_a_reset_arriving_after_a_torque_off_is_refused(rig, fast_reset):
+    """A Reset that waited behind the torque-off used to run after it and re-arm the interpolator."""
+    servicer, arm, _, home = rig
+    r, seen = _reset_during_set_torque(servicer, arm, home + 0.1, on=False)
+    assert not r.success and "torque is off" in r.error and not seen
+    assert not servicer._interp_enabled and servicer._torque_off
+
+
+def test_a_reset_waiting_behind_torque_on_pauses_the_interpolator(rig, fast_reset):
+    """SetTorque(True) re-arms the interpolator; a Reset that waited for it must still ramp alone."""
+    servicer, arm, _, home = rig
+    r, seen = _reset_during_set_torque(servicer, arm, home + 0.1, on=True)
+    assert r.success and len(seen) >= 3 and not any(seen)
+
+
+def test_only_one_reset_runs_at_a_time(rig, monkeypatch):
+    """While a Reset runs, other Resets, moves and torque-ons are refused at once: queued, they filled
+    the gRPC workers and a torque-off waited for them, and they ran after the Reset."""
+    from gripette_core import arm_service
+    monkeypatch.setattr(arm_service, "RESET_DURATION_S", 0.4)
+    servicer, arm, _, home = rig
+    out = {}
+    first = threading.Thread(target=lambda: out.setdefault("r", servicer.Reset(_ResetReq((home + 0.2).tolist()), _Ctx())))
+    first.start()
+    _settle(0.1)
+    r = servicer.Reset(_ResetReq((home - 0.2).tolist()), _Ctx())
+    assert not r.success and "another Reset" in r.error
+    for r in (servicer.SendCartesianDelta(_Delta(dz=0.002), _Ctx()), _torque(servicer, True)):
+        assert not r.success and "a Reset is running" in r.error
+    assert first.is_alive()                                      # none of them waited for it
+    first.join()
+    assert out["r"].success and servicer._interp_enabled
+    np.testing.assert_allclose(arm.get_positions(), home + 0.2, atol=1e-6)
+    assert servicer.Reset(_ResetReq(), _Ctx()).success           # free again
