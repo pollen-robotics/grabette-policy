@@ -15,7 +15,9 @@ So this script implements ONLY the ArmService.
 
 Behavioral notes:
   - SendCartesianDelta: accumulates on an internal target, runs IK, sends to CAN.
-    Identical semantics to the simulator.
+    Identical semantics to the simulator. The IK is limited to the driver's own
+    joint limits (minus 3 deg), and a collision gate (right arm) refuses any
+    solution within 10 mm of the arm itself or its pedestal: the arm holds.
   - Reset: interpolates smoothly to the home pose (can't teleport a real arm).
     Cube randomization is a no-op — returns dummy cube coords for API compat.
   - GetSuccessStatus: always returns goal_reached=False (no cube tracking here).
@@ -43,11 +45,13 @@ import numpy as np
 # arm, so sim and real and OpenArm and reBot cannot drift apart behaviourally.
 # This module supplies only the OpenArm-specific half: the ArmInterface over
 # LeRobot/Damiao, the home pose, and the CLI.
-from gripette_core.arm_service import DEFAULT_MAX_TARGET_LEAD_MM, INTERP_MODES, ArmServicer
+from gripette_core.arm_service import DEFAULT_MAX_TARGET_LEAD_MM, INTERP_MODES, ArmServicer, CommandRefused
 
 # Kinematics + proto stubs from the simulator package (ensures bit-for-bit match)
 from openarm_gripette_model import names
 from openarm_gripette_simu import Kinematics
+from openarm_gripette_simu.collision_gate import GATE_MARGIN
+from openarm_gripette_simu.kinematics import driver_ik_limits
 from openarm_gripette_simu.proto import arm_pb2_grpc
 
 from openarm_gripette import OpenArm7Follower, OpenArm7FollowerConfig
@@ -78,6 +82,12 @@ def default_arm_joint_map(side: str) -> list[str]:
 
 # The right arm's default map (historical constant).
 DEFAULT_ARM_JOINT_MAP = default_arm_joint_map("r")
+
+# Collision gate margin (mm): the gate's own default, justified in collision_gate.py.
+COLLISION_MARGIN_MM = GATE_MARGIN * 1000.0
+# Latch after this long of uninterrupted gate refusals (s): the policy is pushing into the
+# obstacle, not passing by it.
+COLLISION_GATE_LATCH_S = 1.0
 
 # LeRobot's OpenArm driver uses degrees; simulator/policy use radians.
 DEG_TO_RAD = np.pi / 180.0
@@ -116,6 +126,22 @@ class ArmInterface:
         self._state_cache_ttl = state_cache_ttl_s
         self._cached_positions_rad: np.ndarray | None = None
         self._cached_positions_ts: float = 0.0
+        # Set by the servicer (its setpoint gate): asked when the driver holds a command back because
+        # the arm is too far from it (max_relative_target).
+        self.clamp_gate = None
+
+    def clip_to_limits(self, q: np.ndarray) -> np.ndarray:
+        """q (rad) as the driver clips it to its joint limits (send_action, step 1)."""
+        lim = self._robot.config.joint_limits
+        lo, hi = np.array([lim.get(n, (-np.inf, np.inf)) for n in self._lerobot_arm_names], float).T
+        return np.clip(q, lo * DEG_TO_RAD, hi * DEG_TO_RAD)
+
+    def _check_limited(self, goal_deg: dict[str, float], present_deg: dict[str, float]):
+        q, measured = (np.array([d[n] for n in self._lerobot_arm_names]) * DEG_TO_RAD
+                       for d in (goal_deg, present_deg))
+        reason = self.clamp_gate(q, measured)
+        if reason:
+            raise CommandRefused(reason, measured)
 
     def get_positions(self) -> np.ndarray:
         """Read arm joint positions in radians, in model order (<side>_arm_pitch, ...).
@@ -152,14 +178,15 @@ class ArmInterface:
             f"{self._lerobot_arm_names[i]}.pos": float(joint_angles_deg[i])
             for i in range(len(joint_angles_rad))
         }
+        check = None if self.clamp_gate is None else self._check_limited
         with self._lock:
             if joint_vel_rad_s is None:
-                self._robot.send_action(action)
+                self._robot.send_action(action, limited_check=check)
                 return
             velocity_deg_s = {
                 name: float(v * RAD_TO_DEG) for name, v in zip(self._lerobot_arm_names, joint_vel_rad_s)
             }
-            self._robot.send_action(action, velocity_deg_s=velocity_deg_s)
+            self._robot.send_action(action, velocity_deg_s=velocity_deg_s, limited_check=check)
 
     def set_torque(self, enable: bool):
         """Enable/disable torque on all arm motors (Damiao enable/disable).
@@ -311,6 +338,32 @@ def parse_args():
         "(above normal full-speed tracking lag).",
     )
     p.add_argument(
+        "--collision_margin_mm",
+        type=float,
+        default=COLLISION_MARGIN_MM,
+        help="Collision gate: refuse any command whose IK solution brings the arm closer than this "
+        "(mm) to itself or to its pedestal column (openarm_gripette_simu.collision_gate). Default: "
+        "the gate's GATE_MARGIN (10 mm: the demonstrations never come closer than 17 mm). Moves that "
+        "increase the clearance are always allowed. The server does not start with a margin its own home "
+        "pose does not have (home is 17 mm clear).",
+    )
+    p.add_argument(
+        "--collision_gate_latch_s",
+        type=float,
+        default=COLLISION_GATE_LATCH_S,
+        help="Collision gate latch: when the gate has refused every command for this long (s; any "
+        "accepted command restarts the timer), the arm latches as for the IK-jump watchdog: it "
+        "holds and every command is refused ('motion frozen (collision gate latch ...)') until "
+        "Reset; evaluate.py ends the episode. <= 0 disables the latch (refusals then just hold).",
+    )
+    p.add_argument(
+        "--no_collision_gate",
+        action="store_true",
+        help="Run WITHOUT the collision gate. The IK-jump watchdog still catches branch flips, but "
+        "nothing then stops a smooth IK solution driving the arm into its own column. Not a way to "
+        "silence a gate that is firing.",
+    )
+    p.add_argument(
         "--camera_calib",
         type=str,
         default=None,
@@ -334,6 +387,47 @@ def parse_args():
         "Default: <side>_arm_pitch=joint_1 ... <side>_wrist_pitch=joint_7.",
     )
     return p.parse_args()
+
+
+def build_collision_gate(args, side: str):
+    """(joint_gate, setpoint_gate) of ArmServicer, or (None, None) when off or unavailable.
+
+    The IK-jump watchdog catches the SOLVER flipping branch; it cannot catch a smooth run of
+    well-conditioned solutions that walks the Gripette into the pedestal column the arm is bolted
+    to (the sim evals' arm_collision failures). This gate refuses any IK solution closer than the
+    margin to the arm itself or to its fixed base (ArmCollisionGate: self + body; no table: the
+    server does not know the table height). A refused command is rolled back and the arm holds
+    its last accepted pose; a move that increases the clearance of that pose is always
+    allowed, so an arm that ended up inside the margin can leave it (rebot's bench gate pattern).
+
+    setpoint_gate: the same check, SETPOINT_SLACK tighter, on every joint command before it is sent
+    (the interpolator's steps between targets, and a Reset's whole path before it starts).
+    """
+    if args.no_collision_gate:
+        logger.warning(
+            "--no_collision_gate: the collision gate is OFF. The IK-jump watchdog still catches "
+            "branch flips, but NOTHING stops a smooth IK solution driving the arm into its column.")
+        return None, None
+    if side != "r":
+        # The gate's model (collision_gate.SIDE, retarget's table_grasp.xml) is the right arm.
+        logger.error(
+            "Collision gate UNAVAILABLE for the left arm (the gate model is the right arm only): "
+            "running with the IK-jump watchdog only - nothing stops a smooth IK solution driving "
+            "the arm into its column.")
+        return None, None
+    from openarm_gripette_simu.collision_gate import SETPOINT_SLACK, ArmCollisionGate
+    margin = args.collision_margin_mm / 1000.0
+    gate = ArmCollisionGate(margin=margin)
+    at_home = gate.check(HOME_JOINTS_RAD)
+    if at_home:
+        raise SystemExit(f"REFUSING TO START: --collision_margin_mm {args.collision_margin_mm:g} refuses the arm's "
+                         f"own home pose ({at_home}). Use a smaller margin (default {COLLISION_MARGIN_MM:.0f}).")
+    logger.info(
+        f"Collision gate armed: {args.collision_margin_mm:.0f} mm from the arm itself and its "
+        f"pedestal. A command that would breach it is REFUSED and the arm holds its last good pose; "
+        f"moves that increase clearance are always allowed. Refused for "
+        f"{args.collision_gate_latch_s:.1f} s without a break: motion frozen until Reset.")
+    return gate.as_joint_gate(), ArmCollisionGate(margin=max(margin - SETPOINT_SLACK, 0.0)).as_joint_gate()
 
 
 def main():
@@ -382,16 +476,26 @@ def main():
         f"Loading kinematics (placo + URDF from openarm_gripette_model, side {args.side}), "
         f"frame-task weights pos={args.ik_position_weight} orient={args.ik_orientation_weight}"
     )
+    # IK limits = the limits the driver itself clips every command to (robot.config.joint_limits,
+    # set per side by OpenArm7Follower; deg, driver motor names), shrunk by driver_ik_limits'
+    # margin: the IK never asks for a joint the driver would silently clip. The same function
+    # limits the demonstrations' IK (grabette_simgen.arm_reach.driver_kinematics_kw).
+    joint_limits = driver_ik_limits([robot.config.joint_limits[arm_joint_map[n]] for n in joint_names], side=side)
     kin = Kinematics(
         position_weight=args.ik_position_weight,
         orientation_weight=args.ik_orientation_weight,
+        joint_limits=joint_limits,
         camera_calib=args.camera_calib,
         side=side,
     )
     logger.info(f"Model {kin.spec.model_dir}, control frame {kin.spec.control_frame}; "
                 f"offset (hand-eye calibration): "
                 f"{args.camera_calib or 'default (openarm_gripette_model.control_frame.DEFAULT_OFFSET)'}")
+    logger.info("IK joint limits (deg, the driver's minus 3): "
+                + ", ".join(f"{n} [{np.degrees(lo):.0f}, {np.degrees(hi):.0f}]" for n, lo, hi in joint_limits))
     logger.info("Kinematics loaded")
+
+    joint_gate, setpoint_gate = build_collision_gate(args, side)
 
     # ---- gRPC server ----
     # SINGLE-INSTANCE GUARD. gRPC enables SO_REUSEPORT by default on Linux, so a
@@ -445,6 +549,9 @@ def main():
             max_ik_jump_deg=args.max_ik_jump_deg,
             max_ik_jump_violations=args.max_ik_jump_violations,
             max_target_lead_mm=args.max_target_lead_mm,
+            joint_gate=joint_gate,
+            setpoint_gate=setpoint_gate,
+            gate_latch_s=args.collision_gate_latch_s,
             interp_mode=args.interp_mode,
             motor_vel_ff=args.motor_vel_ff,
         )

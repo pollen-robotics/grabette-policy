@@ -85,12 +85,35 @@ FF2_MAX_LEAD_RAD = 0.04   # hard bound: the command never leads the last accepte
 FF2_MAX_GAP_S = 0.2       # targets further apart than this carry no velocity (a pause, not a motion)
 FF2_HOLD_EPS_RAD = 2e-4   # a new target within this of the previous one (every joint) is a HOLD: the
                           # velocity estimate drops to 0 at once (IK re-solves a held pose with float noise)
+FF2_GATE_LOOKAHEAD_S = 0.1   # with a joint gate: no feedforward when the target moved on at the current
+                             # speed for this long would be refused (the command runs ahead of the
+                             # target and needs ~1 / (e * FF2_WN) s of its speed to stop)
+
+# Joint-gate latch: a silence longer than this between two refusals restarts the gate_latch_s timer (the
+# client was not pushing). Longer than a policy's inference pause between chunks.
+GATE_LATCH_MAX_GAP_S = 0.5
 
 # Contact guard cap (mm), shared by every arm. 80 is the only value tuned on
 # hardware (OpenArm, see its README "The contact guard"): above normal
 # full-speed tracking lag; 40 gave false contact while lifting. The servers'
 # --max_target_lead_mm defaults point here so the arms cannot drift apart.
 DEFAULT_MAX_TARGET_LEAD_MM = 80.0
+
+
+# Torque-on is refused when a joint was left further than this past its driver limit: the driver would pull
+# it back to the limit at once, where the arm was asked to hold still. Below it: a joint resting on its
+# stop, the encoder offset.
+MAX_PAST_LIMIT_DEG = 5.0
+
+
+class CommandRefused(Exception):
+    """Raised by ArmInterface.send_command_rad, with nothing sent: the arm held the command back
+    (too far from the measured pose) and its `clamp_gate` refused the result. measured: the joint positions (rad)
+    the arm compared with."""
+
+    def __init__(self, reason: str, measured: np.ndarray):
+        super().__init__(reason)
+        self.measured = np.asarray(measured, dtype=np.float64)
 
 
 class ArmInterface(Protocol):
@@ -110,7 +133,15 @@ class ArmInterface(Protocol):
 
         An arm that supports a motor velocity reference also accepts a second
         argument, the joint velocities (rad/s); the servicer passes it only when
-        built with motor_vel_ff=True, so other arms need not accept it."""
+        built with motor_vel_ff=True, so other arms need not accept it.
+
+        For the setpoint gate, an arm whose driver changes a command before sending it has:
+        - clip_to_limits(q) -> q, its joint limits: the servicer gates the clipped command, and refuses
+          a torque-on with a joint more than MAX_PAST_LIMIT_DEG past them;
+        - clamp_gate, None until the servicer sets it to its setpoint gate, (the command sent
+          instead, the measured joints) -> reason | None: asked when the driver holds a command back
+          because it is too far from the measured pose. On a reason, raise CommandRefused.
+        A command AT the measured pose is then never held back: the arm can always be told to hold."""
         ...
 
     def set_torque(self, enable: bool) -> None:
@@ -156,6 +187,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         interp_mode: str = "exp",
         clock=time.monotonic,
         motor_vel_ff: bool = False,
+        gate_latch_s: float = 0.0,
+        setpoint_gate=None,
         torque_on: bool = True,
     ):
         """interp_mode: the joint setpoint interpolator, INTERP_MODES ("exp" = the
@@ -166,6 +199,17 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         (send_command_rad(q, vel)): with MIT-style motors the damping term then
         tracks that velocity instead of braking every motion toward zero speed.
         Off by default; the arm must accept the second argument.
+        gate_latch_s: when the joint gate has refused every command for at least this long
+        (seconds of `clock`, from the first refusal; any accepted command, or
+        GATE_LATCH_MAX_GAP_S without a refusal, restarts it), latch
+        as the IK-jump watchdog does: motion frozen until Reset, the replies say "motion frozen
+        (collision gate ...)". <= 0 (default): refusals never latch.
+        setpoint_gate: same form as joint_gate, but asked about every joint command about to be
+        SENT: each interpolator step and the whole Reset ramp before it starts (held = the
+        previous command), and any command the arm's driver limits (see ArmInterface). joint_gate only sees the accepted targets; between two
+        of them joints that lag differently pass through poses no target had. Give it a slightly
+        smaller margin than joint_gate, so an arm following targets held AT the margin is not
+        stopped. None (default): commands are sent unchecked.
         torque_on: False for an arm whose motors are still disabled when the server starts (the
         reBot): nothing moves and Reset is refused until SetTorque(enable=True)."""
         if interp_mode not in INTERP_MODES:
@@ -213,6 +257,24 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         # A reason string rejects the command; None accepts it. See the call
         # site in SendCartesianDelta for why it is a callable and not geometry.
         self._joint_gate = joint_gate
+        # Gate latch: clock time of the first refusal of the current unbroken run of gate
+        # refusals (None = the last command was not refused by the gate, or was accepted).
+        self._gate_latch_s = float(gate_latch_s)
+        self._gate_blocked_since = None
+        self._gate_last_refusal = None          # clock time of the latest refusal of that run
+        # Setpoint gate: called by the interp thread AND by Reset, hence its own lock (a MuJoCo
+        # gate works in one shared MjData). `_setpoint_blocked` = the reason of the last stop, until
+        # the next Cartesian command takes the stopped command as its starting point.
+        self._setpoint_gate = setpoint_gate
+        self._setpoint_gate_lock = threading.Lock()
+        self._setpoint_blocked = None
+        self._setpoint_stops = 0
+        if setpoint_gate is not None and hasattr(arm, "clamp_gate"):
+            arm.clamp_gate = self._gate_refusal
+        self._moving_cmd = None                 # the last command sent, if it carried a velocity
+        # Why motion is frozen, when it is not the default (IK-jump latch / torque off): the
+        # frozen reply names it, so a client can tell a gate latch from an IK-jump latch.
+        self._frozen_cause = None
         self._home_joints = np.asarray(home_joints, dtype=np.float64)
         self._start_time = start_time
         if len(self._home_joints) != len(kin.joint_names):
@@ -325,20 +387,56 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         nxt = self._interp_next(target, self._clock(), cur)
         self._current_cmd_joints = nxt
         if not self._motor_vel_ff:
-            self._arm.send_command_rad(nxt)
-            return
-        if self._interp_mode == "ff2":
+            vel = None
+        elif self._interp_mode == "ff2":
             vel = self._ff_cmd_vel.copy()        # the filter's own command velocity
         else:
             vel = (nxt - cur) * self._interp_hz
-        self._arm.send_command_rad(nxt, vel)
+        try:
+            self._send(nxt, vel)
+        except CommandRefused as e:
+            # The arm is far behind its command (blocked, held by hand) and what the driver would
+            # send instead is too close: stop pressing and hold where the arm IS. The next Cartesian
+            # command restarts from there, as after any setpoint gate stop.
+            self._current_cmd_joints = e.measured.copy()
+            self._latest_target_joints = e.measured.copy()
+            # after them: a Cartesian command arriving in between would clear it and restart from the old ones
+            self._note_setpoint_stop(f"{e}, after the driver's limits (the arm is not following)")
+            self._send(e.measured)
 
-    def _pause_interp(self):
+    def _send(self, q: np.ndarray, vel: np.ndarray | None = None):
+        """Send one joint command; without a velocity the motors are told to be at rest there."""
+        if vel is None:
+            self._arm.send_command_rad(q)
+            self._moving_cmd = None
+        else:
+            self._moving_cmd = q if np.any(vel) else None
+            self._arm.send_command_rad(q, vel)
+
+    def _rest_at(self, q: np.ndarray):
+        """Tell the motors to be at rest at q. Tried again when a write fails: no other command follows."""
+        for _ in range(3):
+            try:
+                self._send(q)
+                return
+            except CommandRefused as e:
+                q = e.measured
+            except Exception as e:
+                logger.warning(f"Rest command not sent: {e}")
+                time.sleep(0.005)
+        logger.error("The motors may still hold a velocity reference: no rest command got through.")
+
+    def _pause_interp(self, hold: bool = False):
         """Switch the interpolator off; when this returns, no step is under way any more, so
-        nothing can be sent after it."""
+        nothing can be sent after it. hold: the motors stay on with no new command coming, so the
+        last one is sent again at rest: its velocity reference would keep pushing the arm past it."""
         self._interp_enabled = False
         with self._tick_lock:
-            pass
+            if hold and self._moving_cmd is not None:
+                self._rest_at(self._moving_cmd)
+            elif not hold:
+                # the torque is being switched: never to be sent again, the arm may be moved by hand
+                self._moving_cmd = None
 
     def _interp_loop(self):
         """Drive motors at interp_hz toward the latest target (_interp_next: the
@@ -373,12 +471,63 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                                f"extrapolates over long gaps; prefer a client rate of 30 Hz")
         return period
 
+    def _setpoint_refusal(self, q: np.ndarray, held: np.ndarray) -> str | None:
+        """Why the setpoint gate refuses to send the joint command q (None = send it)."""
+        if self._setpoint_gate is None:
+            return None
+        clip = getattr(self._arm, "clip_to_limits", None)
+        if clip is not None:
+            q, held = clip(q), clip(held)
+        return self._gate_refusal(q, held)
+
+    def _gate_refusal(self, q: np.ndarray, held: np.ndarray) -> str | None:
+        """The setpoint gate on exactly this pose (the arm's clamp_gate: the pose it would send)."""
+        with self._setpoint_gate_lock:
+            return self._setpoint_gate(q, held)
+
     def _interp_next(self, target: np.ndarray, now: float, cur: np.ndarray | None = None) -> np.ndarray:
         """One interpolator tick: the next joint command from `cur` (default
-        _current_cmd_joints, already seeded) toward `target`. Pure state update, no motor write, so a
-        simulator ticking on its own clock runs exactly this."""
+        _current_cmd_joints, already seeded) toward `target`, or `cur` again when the setpoint
+        gate refuses it. Pure state update, no motor write, so a simulator ticking on its own
+        clock runs exactly this."""
         if cur is None:
             cur = self._current_cmd_joints
+        nxt = self._interp_step(target, now, cur)
+        reason = self._setpoint_refusal(nxt, cur)
+        if reason is None:
+            return nxt
+        # Stop here, at rest. The target is left alone (it belongs to the command thread): the
+        # next Cartesian command restarts from this pose (_restart_from_blocked_setpoint).
+        self._note_setpoint_stop(reason)
+        if self._interp_mode == "ff2":
+            zero = np.zeros_like(cur)
+            self._ff_cmd_vel, self._ff_vel_est, self._ff_raws = zero, zero.copy(), []
+            self._ff_written = cur
+        return cur
+
+    def _note_setpoint_stop(self, reason: str):
+        if self._setpoint_blocked is None:
+            self._setpoint_stops += 1
+            if self._setpoint_stops <= 3 or self._setpoint_stops % 50 == 0:
+                logger.warning(f"Setpoint gate stop #{self._setpoint_stops}: {reason}. The motors hold; the "
+                               f"next command starts from here.")
+        self._setpoint_blocked = reason
+
+    def _restart_from_blocked_setpoint(self):
+        """After a setpoint gate stop, make the stopped command the accepted target (call with
+        _cmd_lock held). Otherwise the arm would stay short of a target it cannot reach this way,
+        and a command moving away would first have to undo that distance."""
+        if self._setpoint_blocked is None or not self._interp_enabled:
+            return
+        self._setpoint_blocked = None
+        cmd = self._current_cmd_joints          # one read: the interp thread / SetTorque replace it
+        if cmd is None or self._latest_target_joints is None:
+            return
+        self._sync_target_from_joints(cmd)
+        self._latest_target_joints = cmd.copy()
+
+    def _interp_step(self, target: np.ndarray, now: float, cur: np.ndarray) -> np.ndarray:
+        """The filter itself (exp or ff2): the next command from `cur`, not yet gated."""
         if self._interp_mode == "exp":
             # next = cur + alpha * (target - cur)
             return cur + self._interp_alpha * (target - cur)
@@ -482,6 +631,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             if self._reset_busy.locked():
                 return arm_pb2.ArmCommandResponse(success=False, error="refused: a Reset is running")
 
+            with self._cmd_lock:
+                self._restart_from_blocked_setpoint()
+
             with self._cmd_lock, self._rollback_on_error():
                 # Once the IK-jump watchdog latched (or torque is off), the
                 # interpolator is disabled and motion is frozen until Reset.
@@ -493,9 +645,10 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     return arm_pb2.ArmCommandResponse(
                         success=False, error="motion frozen (torque off) — turn it on with SetTorque")
                 if not self._interp_enabled:
+                    cause = self._frozen_cause or "IK-jump watchdog latch or torque off"
                     return arm_pb2.ArmCommandResponse(
                         success=False,
-                        error="motion frozen (IK-jump watchdog latch or torque off) — call Reset to re-home and re-arm",
+                        error=f"motion frozen ({cause}) — call Reset to re-home and re-arm",
                     )
 
                 # Camera-LOCAL frame deltas (Stage-6 convention) applied to
@@ -644,7 +797,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                                 f"and reverting integrator target to last "
                                 f"FK pose for safety."
                             )
-                            self._interp_enabled = False
+                            self._pause_interp(hold=True)
                             # Fresh target = FK(measured); the rejected delta
                             # was never applied to it, so no rollback here
                             # (subtracting it would offset the synced target).
@@ -677,14 +830,55 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     # RETREAT. Not the measured pose: an arm sagging toward the
                     # obstacle would make every step into it look like a retreat.
                     reason = self._joint_gate(target_joints, ik_seed)
+                    if reason and np.abs(target_joints - ik_seed).max() <= FF2_HOLD_EPS_RAD:
+                        # A HOLD inside the margin (the IK re-solves the held pose with float
+                        # noise): nothing is pushing, so neither a refusal nor a step toward the
+                        # latch. The target stays the same one, so holds cannot creep.
+                        self._target_pos = prev_target_pos
+                        self._target_r6d = rotation_matrix_to_6d(R_target).copy()
+                        return arm_pb2.ArmCommandResponse(success=True)
                     if reason:
                         logger.error(
                             f"joint gate rejected the command: {reason}. "
                             f"Integrator NOT updated.")
                         self._target_pos -= delta_pos_world
                         self._target_r6d = rotation_matrix_to_6d(R_target).copy()
+                        # Gate latch: refused without a break for gate_latch_s -> the
+                        # policy keeps pushing into the obstacle; latch exactly as the
+                        # IK-jump watchdog does (interpolator off, target re-synced to the
+                        # measured pose, refused until Reset).
+                        now = self._clock()
+                        if (self._gate_blocked_since is None
+                                or now - self._gate_last_refusal > GATE_LATCH_MAX_GAP_S):
+                            self._gate_blocked_since = now
+                        self._gate_last_refusal = now
+                        blocked_s = now - self._gate_blocked_since
+                        if self._gate_latch_s > 0 and blocked_s >= self._gate_latch_s:
+                            self._frozen_cause = (f"collision gate latch: every command refused for "
+                                                  f"{blocked_s:.1f} s, last: {reason}")
+                            logger.error(
+                                f"COLLISION GATE LATCH: every command refused for {blocked_s:.1f} s "
+                                f"(>= {self._gate_latch_s:.1f} s), last: {reason}. Disabling the "
+                                f"interpolator; the arm holds until Reset.")
+                            self._pause_interp(hold=True)
+                            self._sync_target_from_robot()
+                            return arm_pb2.ArmCommandResponse(
+                                success=False,
+                                error=f"motion frozen ({self._frozen_cause}) — call Reset to re-home and re-arm")
                         return arm_pb2.ArmCommandResponse(
                             success=False, error=f"blocked: {reason}")
+                    # ff2 sends commands AHEAD of the accepted target: where the gate
+                    # would refuse what lies ahead, drop the feedforward so the arm
+                    # settles at the target instead of running through the margin.
+                    # Ahead at the faster, per joint, of the speed the command has (its
+                    # momentum) and the speed the client asks for: on the first alone,
+                    # the feedforward came back as soon as the command had slowed.
+                    cmd_vel = self._ff_cmd_vel           # one read: the interp thread replaces it
+                    if self._interp_mode == "ff2" and cmd_vel is not None:
+                        ask_vel = (target_joints - ik_seed) / self._ff_command_period()
+                        vel = np.where(np.abs(ask_vel) > np.abs(cmd_vel), ask_vel, cmd_vel)
+                        if self._joint_gate(target_joints + vel * FF2_GATE_LOOKAHEAD_S, None):
+                            self._ff_halt = True
 
                 # Re-sync the integrator to what the accepted solution ACTUALLY
                 # achieves (the class docstring always promised this; it was
@@ -706,6 +900,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 new_target = target_joints.copy()
                 self._latest_target_stamped = (new_target, self._clock())
                 self._latest_target_joints = new_target
+                self._gate_blocked_since = None         # accepted: the gate latch timer restarts
 
             return arm_pb2.ArmCommandResponse(success=True)
 
@@ -789,11 +984,20 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                               "holds where it is, and Reset can move it")
                 # Paused under the lock: a SetTorque(enable=True) holding it would switch the
                 # interpolator back on under this ramp, and both would drive the motors.
-                self._pause_interp()
+                was_enabled = self._interp_enabled
+                self._pause_interp(hold=True)
                 start_joints = self._arm.get_positions()
 
                 num_steps = int(RESET_DURATION_S * RESET_HZ)
                 dt = 1.0 / RESET_HZ
+
+                refusal = self._reset_path_refusal(start_joints, target_joints, num_steps, torque_off_seq)
+                if refusal is not None:
+                    # Nothing moved: back to the state before this Reset (a frozen arm stays frozen).
+                    if self._torque_off_seq == torque_off_seq:
+                        self._interp_enabled = was_enabled
+                    logger.error(refusal)
+                    return arm_pb2.ResetResponse(success=False, error=refusal)
 
                 logger.info(
                     f"Reset: interpolating over {RESET_DURATION_S}s "
@@ -810,7 +1014,17 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                         )
                     alpha = i / num_steps
                     interp = start_joints * (1 - alpha) + target_joints * alpha
-                    self._arm.send_command_rad(interp)
+                    try:
+                        self._send(interp)
+                    except CommandRefused as e:
+                        # blocked or held, and the driver's limited command is too close: let go
+                        self._note_failed_reset(e)
+                        self._rest_at(e.measured)
+                        logger.error(f"Reset stopped {100 * alpha:.0f}% of the way: {e}")
+                        return arm_pb2.ResetResponse(
+                            success=False,
+                            error=f"Reset stopped {100 * alpha:.0f}% of the way, the arm does not follow "
+                                  f"(blocked or held?) and is too close: {e}")
                     time.sleep(dt)
 
                 # Resync interp state so it picks up from here without a jump.
@@ -824,6 +1038,10 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 self._sync_target_from_joints(target_joints)
                 # Re-homing un-latches the IK-jump watchdog: fresh count.
                 self._ik_jump_violations = 0
+                # ... and the collision gate latch: fresh timer.
+                self._gate_blocked_since = None
+                self._frozen_cause = None
+                self._setpoint_blocked = None
                 # Re-arm the interpolator ONLY after a complete ramp (no
                 # `finally`). If the ramp raised (bus error), the interpolator
                 # targets are still the PRE-Reset ones: re-enabling would drive
@@ -848,8 +1066,36 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 cube_z=0.0,
                 error="cube randomization skipped (real robot)",
             )
+        except Exception as e:
+            self._note_failed_reset(e)
+            raise
         finally:
             self._reset_busy.release()
+
+    def _note_failed_reset(self, e: Exception):
+        """Name the failed Reset as the reason of the freeze (a latch from before stays the reason)."""
+        if not self._interp_enabled and self._frozen_cause is None:
+            self._frozen_cause = f"Reset failed: {e}"
+
+    def _reset_path_refusal(self, start, target, num_steps, torque_off_seq) -> str | None:
+        """Why the Reset ramp start -> target must not run (None = it may): the setpoint gate on
+        every command the ramp would send, each compared with the one before: an arm starting
+        inside the margin may leave it, but never turn back toward an obstacle on the way."""
+        if self._setpoint_gate is None:
+            return None
+        held = start
+        for i in range(1, num_steps + 1):
+            if self._torque_off_seq != torque_off_seq:
+                return "Reset aborted: torque disabled"
+            a = i / num_steps
+            q = start * (1 - a) + target * a
+            reason = self._setpoint_refusal(q, held)
+            held = q
+            if reason:
+                return (f"Reset refused, the arm did not move: its straight joint path would come too close "
+                        f"{100 * a:.0f}% of the way ({reason}). Support the arm, turn its torque off "
+                        f"(SetTorque), move it clear by hand, turn the torque on, then Reset again")
+        return None
 
     def GetSuccessStatus(self, request, context):
         """Was the object picked up?
@@ -894,18 +1140,36 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 self._interp_enabled = False
             elif self._reset_busy.locked():
                 return arm_pb2.ArmCommandResponse(
-                    success=False, error="refused: a Reset is running (the torque is on)")
+                    success=False, error="refused: a Reset is running")
             with self._cmd_lock:
                 if request.enable:
+                    refusal = self._past_limit_refusal()
+                    if refusal is not None:
+                        logger.error(refusal)
+                        return arm_pb2.ArmCommandResponse(success=False, error=refusal)
+                    last = self._moving_cmd
                     # Nothing may be sent until the target is the held pose: a motor that had
                     # dropped out (fault) and sagged would jump back.
                     self._pause_interp()
-                    self._arm.set_torque(True)
-                    meas = self._arm.get_positions()
+                    try:
+                        self._arm.set_torque(True)
+                        meas = self._arm.get_positions()
+                    except Exception:
+                        # frozen from here: motors that were on keep their last command, at rest
+                        try:
+                            last = self._arm.get_positions()
+                        except Exception as e:
+                            logger.warning(f"No measured pose to rest at: {e}")
+                        if last is not None:
+                            self._rest_at(last)
+                        raise
                     self._current_cmd_joints = meas.copy()
                     self._latest_target_joints = meas.copy()
                     self._sync_target_from_robot()
                     self._ik_jump_violations = 0
+                    self._gate_blocked_since = None
+                    self._frozen_cause = None
+                    self._setpoint_blocked = None
                     self._torque_off = False
                     self._interp_enabled = True
                     logger.info("Torque ENABLED — holding the current pose.")
@@ -914,12 +1178,27 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     self._torque_off = True
                     self._latest_target_joints = None
                     self._current_cmd_joints = None
+                    self._frozen_cause = None            # frozen by the torque now, not by a latch
                     self._arm.set_torque(False)
                     logger.warning("Torque DISABLED — motors freewheeling, arm falls under gravity.")
             return arm_pb2.ArmCommandResponse(success=True)
         except Exception as e:
             logger.exception("SetTorque failed")
             return arm_pb2.ArmCommandResponse(success=False, error=str(e))
+
+    def _past_limit_refusal(self) -> str | None:
+        """Why the torque must not come on here (None = it may): see MAX_PAST_LIMIT_DEG."""
+        clip = getattr(self._arm, "clip_to_limits", None)
+        if clip is None:
+            return None
+        q = self._arm.get_positions()
+        past = np.degrees(q - clip(q))
+        i = int(np.argmax(np.abs(past)))
+        if abs(past[i]) <= MAX_PAST_LIMIT_DEG:
+            return None
+        return (f"torque-on refused: joint '{self._kin.joint_names[i]}' is at {np.degrees(q[i]):.0f} deg, "
+                f"{abs(past[i]):.0f} deg past its limit, and would be pulled back at once. Move it back by "
+                f"hand, then turn the torque on")
 
     def Ping(self, request, context):
         uptime = time.monotonic() - self._start_time

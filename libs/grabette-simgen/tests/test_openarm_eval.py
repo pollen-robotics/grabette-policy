@@ -365,6 +365,44 @@ def test_collision_gate_in_eval(monkeypatch):
     env.close()
 
 
+def test_eval_server_gate_limits_and_interp(monkeypatch):
+    """The eval's server is the real one: the collision gate on its IK solutions (no table: the real
+    server does not know its height; the per-frame check still reports the table; a refusal is counted as rejects["gate"], the episode goes on, the arm holds),
+    IK limited to the driver's limits exactly as the demos' placement search (arm_reach), and the
+    interpolator recorded in the episode stats and the summary."""
+    from grabette_simgen.arm_reach import driver_kinematics_kw
+    spec, g, arm, _ = _ctx()
+    env = OpenArmEvalEnv(spec, arm, g, simeval.Contract(None, None), render=False, interp_mode="ff2")
+    assert env._kin.spec.joint_limits == driver_kinematics_kw()["joint_limits"]
+    env.reset(simeval.EVAL_SEED0)
+    assert env.srv._joint_gate is not None and env._srv_gate.table_z is None
+    assert env._gate.table_z == pytest.approx(arm.table_z)
+    assert env._srv_gate.margin == env._gate.margin
+    assert env.srv._joint_gate(env.srv._latest_target_joints) is None      # the start pose is clear
+    hold = np.concatenate([env.cmd_pose, [0.0, 0.0]])
+    q_held = env.srv._latest_target_joints.copy()
+    monkeypatch.setattr(env.srv, "_joint_gate", lambda q, held: "body collision 3.0 mm < 10 mm: base_link / r_link7")
+    _, done, info = env.step(hold)
+    assert not done and info["reason"] is None
+    np.testing.assert_array_equal(env.srv._latest_target_joints, q_held)
+    st = env.stats()["arm"]
+    assert st["rejects"]["gate"] == 1 and "rejected" in st["flags"]
+    assert st["interp_mode"] == "ff2"
+    assert summary_extra([{**env.stats(), "seed": 1, "success": False, "reason": "timeout:x"}])["arm"]["interp_mode"] == "ff2"
+    # refused without a break for 1 s of sim time: the server latches, the episode ends "arm_blocked"
+    # (not the IK-jump "arm_frozen")
+    assert env.srv._gate_latch_s == 1.0
+    for k in range(60):
+        _, done, info = env.step(hold)
+        if done:
+            break
+    assert done and info["reason"] == "arm_blocked" and not env.frozen
+    assert 29 <= k + 1 <= 32                                 # ~1 s at 30 fps after the first refusal
+    st = env.stats()["arm"]
+    assert st["blocked"] and "blocked" in st["flags"] and not st["frozen"]
+    env.close()
+
+
 @pytest.mark.skipif(not PILOT_GP.is_dir(), reason="pilot conversion absent")
 def test_cli_eval_openarm(tmp_path):
     """`simgen eval --embodiment openarm` runs a replay through the arm env and writes the arm

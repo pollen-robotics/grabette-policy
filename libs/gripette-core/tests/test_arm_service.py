@@ -833,6 +833,90 @@ def test_motor_vel_ff_off_keeps_the_one_argument_call(rig):
     assert len(arm.commands) > 10
 
 
+# --------------------------------------------------------------------------- #
+# Joint-gate latch (gate_latch_s)
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def gated(rig):
+    """(servicer, fake clock, gate switch): a joint gate that refuses while `block[0]` is True,
+    the latch at 1 s, time from a settable clock (the arrival stamp of each command)."""
+    rig[0].stop()                                            # one servicer drives the fake arm
+    _, arm, kin, home = rig
+    now, block = [0.0], [False]
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0, interp_alpha=1.0,
+                      joint_gate=lambda q, held: "body collision 3.0 mm < 10 mm: base / gripper" if block[0] else None,
+                      gate_latch_s=1.0, clock=lambda: now[0])
+    yield srv, now, block
+    srv.stop()
+
+
+def _send_at(srv, now, t):
+    now[0] = t
+    return srv.SendCartesianDelta(_Delta(dz=0.0005), _Ctx())
+
+
+def test_gate_rejections_latch_after_one_second(gated):
+    """Refused continuously for >= 1 s: the arm latches as the IK-jump freeze does (interpolator off,
+    every later command refused until Reset), with a 'frozen' error naming the gate and the pair."""
+    srv, now, block = gated
+    block[0] = True
+    for t in np.arange(0.0, 1.0, 0.1):                       # 0.0 .. 0.9 s: refused, not latched
+        r = _send_at(srv, now, t)
+        assert not r.success and r.error.startswith("blocked:") and srv._interp_enabled
+    r = _send_at(srv, now, 1.0)
+    assert not r.success and "frozen" in r.error and "collision gate" in r.error and "base / gripper" in r.error
+    assert not srv._interp_enabled
+    block[0] = False                                         # even a now-clear command: refused
+    r = _send_at(srv, now, 1.1)
+    assert not r.success and "frozen" in r.error and "collision gate" in r.error and "Reset" in r.error
+
+
+def test_an_accepted_command_resets_the_gate_timer(gated):
+    srv, now, block = gated
+    block[0] = True
+    for t in (0.0, 0.5, 0.9):
+        assert not _send_at(srv, now, t).success
+    block[0] = False
+    assert _send_at(srv, now, 0.95).success                  # accepted: the timer restarts
+    block[0] = True
+    for t in (1.0, 1.5, 1.9):
+        r = _send_at(srv, now, t)
+        assert not r.success and r.error.startswith("blocked:")
+    assert srv._interp_enabled
+    assert "frozen" in _send_at(srv, now, 2.0).error         # 1.0 s after the first refusal
+
+
+def test_reset_clears_the_gate_latch(gated):
+    srv, now, block = gated
+    block[0] = True
+    for t in (0.0, 0.5, 1.0):
+        _send_at(srv, now, t)
+    assert not srv._interp_enabled
+    block[0] = False
+    assert srv.Reset(_ResetReq(), _Ctx()).success and srv._interp_enabled
+    assert _send_at(srv, now, 5.0).success
+    block[0] = True                                          # a fresh timer: no latch at once
+    r = _send_at(srv, now, 5.1)
+    assert not r.success and r.error.startswith("blocked:")
+
+
+def test_gate_latch_off_by_default(rig):
+    """gate_latch_s <= 0 (the default): refusals never latch (other arms unchanged)."""
+    rig[0].stop()
+    _, arm, kin, home = rig
+    now = [0.0]
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0, interp_alpha=1.0,
+                      joint_gate=lambda q, held: "blocked pose", clock=lambda: now[0])
+    try:
+        for t in range(5):
+            r = _send_at(srv, now, float(t))
+            assert r.error.startswith("blocked:")
+        assert srv._interp_enabled
+    finally:
+        srv.stop()
+
+
 def test_the_interp_tick_reads_the_command_slot_once(rig, caplog):
     """RA-12: SetTorque(False) sets `_current_cmd_joints = None` from another
     thread. A tick that re-reads the attribute between its None-check and the
@@ -922,6 +1006,22 @@ def test_latch_resync_matches_fk(rig):
     assert np.allclose(rotation_6d_to_matrix(servicer._target_r6d), fk[:3, :3], atol=1e-6)
 
 
+def test_a_failed_reset_keeps_the_gate_latch(gated):
+    """A Reset that fails mid-ramp must not clear a collision gate latch: the arm stays frozen."""
+    srv, now, block = gated
+    block[0] = True
+    for t in (0.0, 0.5, 1.0):
+        _send_at(srv, now, t)
+    assert not srv._interp_enabled
+    block[0] = False
+    srv._arm.fail_after = 3
+    assert not srv.Reset(_ResetReq(), _Ctx()).success
+    srv._arm.fail_after = None
+    r = _send_at(srv, now, 2.0)
+    assert not r.success and "frozen" in r.error and "collision gate" in r.error
+    assert srv.Reset(_ResetReq(), _Ctx()).success and _send_at(srv, now, 3.0).success
+
+
 # --------------------------------------------------------------------------- #
 # Joint gate: what it is compared with, and what a failure leaves behind
 # --------------------------------------------------------------------------- #
@@ -973,6 +1073,164 @@ def test_an_exception_leaves_no_delta_in_the_integrator(rig, where):
     broken[0], arm.read_fails = False, False
     assert srv.SendCartesianDelta(_Delta(dz=0.001), _Ctx()).success
     assert np.linalg.norm(srv._target_pos - pos) < 0.002   # this command's 1 mm only
+
+
+def test_a_pause_between_refusals_does_not_latch(gated):
+    """The latch means "the client has been pushing for gate_latch_s": two refusals with silence
+    between them (a teleoperator brushed the margin, then held still) are not that."""
+    srv, now, block = gated
+    block[0] = True
+    for t in (0.0, 2.0, 4.0):
+        r = _send_at(srv, now, t)
+        assert r.error.startswith("blocked:") and srv._interp_enabled, t
+    for t in (4.4, 4.8):                                     # pushing again, from 4.0 on
+        assert _send_at(srv, now, t).error.startswith("blocked:")
+    assert "frozen" in _send_at(srv, now, 5.0).error         # 1.0 s after the pause ended
+
+
+def test_ff2_drops_its_feedforward_when_the_path_ahead_is_refused(rig):
+    """ff2 runs ahead of the accepted target; where the gate would refuse what lies ahead, the
+    command must settle AT the target. The refused region itself is not reached here: every
+    command is accepted."""
+    rig[0].stop()
+    _, arm, kin, home = rig
+    now, wall = [0.0], [None]
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode="ff2", clock=lambda: now[0],
+                      joint_gate=lambda q, held: "wall" if wall[0] is not None and q[0] > wall[0] else None)
+    srv.stop()
+    srv._current_cmd_joints = home.copy()
+
+    def drive(seconds):
+        """A 0.5 rad/s ramp of joint 0 at 30 Hz through the servicer's own command slot."""
+        for _ in range(round(seconds * 150)):
+            now[0] += 1 / 150
+            k = round(now[0] * 150)
+            if k % 5 == 0:
+                q = (home if srv._latest_target_joints is None else srv._latest_target_joints).copy()
+                q[0] += 0.5 / 30
+                srv._kin = _JumpKin(kin, q)                  # IK returns exactly this
+                assert srv.SendCartesianDelta(_Delta(), _Ctx()).success
+            if k % 3 == 0 and srv._latest_target_joints is not None:
+                srv._current_cmd_joints = srv._interp_next(srv._latest_target_joints, now[0])
+
+    drive(1.0)
+    assert srv._ff_vel_est[0] == pytest.approx(0.5, rel=0.2)      # free space: fed forward
+    wall[0] = srv._latest_target_joints[0] + 0.02 + 0.5 / 30 * 3  # 3 accepted commands from here
+    drive(0.1)
+    assert srv._ff_vel_est[0] == 0.0                              # near it: no feedforward
+    assert srv._current_cmd_joints[0] <= srv._latest_target_joints[0] + 1e-3
+
+
+# --------------------------------------------------------------------------- #
+# Setpoint gate: every command SENT (interpolator steps, the Reset ramp)
+# --------------------------------------------------------------------------- #
+
+def _wall(limit):
+    """A gate on joint 0: refuses beyond limit[0] (rad) unless the arm is backing out."""
+    return lambda q, held: "wall" if q[0] > limit[0] and not q[0] < held[0] else None
+
+
+@pytest.mark.parametrize("mode", ["exp", "ff2"])
+def test_a_refused_setpoint_stops_the_arm_and_the_next_command_starts_there(rig, mode):
+    """The target is clear for the joint gate, the way to it is not: the command stops short, at
+    rest, and the next command moves from the stop, so backing out works at once."""
+    rig[0].stop()
+    _, arm, kin, home = rig
+    now, limit = [0.0], [home[0] + 0.1]
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode=mode, clock=lambda: now[0],
+                      setpoint_gate=_wall(limit))
+    srv.stop()
+    srv._current_cmd_joints = home.copy()
+    srv._latest_target_joints = home + np.eye(len(home))[0] * 0.2
+
+    def ticks(n):
+        for _ in range(n):
+            now[0] += 0.02
+            srv._current_cmd_joints = srv._interp_next(srv._latest_target_joints, now[0])
+            assert srv._current_cmd_joints[0] <= limit[0]
+
+    ticks(50)
+    stop = srv._current_cmd_joints.copy()
+    assert stop[0] > home[0] + 0.02                              # it moved, then stopped at the wall
+    seen = []
+    real = kin.inverse
+
+    class _Kin(_JumpKin):
+        def inverse(self, tf, current_joint_positions=None):
+            seen.append((tf.copy(), current_joint_positions.copy()))
+            return real(tf, current_joint_positions=current_joint_positions)
+
+    srv._kin = _Kin(kin, home)
+    assert srv.SendCartesianDelta(_Delta(dz=0.002), _Ctx()).success
+    np.testing.assert_allclose(seen[0][1], stop)                 # solved from the stop ...
+    at_stop = kin.forward(stop)
+    assert np.linalg.norm(seen[0][0][:3, 3] - at_stop[:3, 3]) == pytest.approx(0.002, abs=1e-6)     # ... 2 mm on
+    srv._latest_target_joints = stop - np.eye(len(home))[0] * 0.1     # away from the wall
+    ticks(60)
+    assert srv._current_cmd_joints[0] == pytest.approx(stop[0] - 0.1, abs=2e-3)
+
+
+def test_reset_refuses_a_path_through_the_wall(rig, fast_reset):
+    """The goal is clear, the straight way to it is not: refused before anything moves. A running
+    arm keeps running; a frozen one stays frozen."""
+    rig[0].stop()
+    _, arm, kin, home = rig
+    start, goal = home.copy(), home.copy()
+    goal[0] += 0.4
+
+    def between(q, held):
+        return "wall" if 0.15 < q[0] - home[0] < 0.25 else None
+
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0, interp_alpha=1.0, setpoint_gate=between)
+    srv.stop()
+    arm.commands.clear()
+    for enabled in (True, False):
+        srv._interp_enabled = enabled
+        r = srv.Reset(_ResetReq(goal.tolist()), _Ctx())
+        assert not r.success and "Reset refused" in r.error and "wall" in r.error and "torque" in r.error
+        assert not arm.commands and srv._interp_enabled is enabled
+    np.testing.assert_array_equal(arm.get_positions(), start)
+    goal[0] = home[0] + 0.1                                      # short of the wall: runs
+    assert srv.Reset(_ResetReq(goal.tolist()), _Ctx()).success and srv._interp_enabled
+
+
+def test_torque_off_during_the_path_check_aborts_the_reset(rig, fast_reset):
+    rig[0].stop()
+    _, arm, kin, home = rig
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0, interp_alpha=1.0,
+                      setpoint_gate=lambda q, held: setattr(srv, "_torque_off_seq", srv._torque_off_seq + 1))
+    srv.stop()
+    arm.commands.clear()
+    r = srv.Reset(_ResetReq((home + 0.1).tolist()), _Ctx())
+    assert not r.success and "torque" in r.error and not arm.commands and not srv._interp_enabled
+
+
+def test_holding_inside_the_margin_is_not_pushing(gated):
+    """Hold commands from a pose the gate refuses (hand-placed too close): accepted, no latch, and
+    the target does not move. A real push from there is still refused and still latches."""
+    srv, now, block = gated
+    srv._latest_target_joints = srv._arm.get_positions()
+    srv._sync_target_from_joints(srv._latest_target_joints)
+    held, pos, block[0] = srv._latest_target_joints, srv._target_pos.copy(), True
+    for t in np.arange(0.0, 3.0, 0.1):
+        now[0] = t
+        assert srv.SendCartesianDelta(_Delta(), _Ctx()).success and srv._interp_enabled
+    assert srv._latest_target_joints is held
+    np.testing.assert_array_equal(srv._target_pos, pos)
+    for t in (3.0, 3.4, 3.8):
+        assert _send_at(srv, now, t).error.startswith("blocked:")
+    assert "frozen" in _send_at(srv, now, 4.1).error
+
+
+def test_torque_off_replaces_the_latch_as_the_reason_of_the_freeze(gated):
+    srv, now, block = gated
+    block[0] = True
+    for t in (0.0, 0.5, 1.0):
+        _send_at(srv, now, t)
+    assert "collision gate" in _send_at(srv, now, 1.1).error
+    srv.SetTorque(type("R", (), {"enable": False})(), _Ctx())
+    r = _send_at(srv, now, 1.2)
+    assert "torque off" in r.error and "collision gate" not in r.error
 
 
 # --------------------------------------------------------------------------- #
@@ -1142,3 +1400,263 @@ def test_only_one_reset_runs_at_a_time(rig, monkeypatch):
     assert out["r"].success and servicer._interp_enabled
     np.testing.assert_allclose(arm.get_positions(), home + 0.2, atol=1e-6)
     assert servicer.Reset(_ResetReq(), _Ctx()).success           # free again
+
+
+# --------------------------------------------------------------------------- #
+# The arm's own limits behind the setpoint gate; freezes; Reset from inside the margin
+# --------------------------------------------------------------------------- #
+
+class LimitedArm(FakeVelArm):
+    """A driver that keeps each joint of a command within 8 deg of the measured pose (the OpenArm's)."""
+
+    clamp_gate = None
+    fail_next = 0                                                # bus writes to lose
+
+    def send_command_rad(self, q, vel=None):
+        if self.fail_next:
+            self.fail_next -= 1
+            raise OSError("simulated bus write failure")
+        meas = self.get_positions()
+        lim = meas + np.clip(q - meas, -np.radians(8), np.radians(8))
+        if self.clamp_gate is not None and np.abs(lim - q).max() > 1e-9:
+            reason = self.clamp_gate(lim, meas)
+            if reason:
+                from gripette_core.arm_service import CommandRefused
+                raise CommandRefused(reason, meas)
+        super().send_command_rad(lim, vel)
+
+
+def _limited(rig, wall):
+    """A blocked arm asked to go 0.6 rad on joint 0 and 0.2 on joint 1. The straight way is clear
+    for `wall`; the same way with joint 0 held back by the limit is not."""
+    rig[0].stop()
+    _, _, kin, home = rig
+    now, arm = [0.0], LimitedArm(len(home), start=home)
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode="ff2", motor_vel_ff=True,
+                      clock=lambda: now[0], setpoint_gate=wall)
+    srv.stop()
+    return srv, arm, now, home
+
+
+def _corner(home):
+    """Refuses joint 1 ahead of joint 0 by more than the straight line allows."""
+    def wall(q, held):
+        d = q - home
+        return "corner" if d[1] > 0.06 and d[0] < 2.0 * d[1] else None
+    return wall
+
+
+def test_a_command_limited_by_the_driver_is_checked_again(rig):
+    """The gate approved the command, the driver then held joint 0 back: the motors must not get
+    that other pose. The arm stops pressing and holds where it is."""
+    home = rig[3]
+    srv, arm, now, home = _limited(rig, _corner(home))
+    arm.stalled = True
+    srv._current_cmd_joints = home.copy()
+    far = home.copy()
+    far[:2] += (0.6, 0.2)
+    srv._latest_target_joints = far
+    for _ in range(100):
+        now[0] += 0.02
+        srv._tick()
+    wall = _corner(home)
+    assert len(arm.commands) >= 100 and not any(wall(q, None) for q in arm.commands)
+    assert srv._setpoint_stops == 1
+    np.testing.assert_array_equal(arm.commands[-1], home)        # released, and stays so
+    assert not arm.velocities[-1].any()
+    arm.stalled = False                                          # free again: the next command moves on from here
+    assert srv.SendCartesianDelta(_Delta(dz=0.002), _Ctx()).success
+    assert np.abs(srv._latest_target_joints - home).max() < 0.1
+
+
+def test_a_reset_held_on_the_way_lets_go(rig, fast_reset):
+    home = rig[3]
+    srv, arm, _, home = _limited(rig, _corner(home))
+    arm.stalled = True
+    far = home.copy()
+    far[:2] += (0.6, 0.2)
+    r = srv.Reset(_ResetReq(far.tolist()), _Ctx())
+    assert not r.success and "does not follow" in r.error and not srv._interp_enabled
+    wall = _corner(home)
+    assert not any(wall(q, None) for q in arm.commands)
+    np.testing.assert_array_equal(arm.commands[-1], home)
+    r = srv.SendCartesianDelta(_Delta(), _Ctx())
+    assert "frozen (Reset failed" in r.error
+
+
+@pytest.mark.parametrize("freeze", ["ik_jump", "gate_latch", "reset_refused"])
+def test_a_freeze_in_motion_ends_at_zero_speed(rig, freeze):
+    """The motors keep the last command they got: left with its velocity reference, they push the arm
+    past it (1.3 deg at 1.1 rad/s on the OpenArm elbow) until the Reset."""
+    rig[0].stop()
+    _, _, kin, home = rig
+    now, shut = [0.0], [False]
+    arm = FakeVelArm(len(home), start=home)
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode="exp", motor_vel_ff=True,
+                      clock=lambda: now[0], gate_latch_s=0.5, joint_gate=lambda q, held: "shut" if shut[0] else None,
+                      setpoint_gate=lambda q, held: "shut" if shut[0] else None)
+    srv.stop()
+    srv._current_cmd_joints = home.copy()
+    srv._latest_target_joints = home + 0.2
+    srv._tick()
+    last = arm.commands[-1]
+    assert arm.velocities[-1].any()                              # moving
+    if freeze == "ik_jump":
+        srv._kin = _JumpKin(kin, home + 2.0)
+        for _ in range(2):
+            srv.SendCartesianDelta(_Delta(), _Ctx())
+    else:
+        shut[0] = True
+        if freeze == "gate_latch":
+            for now[0] in (0.0, 0.4, 0.8):
+                srv.SendCartesianDelta(_Delta(dz=0.005), _Ctx())
+        else:
+            assert "Reset refused" in srv.Reset(_ResetReq((home + 0.3).tolist()), _Ctx()).error
+    assert srv._interp_enabled is (freeze == "reset_refused")
+    np.testing.assert_array_equal(arm.commands[-1], last)
+    assert len(arm.commands) == 2 and (arm.velocities[-1] is None or not arm.velocities[-1].any())
+
+
+def test_a_reset_leaving_the_margin_may_not_come_back_in(rig, fast_reset):
+    """Starting 2 mm inside, the path clears the margin and comes back to 4 mm: closer than the
+    margin, though farther than the start."""
+    rig[0].stop()
+    _, arm, kin, home = rig
+    dip = [True]
+
+    def gap(q):
+        x = q[0] - home[0]                                       # 0 .. 0.4 rad along the path
+        g = 2.0 + 60.0 * x
+        return g if x < 0.2 or not dip[0] else max(4.0, g - 200.0 * (x - 0.2))
+
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0,
+                      setpoint_gate=lambda q, held: "close" if gap(q) < 8.0 and not gap(q) > gap(held) else None)
+    srv.stop()
+    goal = home.copy()
+    goal[0] += 0.4
+    arm.commands.clear()
+    r = srv.Reset(_ResetReq(goal.tolist()), _Ctx())
+    assert not r.success and "Reset refused" in r.error and not arm.commands
+    dip[0] = False                                               # same start, the way stays clear: allowed
+    assert srv.Reset(_ResetReq(goal.tolist()), _Ctx()).success
+
+
+def _moving(rig):
+    """A LimitedArm under way: its last command carries a velocity."""
+    srv, arm, now, home = _limited(rig, lambda q, held: None)
+    srv._current_cmd_joints = home.copy()
+    srv._latest_target_joints = home + 0.1
+    srv._tick()
+    assert arm.velocities[-1].any()
+    return srv, arm, home
+
+
+def test_the_rest_command_of_a_freeze_survives_a_lost_write(rig):
+    srv, arm, _ = _moving(rig)
+    arm.fail_next = 1
+    srv._pause_interp(hold=True)
+    assert not srv._interp_enabled and arm.velocities[-1] is None
+
+
+def test_a_failed_torque_on_leaves_the_motors_at_rest(rig):
+    srv, arm, _ = _moving(rig)
+
+    def set_torque(enable):
+        raise OSError("simulated enable failure")
+
+    arm.set_torque = set_torque
+    r = _torque(srv, True)
+    assert not r.success and "enable failure" in r.error and not srv._interp_enabled
+    assert arm.velocities[-1] is None
+    np.testing.assert_allclose(arm.commands[-1], arm.get_positions())
+
+
+def test_the_stop_is_announced_once_the_target_is_replaced(rig):
+    """A Cartesian command that saw the stop before the new target restarted from the old one."""
+    home = rig[3]
+    srv, arm, now, home = _limited(rig, _corner(home))
+    arm.stalled = True
+    srv._current_cmd_joints = home.copy()
+    srv._latest_target_joints = home.copy()
+    srv._latest_target_joints[:2] += (0.6, 0.2)
+    seen, real = [], srv._note_setpoint_stop
+    srv._note_setpoint_stop = lambda why: (seen.append(srv._latest_target_joints.copy()), real(why))
+    for _ in range(100):
+        now[0] += 0.02
+        srv._tick()
+    assert len(seen) == 1
+    np.testing.assert_array_equal(seen[0], home)
+
+
+def test_a_reset_that_cannot_read_the_arm_is_named(rig, fast_reset):
+    srv, arm, _, home = _limited(rig, lambda q, held: None)
+    arm.read_fails = True
+    assert not srv.Reset(_ResetReq(), _Ctx()).success
+    arm.read_fails = False
+    assert "frozen (Reset failed: no feedback" in srv.SendCartesianDelta(_Delta(), _Ctx()).error
+
+
+def test_the_gate_sees_commands_as_the_driver_clips_them(rig, fast_reset):
+    """A Reset beyond a joint limit: the arm stops at the limit, which is where the wall is. The
+    unclipped path ends clear of it."""
+    home = rig[3]
+    srv, arm, _, home = _limited(rig, lambda q, held: "wall" if 0.15 < q[0] - home[0] < 0.25 else None)
+    top = home.copy() + 10.0
+    top[0] = home[0] + 0.2
+    arm.clip_to_limits = lambda q: np.minimum(q, top)
+    assert srv._setpoint_refusal(home + 0.4, home) == "wall"
+    arm.clip_to_limits = lambda q: np.minimum(q, home + 0.1)     # a limit short of the wall: clear
+    assert srv.Reset(_ResetReq((home + 0.4).tolist()), _Ctx()).success
+
+
+def test_a_command_from_before_the_torque_off_is_never_sent_again(rig, fast_reset):
+    """Torque off in motion, the arm moved by hand, torque on, Reset before the next interpolator
+    step: the Reset's rest command was the one from before the torque-off, a jump."""
+    srv, arm, home = _moving(rig)
+    assert _torque(srv, False).success
+    arm.positions = home - 0.5
+    arm.commands.clear()
+    assert _torque(srv, True).success
+    assert srv.Reset(_ResetReq(), _Ctx()).success
+    assert np.abs(arm.commands[0] - (home - 0.5)).max() < 0.1    # the ramp's first step
+
+
+def test_torque_on_is_refused_with_a_joint_far_past_its_limit(rig):
+    """The driver would pull the joint back to its limit while SetTorque answers "holding"."""
+    srv, arm, _, home = _limited(rig, lambda q, held: None)
+    arm.clip_to_limits = lambda q: np.minimum(q, home + 0.3)
+    assert _torque(srv, False).success
+    arm.positions = home.copy()
+    arm.positions[1] += 0.3 + np.radians(6)
+    r = _torque(srv, True)
+    assert not r.success and srv._kin.joint_names[1] in r.error and "past its limit" in r.error
+    assert arm.torque is False and srv._torque_off and not srv._interp_enabled
+    arm.positions[1] -= np.radians(2)                            # 4 deg past: resting on its stop
+    assert _torque(srv, True).success
+
+
+def test_a_torque_on_that_cannot_read_the_arm_leaves_it_at_rest(rig):
+    srv, arm, _ = _moving(rig)
+    last = arm.commands[-1]
+
+    def set_torque(enable):
+        arm.read_fails = True
+
+    real, arm.set_torque = arm.send_command_rad, set_torque
+
+    def send(q, vel=None):                                       # writes still work
+        arm.read_fails = False
+        real(q, vel)
+
+    arm.send_command_rad = send
+    assert not _torque(srv, True).success
+    assert arm.velocities[-1] is None
+    np.testing.assert_allclose(arm.commands[-1], last)
+
+
+def test_the_arm_asks_about_the_pose_it_would_send(rig):
+    """The clamp gate judges the pose as it is: clipping it to the joint limits first would judge another."""
+    srv, arm, _, home = _limited(rig, lambda q, held: "wall" if q[0] > home[0] + 0.5 else None)
+    arm.clip_to_limits = lambda q: np.minimum(q, home + 0.3)
+    assert srv._setpoint_refusal(home + 0.6, home) is None       # ends at the limit
+    assert arm.clamp_gate(home + 0.6, home) == "wall"

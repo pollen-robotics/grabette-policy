@@ -2650,6 +2650,7 @@ dependencies = [
     { name = "numpy" },
     { name = "openarm-gripette-model" },
     { name = "opencv-python" },
+    { name = "scipy" },
 ]
 
 [package.optional-dependencies]
@@ -2690,6 +2691,7 @@ requires-dist = [
     { name = "openarm-gripette-model", editable = "robots/openarm/openarm_gripette_model" },
     { name = "opencv-python", specifier = ">=4.9" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
+    { name = "scipy", specifier = ">=1.10" },
     { name = "scipy", marker = "extra == 'eval'", specifier = ">=1.10" },
     { name = "scipy", marker = "extra == 'teleop'" },
     { name = "websockets", marker = "extra == 'teleop'" },

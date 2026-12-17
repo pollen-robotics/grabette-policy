@@ -1807,8 +1807,8 @@ def run_episode(
             if frozen_error is not None:
                 print(
                     f"\nARM MOTION FROZEN at step {step}: {frozen_error}\n"
-                    f"The server's IK-jump watchdog latched (check the arm "
-                    f"server log for the tripping joint). Aborting episode — "
+                    f"The arm server latched (cause above, details in its "
+                    f"log). Aborting episode — "
                     f"Reset/re-home the arm before the next one.",
                     flush=True,
                 )

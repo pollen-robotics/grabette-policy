@@ -52,6 +52,27 @@ def test_driver_ik_limits_intersect(urdf):
         driver_ik_limits(RIGHT_DRIVER_DEG[:6])
 
 
+def test_driver_ik_limits_left():
+    """side="l": l_ joint names, l_openarm's URDF ranges, the left driver's mirrored arm roll
+    (joint_2 in (-90, 9) deg: IK at most 6 deg)."""
+    from openarm_gripette_model import names
+    left = [(-75, 75), (-90, 9), (-85, 85), (0, 135), (-85, 85), (-40, 40), (-80, 80)]
+    lims = driver_ik_limits(left, side="l")
+    assert [n for n, _, _ in lims] == list(names.arm_joints("l"))
+    kin = Kinematics(side="l", joint_limits=())
+    m = kin.robot.model
+    for (n, lo, hi), (lo_d, hi_d) in zip(lims, left):
+        i = kin.robot.get_joint_offset(n)
+        assert lo == pytest.approx(max(m.lowerPositionLimit[i], np.radians(lo_d + 3.0)))
+        want_hi = min(m.upperPositionLimit[i], np.radians(hi_d - 3.0))
+        if n == names.wrist_roll("l"):
+            assert (lo, hi) == pytest.approx((-ROLL_IK_LIMIT, ROLL_IK_LIMIT))
+        else:
+            assert hi == pytest.approx(want_hi)
+    assert lims[1][2] == pytest.approx(np.radians(6.0))
+    assert driver_ik_limits(RIGHT_DRIVER_DEG) == driver_ik_limits(RIGHT_DRIVER_DEG, side="r")
+
+
 def test_kinematics_joint_limits_enforced():
     """IK towards a pose that needs r_arm_roll < -6 deg: the default Kinematics goes there, the
     driver-aware one stays inside its limits (the override changes the solution)."""

@@ -9,12 +9,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from openarm_gripette import grpc_server_real as srv
+from openarm_gripette.config_openarm7_follower import RIGHT_DEFAULT_JOINTS_LIMITS
 
 
 @pytest.fixture
 def mocked_main(monkeypatch):
     """Patch every hardware / network touchpoint of main(); return the mocks."""
     follower = MagicMock(name="follower")
+    # The real driver sets its side limits in __init__ (before connect); main() builds the IK limits from them.
+    follower.config.joint_limits = RIGHT_DEFAULT_JOINTS_LIMITS
     server = MagicMock(name="grpc_server")
     server.add_insecure_port.return_value = 1  # bind OK by default
     server.wait_for_termination.side_effect = KeyboardInterrupt
@@ -74,3 +77,20 @@ def test_normal_shutdown_disables_and_disconnects(mocked_main):
     server.start.assert_called_once()
     follower.bus.disable_torque.assert_called()
     follower.disconnect.assert_called_once()
+
+
+def test_main_arms_the_collision_gate_before_touching_the_motors(mocked_main, monkeypatch):
+    """The gate is built before connect() and reaches the servicer."""
+    follower, _ = mocked_main
+    gate, setpoint_gate = object(), object()
+
+    def build(args, side):
+        follower.connect.assert_not_called()
+        return gate, setpoint_gate
+
+    monkeypatch.setattr(srv, "build_collision_gate", build)
+    srv.main()
+    follower.connect.assert_called_once()
+    kwargs = srv.ArmServicer.call_args.kwargs
+    assert kwargs["joint_gate"] is gate and kwargs["setpoint_gate"] is setpoint_gate
+    assert kwargs["gate_latch_s"] == srv.COLLISION_GATE_LATCH_S
