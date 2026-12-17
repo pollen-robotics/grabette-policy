@@ -138,8 +138,8 @@ Two different failures, two different guards:
 The watchdog would not have caught the second: driving into the table is a
 sequence of small, well-conditioned IK solutions.
 
-`ArmServicer` takes a `joint_gate` — a plain callable from joint angles to a
-reason-or-`None`, vetoing a solution before it is commanded, with the same
+`ArmServicer` takes a `joint_gate` — a plain callable from joint angles (and
+the last accepted target, to allow retreats) to a reason-or-`None`, vetoing a solution before it is commanded, with the same
 integrator rollback a jump gets. It is a callable rather than geometry because
 `gripette-core` must not import mujoco; `gripette_sim.clearance` supplies the
 MuJoCo-backed implementation, and the hook is on the **shared** service, so the

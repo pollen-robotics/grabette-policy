@@ -920,3 +920,56 @@ def test_latch_resync_matches_fk(rig):
     fk = kin.forward(arm.get_positions())
     assert np.allclose(servicer._target_pos, fk[:3, 3], atol=1e-6)
     assert np.allclose(rotation_6d_to_matrix(servicer._target_r6d), fk[:3, :3], atol=1e-6)
+
+
+# --------------------------------------------------------------------------- #
+# Joint gate: what it is compared with, and what a failure leaves behind
+# --------------------------------------------------------------------------- #
+
+def _gated(rig, gate, **kw):
+    """A servicer on the rig's arm with `gate` as its joint gate (the rig's own one stopped)."""
+    rig[0].stop()
+    _, arm, kin, home = rig
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0, interp_alpha=1.0, joint_gate=gate, **kw)
+    srv.stop()                              # no interpolator: the test moves the fake arm itself
+    return srv, arm
+
+
+def test_the_gate_is_given_the_last_accepted_target_not_the_measured_pose(rig):
+    """A gate that allows "retreats" must compare with where the arm was last TOLD to go: an arm
+    sagging toward the obstacle makes every step into it look like a retreat from the measured pose."""
+    seen = []
+
+    def gate(q, held):
+        seen.append((np.array(q), np.array(held)))
+
+    srv, arm = _gated(rig, gate)
+    start = arm.get_positions()
+    assert srv.SendCartesianDelta(_Delta(dz=0.001), _Ctx()).success
+    np.testing.assert_allclose(seen[0][1], start)          # no target yet: the measured pose
+    arm.positions = arm.positions - 0.05                   # the arm sags away from its target
+    assert srv.SendCartesianDelta(_Delta(dz=0.001), _Ctx()).success
+    np.testing.assert_array_equal(seen[1][1], seen[0][0])  # the first accepted target, not the sag
+
+
+@pytest.mark.parametrize("where", ["gate", "lead_guard"])
+def test_an_exception_leaves_no_delta_in_the_integrator(rig, where):
+    """The client is told the command failed, so the arm must never execute it later: an exception
+    anywhere in the update (a bus read in the lead guard, the gate) rolls the target back."""
+    broken = [True]
+
+    def gate(q, held):
+        if where == "gate" and broken[0]:
+            raise RuntimeError("gate failed")
+
+    srv, arm = _gated(rig, gate)
+    pos, r6d = srv._target_pos.copy(), srv._target_r6d.copy()
+    arm.read_fails = where == "lead_guard"
+    turn = [0.999, 0.04, 0.0, -0.04, 0.999, 0.0]
+    for _ in range(5):
+        assert not srv.SendCartesianDelta(_Delta(dz=0.005, dr6d=turn), _Ctx()).success
+    np.testing.assert_allclose(srv._target_pos, pos, atol=1e-12)
+    np.testing.assert_allclose(srv._target_r6d, r6d, atol=1e-12)
+    broken[0], arm.read_fails = False, False
+    assert srv.SendCartesianDelta(_Delta(dz=0.001), _Ctx()).success
+    assert np.linalg.norm(srv._target_pos - pos) < 0.002   # this command's 1 mm only

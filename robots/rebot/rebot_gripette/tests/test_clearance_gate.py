@@ -101,10 +101,50 @@ def test_retreating_from_inside_the_margin_is_allowed(bench_clearance):
     stuck = np.deg2rad([0, 90, 10, -80, 0, 0])
     assert 0 < bench_clearance.clearance(stuck) < bench_clearance.margin
 
-    gate = bench_clearance.as_joint_gate(current_joints=lambda: stuck)
+    gate = bench_clearance.as_joint_gate()
     retreat = np.deg2rad([0, 90, 40, -80, 0, 0])      # elbow up, away from it
     assert bench_clearance.clearance(retreat) > bench_clearance.clearance(stuck)
-    assert gate(retreat) is None
+    assert gate(retreat, stuck) is None
+
+
+def test_a_sagging_arm_cannot_walk_its_target_into_the_bench(bench_clearance):
+    """The whole path (IK, servicer, gate) with an arm sitting below its target: each step down is
+    farther from the bench than the MEASURED pose, and must still be refused at the margin."""
+    pytest.importorskip("placo", reason="needs the kinematics")
+    from gripette_core.arm_service import ArmServicer
+    from gripette_core.kinematics import Kinematics
+    from gripette_core.proto import arm_pb2
+    from gripette_core.rotation import rotation_6d_to_matrix
+    from rebot_gripette.spec import REBOT_SPEC
+
+    start, sag_m = np.deg2rad([0, 60, 60, 0, 0, 0]), 0.008
+    kin = Kinematics(REBOT_SPEC)
+
+    class Arm:
+        q = start.copy()
+
+        def get_positions(self):
+            return self.q.copy()
+
+        def send_command_rad(self, q):
+            pass
+
+    arm = Arm()
+    srv = ArmServicer(arm, kin, start, 0.0, max_target_lead_mm=0.0, joint_gate=bench_clearance.as_joint_gate())
+    srv.stop()
+    srv._latest_target_joints = start.copy()
+    ok = []
+    for _ in range(230):
+        d = rotation_6d_to_matrix(srv._target_r6d).T @ np.array([0.0, 0.0, -0.002])
+        ok.append(srv.SendCartesianDelta(arm_pb2.CartesianDelta(
+            dx=d[0], dy=d[1], dz=d[2], dr6d=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]), None).success)
+        held = srv._latest_target_joints
+        assert bench_clearance.clearance(held) >= bench_clearance.margin
+        low = kin.forward(held)
+        low[2, 3] -= sag_m
+        arm.q = kin.inverse(low, current_joint_positions=held)
+    assert ok[0] and not any(ok[-20:])                 # it did get to the margin, and held there
+    assert bench_clearance.clearance(arm.q) < bench_clearance.clearance(held)      # the sag was real
 
 
 def test_a_breach_is_refused_however_deep_it_is(bench_clearance):

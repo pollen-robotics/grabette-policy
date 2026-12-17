@@ -182,12 +182,8 @@ class SimulationServer:
             kin=self._kin,
             home_joints=self._home_joints,
             start_time=self._start_time,
-            # `current_joints` lets the gate allow moves that RETREAT from the
-            # table even when they start inside the margin; without it an arm
-            # that got in there would have no command left that could get out.
-            joint_gate=(self._clearance.as_joint_gate(
-                current_joints=self._arm_iface.get_positions)
-                if self._clearance_gate else None),
+            joint_gate=(self._clearance.as_joint_gate()
+                        if self._clearance_gate else None),
             object_tracker=self._lift if self._lift.enabled else None,
         )
         self._arm_server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))

@@ -3,7 +3,7 @@
 One gate, `ArmCollisionGate`, for every place that must keep the arm out of collisions: the
 per-episode placement search of the sim data generation, the sim eval's per-frame check, and
 later the real server's `joint_gate` hook (gripette_core.arm_service.ArmServicer): an instance
-is a plain callable `q (7 arm joints, ArmSpec order, rad) -> reason str | None`, so MuJoCo stays
+is a plain callable `(q (7 arm joints, ArmSpec order, rad), held) -> reason str | None`, so MuJoCo stays
 in this package and out of gripette-core.
 
 WHAT IS CHECKED (MuJoCo collision detection, mj_collision, on the robot's own collision geoms:
@@ -257,9 +257,9 @@ class ArmCollisionGate:
             return None
         return f"{g.kind} collision {g.dist * 1000:.1f} mm < {self.margin * 1000:.0f} mm: {g.pair[0]} / {g.pair[1]}"
 
-    def __call__(self, q) -> str | None:
+    def __call__(self, q, held=None) -> str | None:
         """`joint_gate` form (gripette_core ArmServicer): arm joints -> reason or None (fingers
-        taken open)."""
+        taken open). held (the last accepted target) is not used: no exception for a retreat."""
         return self.check(q)
 
 
