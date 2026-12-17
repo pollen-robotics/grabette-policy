@@ -170,14 +170,16 @@ def test_joint_gate_refuses_gripette_into_pedestal(gate):
 
 
 def test_joint_gate_allows_a_retreat():
-    """With the measured joints inside the margin, a solution closer still is refused, one farther
-    away (even if still inside the margin) passes: the arm can always leave (rebot pattern)."""
-    g = ArmCollisionGate()
-    jg = g.as_joint_gate(current_joints=lambda: COLUMN_PATH["inside"])
-    assert jg(COLUMN_PATH["hit"]) is not None
-    assert jg(COLUMN_PATH["near"]) is None                  # 6.4 mm > 1.6 mm: retreating
-    assert jg(COLUMN_PATH["clear"]) is None
-    assert g.as_joint_gate()(COLUMN_PATH["near"]) is not None   # no measured joints: refused
+    """Held (the last accepted target) inside the margin: a solution closer still is refused, one
+    farther away passes even if still inside the margin: the arm can always leave (rebot pattern)."""
+    jg = ArmCollisionGate().as_joint_gate()
+    held = COLUMN_PATH["inside"]
+    assert jg(COLUMN_PATH["hit"], held) is not None
+    assert jg(held, held) is not None                       # not a retreat
+    assert jg(COLUMN_PATH["near"], held) is None            # 6.4 mm > 1.6 mm: retreating
+    assert jg(COLUMN_PATH["clear"], held) is None
+    assert jg(COLUMN_PATH["near"], COLUMN_PATH["clear"]) is not None
+    assert jg(COLUMN_PATH["near"]) is not None              # nothing held: refused
 
 
 def test_margin_default():

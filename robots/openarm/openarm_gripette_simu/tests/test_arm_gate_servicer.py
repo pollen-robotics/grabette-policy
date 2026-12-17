@@ -24,6 +24,7 @@ from openarm_gripette_simu.kinematics import Kinematics, driver_ik_limits
 # (not a dependency of this package: copied, as test_driver_ik_limits.py)
 RIGHT_DRIVER_DEG = [(-75, 75), (-9, 90), (-85, 85), (0, 135), (-85, 85), (-40, 40), (-80, 80)]
 HOME = np.array([0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0])       # grpc_server_real.HOME_JOINTS_RAD
+MIN_COMMAND_GAP = 0.008                                      # m: 2 of the 10 mm margin for the interpolator
 STEP = 0.005                                                 # m per command
 PATH = [(-1.0, 0.0, 0.0)] * 58 + [(0.0, 1.0, 0.0)] * 30      # base frame: to x ~ 0, then into the column
 LIMITS = driver_ik_limits(RIGHT_DRIVER_DEG)
@@ -60,7 +61,7 @@ def drive(kin, gate, with_gate: bool):
     """PATH through a fresh servicer; [(response, accepted target joints after it, target pos)]."""
     arm = KinematicArm(HOME)
     srv = ArmServicer(arm, kin, HOME, 0.0, max_target_lead_mm=0.0,
-                      joint_gate=gate.as_joint_gate(current_joints=arm.get_positions) if with_gate else None)
+                      joint_gate=gate.as_joint_gate() if with_gate else None)
     srv.stop()
     srv._latest_target_joints = HOME.copy()          # the post-Reset state
     srv._sync_target_from_joints(HOME)
@@ -120,3 +121,67 @@ def test_ik_solutions_respect_the_driver_limits(kin, gate):
     Q = np.array([q for _, q, _ in out])
     assert np.all(Q >= lo - 1e-6) and np.all(Q <= hi + 1e-6)
     assert np.isclose(Q[:, 1].min(), np.radians(-6.0), atol=1e-4)        # r_arm_roll held at its limit
+
+
+def to_column(srv, dist):
+    """One command moving P `dist` m toward the column (base +y), orientation held."""
+    local = rotation_6d_to_matrix(srv._target_r6d).T @ np.array([0.0, dist, 0.0])
+    return srv.SendCartesianDelta(arm_pb2.CartesianDelta(dx=local[0], dy=local[1], dz=local[2],
+                                                         dr6d=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]), None)
+
+
+def at_column(kin, gate, back_m, **kw):
+    """(servicer, arm) held at P x ~ 0, `back_m` m short of where the gate first refuses."""
+    _, out = drive(kin, gate, with_gate=True)
+    tf = kin.forward(out[-1][1])
+    tf[1, 3] -= back_m
+    q = kin.inverse(tf, current_joint_positions=out[-1][1])
+    arm = KinematicArm(q)
+    srv = ArmServicer(arm, kin, HOME, 0.0, max_target_lead_mm=0.0, joint_gate=gate.as_joint_gate(), **kw)
+    srv.stop()
+    srv._latest_target_joints, srv._current_cmd_joints = q.copy(), q.copy()
+    srv._sync_target_from_joints(q)
+    return srv, arm
+
+
+@pytest.mark.parametrize("sag_mm", [2.0, 4.0, 8.0])
+def test_an_arm_closer_than_its_target_cannot_walk_into_the_column(kin, gate, sag_mm):
+    """The measured arm sits `sag_mm` nearer the column than its target (gravity sag, tracking
+    error): each step in is then farther from the column than the MEASURED pose. It is still
+    refused at the margin (before: every command accepted, the target 47 mm inside the column)."""
+    srv, arm = at_column(kin, gate, 0.02)
+    ok = []
+    for _ in range(60):
+        ok.append(to_column(srv, 0.002).success)
+        held = srv._latest_target_joints
+        assert gate.gap(held).dist >= GATE_MARGIN
+        tf = kin.forward(held)
+        tf[1, 3] += sag_mm / 1e3
+        arm.q = kin.inverse(tf, current_joint_positions=held)
+    assert ok[0] and not any(ok[-40:])
+    assert to_column(srv, -0.002).success                        # and it can leave
+
+
+@pytest.mark.parametrize("cmd_hz", [10, 30, 50])
+@pytest.mark.parametrize("speed", [0.1, 0.2, 0.3, 0.5])
+def test_the_ff2_command_stays_out_of_the_column(kin, gate, speed, cmd_hz):
+    """The real server's default interpolator (ff2) feeds velocity forward: pushed at the column at
+    speed, the command SENT to the motors, not only the accepted target, keeps most of the margin
+    (before: down to 2.5 mm). Several phases of the approach vs the margin."""
+    closest = np.inf
+    for phase in range(4):
+        now = [0.0]
+        srv, arm = at_column(kin, gate, 0.08 + speed / cmd_hz * phase / 4, interp_hz=50.0, interp_mode="ff2",
+                             clock=lambda: now[0])
+        t_cmd = t_tick = 0.02
+        while now[0] < 0.08 / speed + 0.6:
+            now[0] = min(t_cmd, t_tick)
+            if t_cmd <= t_tick:
+                to_column(srv, speed / cmd_hz)
+                t_cmd += 1.0 / cmd_hz
+            else:
+                srv._current_cmd_joints = srv._interp_next(srv._latest_target_joints, now[0])
+                arm.q = srv._current_cmd_joints.copy()
+                closest = min(closest, gate.gap(arm.q).dist)
+                t_tick += 0.02
+    assert closest >= MIN_COMMAND_GAP, f"{1e3 * closest:.1f} mm"

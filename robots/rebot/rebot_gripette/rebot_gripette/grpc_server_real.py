@@ -118,7 +118,7 @@ def parse_args():
     return p.parse_args()
 
 
-def _build_clearance_gate(args, arm_iface):
+def _build_clearance_gate(args):
     """The bench clearance gate, or None if it is off or unavailable.
 
     The IK-jump watchdog catches the SOLVER flipping branch. It cannot catch a
@@ -171,10 +171,7 @@ def _build_clearance_gate(args, arm_iface):
         f"the bench, guarding {len(GUARDED_BODIES)} links. A command that "
         f"would breach it is REFUSED and the arm holds its last good pose; "
         f"moves that increase clearance are always allowed.")
-    # `current_joints` is what lets an arm already inside the margin retreat.
-    # Without it every escape command is also inside the margin and the arm is
-    # deadlocked until the server is killed.
-    return clearance.as_joint_gate(current_joints=arm_iface.get_positions)
+    return clearance.as_joint_gate()
 
 
 def main():
@@ -222,9 +219,8 @@ def main():
         orientation_weight=args.ik_orientation_weight,
     )
 
-    # Builds the gate from the model only; it reads arm_iface.get_positions
-    # lazily, per command.
-    joint_gate = _build_clearance_gate(args, arm_iface)
+    # Built from the model only: it never reads the bus.
+    joint_gate = _build_clearance_gate(args)
 
     # SINGLE-INSTANCE GUARD. gRPC enables SO_REUSEPORT by default on Linux, so
     # a second server binds the same port with no error, and both instances

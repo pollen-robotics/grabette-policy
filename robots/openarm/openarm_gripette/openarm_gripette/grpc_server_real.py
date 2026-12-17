@@ -371,7 +371,7 @@ def parse_args():
     return p.parse_args()
 
 
-def build_collision_gate(args, side: str, arm_iface):
+def build_collision_gate(args, side: str):
     """The collision gate (`joint_gate` of ArmServicer), or None when it is off or unavailable.
 
     The IK-jump watchdog catches the SOLVER flipping branch; it cannot catch a smooth run of
@@ -379,7 +379,7 @@ def build_collision_gate(args, side: str, arm_iface):
     to (the sim evals' arm_collision failures). This gate refuses any IK solution closer than the
     margin to the arm itself or to its fixed base (ArmCollisionGate: self + body; no table: the
     server does not know the table height). A refused command is rolled back and the arm holds
-    its last accepted pose; a move that increases the clearance from the MEASURED pose is always
+    its last accepted pose; a move that increases the clearance of that pose is always
     allowed, so an arm that ended up inside the margin can leave it (rebot's bench gate pattern).
     """
     if args.no_collision_gate:
@@ -401,7 +401,7 @@ def build_collision_gate(args, side: str, arm_iface):
         f"pedestal. A command that would breach it is REFUSED and the arm holds its last good pose; "
         f"moves that increase clearance are always allowed. Refused for "
         f"{args.collision_gate_latch_s:.1f} s without a break: motion frozen until Reset.")
-    return gate.as_joint_gate(current_joints=arm_iface.get_positions)
+    return gate.as_joint_gate()
 
 
 def main():
@@ -469,10 +469,7 @@ def main():
                 + ", ".join(f"{n} [{np.degrees(lo):.0f}, {np.degrees(hi):.0f}]" for n, lo, hi in joint_limits))
     logger.info("Kinematics loaded")
 
-    # Construction only stores the robot: nothing reads the bus before connect()
-    # (the gate calls get_positions lazily, per command).
-    arm_iface = ArmInterface(robot, arm_joint_map, joint_names)
-    joint_gate = build_collision_gate(args, side, arm_iface)
+    joint_gate = build_collision_gate(args, side)
 
     # ---- gRPC server ----
     # SINGLE-INSTANCE GUARD. gRPC enables SO_REUSEPORT by default on Linux, so a
@@ -511,6 +508,7 @@ def main():
     robot.connect(calibrate=False)
     logger.info("Robot connected (7-DOF arm, gripper is external)")
 
+    arm_iface = ArmInterface(robot, arm_joint_map, joint_names)
     servicer = None
     # Everything after connect() is inside this try, so a failure in servicer
     # init or server start still disables torque and disconnects the bus.

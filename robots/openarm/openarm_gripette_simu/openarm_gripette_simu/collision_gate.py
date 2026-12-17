@@ -4,7 +4,7 @@ One gate, `ArmCollisionGate`, for every place that must keep the arm out of coll
 per-episode placement search of the sim data generation, the sim eval's per-frame check, and
 the servers' `joint_gate` hook (gripette_core.arm_service.ArmServicer; `as_joint_gate`, used by
 grpc_server_real and the sim eval's server): an instance
-is a plain callable `q (7 arm joints, ArmSpec order, rad) -> reason str | None`, so MuJoCo stays
+is a plain callable `(q (7 arm joints, ArmSpec order, rad), held) -> reason str | None`, so MuJoCo stays
 in this package and out of gripette-core.
 
 WHAT IS CHECKED (MuJoCo collision detection, mj_collision, on the robot's own collision geoms:
@@ -261,26 +261,26 @@ class ArmCollisionGate:
     def _reason(self, g: Gap) -> str:
         return f"{g.kind} collision {g.dist * 1000:.1f} mm < {self.margin * 1000:.0f} mm: {g.pair[0]} / {g.pair[1]}"
 
-    def __call__(self, q) -> str | None:
+    def __call__(self, q, held=None) -> str | None:
         """`joint_gate` form (gripette_core ArmServicer): arm joints -> reason or None (fingers
-        taken open)."""
+        taken open). held (the last accepted target) is not used: no exception for a retreat."""
         return self.check(q)
 
-    def as_joint_gate(self, current_joints=None):
-        """A `joint_gate` for gripette_core's ArmServicer: arm joints -> reason or None (fingers
-        taken open: the arm server does not know the Gripette's finger state).
+    def as_joint_gate(self):
+        """A `joint_gate` for gripette_core's ArmServicer: (arm joints, held) -> reason or None
+        (fingers taken open: the arm server does not know the Gripette's finger state).
 
-        current_joints: a callable returning the arm's MEASURED joints. Given, a solution inside
-        the margin still passes when its closest gap is larger than the measured configuration's
-        (a retreat), as rebot's GeomClearance.as_joint_gate: an arm that ended up inside the
-        margin (tracking overshoot) must be able to leave it, not be deadlocked by a gate that
-        refuses every escape. Safe: a larger closest gap means no checked pair gets closer than
-        the closest one already is."""
-        def gate(q):
+        held: the last accepted target (the servicer passes it). A solution inside the margin
+        still passes when its closest gap is larger than the held one's (a retreat), as rebot's
+        GeomClearance.as_joint_gate: an arm that ended up inside the margin must be able to leave
+        it, not be deadlocked by a gate that refuses every escape. Compared with the target, not
+        the measured pose: an arm sitting closer to the obstacle than its target (sag, overshoot)
+        would make every step into the obstacle look like a retreat."""
+        def gate(q, held=None):
             g = self.gap(q)
             if g.dist >= self.margin:
                 return None
-            if current_joints is not None and g.dist > self.gap(current_joints()).dist:
+            if held is not None and g.dist > self.gap(held).dist:
                 return None                                 # retreating: always allowed
             return self._reason(g)
 

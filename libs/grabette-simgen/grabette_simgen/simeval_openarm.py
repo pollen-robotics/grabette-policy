@@ -24,7 +24,8 @@ through the REAL ROBOT's control path:
   minus 3 deg (kinematics.driver_ik_limits, as the demos' placement search) with position /
   orientation weights 100 / 10, 500 iterations seeded from the last commanded joints; the
   target-lead guard at 80 mm, the IK-jump watchdog (15 deg, latch after 2), the collision gate
-  (ArmCollisionGate.as_joint_gate, 10 mm, self + base + the episode's table: a refused command is
+  (ArmCollisionGate.as_joint_gate, 10 mm, self + base; NOT the table, whose height the real server
+  does not know: an arm link reaching the table is reported, not prevented; a refused command is
   rolled back and the arm holds, counted as rejects["gate"]; refused without a break for
   GATE_LATCH_S the server latches and the episode ends: reason `arm_blocked`), re-sync of the integrator to
   FK(IK). Its interpolation thread is stopped and its body (interp_mode: exp, alpha 0.3, by
@@ -197,7 +198,7 @@ class OpenArmEvalEnv(SimEvalEnv):
         self.invalid_start = None
         from openarm_gripette_simu.collision_gate import ArmCollisionGate
         self._gate = ArmCollisionGate(detect=GATE_GAP_CAP)    # per-frame check, measured joints (Task 25)
-        self._srv_gate = ArmCollisionGate()                   # the server's joint_gate (grpc_server_real)
+        self._srv_gate = ArmCollisionGate()                   # the server's joint_gate (grpc_server_real: no table)
 
     # --- episode ---------------------------------------------------------------
     def reset(self, seed: int, third_person: bool = False) -> dict | None:
@@ -248,7 +249,6 @@ class OpenArmEvalEnv(SimEvalEnv):
         from openarm_gripette_simu.pedestal import PedestalClearance
         self._ped = PedestalClearance(m)
         self._gate.table_z = self.emb.table_z                # the table top in the robot base frame
-        self._srv_gate.table_z = self.emb.table_z
         self._picked = [p["object"] for call in self.spec.solver for n, p in call.items() if n == "pick"]
         self._noise = np.random.default_rng([int(seed), OBS_NOISE_STREAM])
         self.grip_cmd = np.zeros(2)
@@ -265,7 +265,7 @@ class OpenArmEvalEnv(SimEvalEnv):
                                interp_alpha=INTERP_ALPHA, max_ik_jump_deg=MAX_IK_JUMP_DEG,
                                max_ik_jump_violations=MAX_IK_JUMP_VIOLATIONS,
                                max_target_lead_mm=MAX_TARGET_LEAD_MM, interp_mode=self.interp_mode,
-                               joint_gate=self._srv_gate.as_joint_gate(current_joints=self._arm.get_positions),
+                               joint_gate=self._srv_gate.as_joint_gate(),
                                gate_latch_s=GATE_LATCH_S,
                                clock=lambda: self.t_sim)    # targets stamped in sim time
         self.srv.stop()                                     # its thread: run on sim time instead

@@ -80,13 +80,12 @@ def test_normal_shutdown_disables_and_disconnects(mocked_main):
 
 
 def test_main_arms_the_collision_gate_before_touching_the_motors(mocked_main, monkeypatch):
-    """The gate (and the arm interface it reads) is built before connect(), and reaches the servicer."""
+    """The gate is built before connect() and reaches the servicer."""
     follower, _ = mocked_main
     gate = object()
 
-    def build(args, side, arm_iface):
+    def build(args, side):
         follower.connect.assert_not_called()
-        assert isinstance(arm_iface, srv.ArmInterface)
         return gate
 
     monkeypatch.setattr(srv, "build_collision_gate", build)

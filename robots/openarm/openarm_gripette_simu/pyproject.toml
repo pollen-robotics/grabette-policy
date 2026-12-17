@@ -20,6 +20,8 @@ dependencies = [
     # are the same for any arm wearing this gripper, and gripette-core cannot
     # hold them (it refuses mujoco/opencv for the hardware drivers' sake).
     "gripette-sim",
+    # collision_gate (the real server's gate): convex hulls of the links.
+    "scipy>=1.10",
 ]
 
 [project.optional-dependencies]

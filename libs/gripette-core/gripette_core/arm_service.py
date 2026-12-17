@@ -24,6 +24,7 @@ the solver stack present.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
@@ -84,6 +85,13 @@ FF2_MAX_LEAD_RAD = 0.04   # hard bound: the command never leads the last accepte
 FF2_MAX_GAP_S = 0.2       # targets further apart than this carry no velocity (a pause, not a motion)
 FF2_HOLD_EPS_RAD = 2e-4   # a new target within this of the previous one (every joint) is a HOLD: the
                           # velocity estimate drops to 0 at once (IK re-solves a held pose with float noise)
+FF2_GATE_LOOKAHEAD_S = 0.1   # with a joint gate: no feedforward when the target moved on at the current
+                             # speed for this long would be refused (the command runs ahead of the
+                             # target and needs ~1 / (e * FF2_WN) s of its speed to stop)
+
+# Joint-gate latch: a silence longer than this between two refusals restarts the gate_latch_s timer (the
+# client was not pushing). Longer than a policy's inference pause between chunks.
+GATE_LATCH_MAX_GAP_S = 0.5
 
 # Contact guard cap (mm), shared by every arm. 80 is the only value tuned on
 # hardware (OpenArm, see its README "The contact guard"): above normal
@@ -166,7 +174,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         tracks that velocity instead of braking every motion toward zero speed.
         Off by default; the arm must accept the second argument.
         gate_latch_s: when the joint gate has refused every command for at least this long
-        (seconds of `clock`, from the first refusal; any accepted command restarts it), latch
+        (seconds of `clock`, from the first refusal; any accepted command, or
+        GATE_LATCH_MAX_GAP_S without a refusal, restarts it), latch
         as the IK-jump watchdog does: motion frozen until Reset, the replies say "motion frozen
         (collision gate ...)". <= 0 (default): refusals never latch."""
         if interp_mode not in INTERP_MODES:
@@ -209,7 +218,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         # definition of success lives in the tracker, not here: this service
         # drives an arm and has no business knowing what the arm is for.
         self._object_tracker = object_tracker
-        # Optional veto on an IK solution: f(joint_angles_rad) -> reason | None.
+        # Optional veto on an IK solution: f(joint_angles_rad, held) -> reason | None,
+        # held = the last accepted target (measured pose before the first one).
         # A reason string rejects the command; None accepts it. See the call
         # site in SendCartesianDelta for why it is a callable and not geometry.
         self._joint_gate = joint_gate
@@ -217,6 +227,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         # refusals (None = the last command was not refused by the gate, or was accepted).
         self._gate_latch_s = float(gate_latch_s)
         self._gate_blocked_since = None
+        self._gate_last_refusal = None          # clock time of the latest refusal of that run
         # Why motion is frozen, when it is not the default (IK-jump latch / torque off): the
         # frozen reply names it, so a client can tell a gate latch from an IK-jump latch.
         self._frozen_cause = None
@@ -437,6 +448,20 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         self._ff_written = nxt
         return nxt
 
+    @contextlib.contextmanager
+    def _rollback_on_error(self):
+        """Restore the integrator target if the block raises (call with _cmd_lock held).
+
+        The client is told the command failed; a delta left in the target would be
+        executed anyway by the next accepted command, and repeated failures (bus
+        reads) would add up into one large step."""
+        pos, r6d = self._target_pos.copy(), self._target_r6d.copy()
+        try:
+            yield
+        except Exception:
+            self._target_pos, self._target_r6d = pos, r6d
+            raise
+
     def SendCartesianDelta(self, request, context):
         resp = self._send_cartesian_delta(request, context)
         if not resp.success:
@@ -456,7 +481,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     success=False, error=f"dr6d must have 6 values, got {len(delta_r6d)}"
                 )
 
-            with self._cmd_lock:
+            with self._cmd_lock, self._rollback_on_error():
                 # Once the IK-jump watchdog latched (or torque is off), the
                 # interpolator is disabled and motion is frozen until Reset.
                 # Reject outright instead of running IK: solving against the
@@ -644,7 +669,11 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 # drivers import; see gripette_sim.clearance for the
                 # implementation that supplies one.
                 if self._joint_gate is not None:
-                    reason = self._joint_gate(target_joints)
+                    # ik_seed = the last accepted target (the measured pose before
+                    # the first one): what a gate compares with to let the arm
+                    # RETREAT. Not the measured pose: an arm sagging toward the
+                    # obstacle would make every step into it look like a retreat.
+                    reason = self._joint_gate(target_joints, ik_seed)
                     if reason:
                         logger.error(
                             f"joint gate rejected the command: {reason}. "
@@ -656,8 +685,10 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                         # IK-jump watchdog does (interpolator off, target re-synced to the
                         # measured pose, refused until Reset).
                         now = self._clock()
-                        if self._gate_blocked_since is None:
+                        if (self._gate_blocked_since is None
+                                or now - self._gate_last_refusal > GATE_LATCH_MAX_GAP_S):
                             self._gate_blocked_since = now
+                        self._gate_last_refusal = now
                         blocked_s = now - self._gate_blocked_since
                         if self._gate_latch_s > 0 and blocked_s >= self._gate_latch_s:
                             self._frozen_cause = (f"collision gate latch: every command refused for "
@@ -673,6 +704,18 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                                 error=f"motion frozen ({self._frozen_cause}) — call Reset to re-home and re-arm")
                         return arm_pb2.ArmCommandResponse(
                             success=False, error=f"blocked: {reason}")
+                    # ff2 sends commands AHEAD of the accepted target: where the gate
+                    # would refuse what lies ahead, drop the feedforward so the arm
+                    # settles at the target instead of running through the margin.
+                    # Ahead at the faster, per joint, of the speed the command has (its
+                    # momentum) and the speed the client asks for: on the first alone,
+                    # the feedforward came back as soon as the command had slowed.
+                    cmd_vel = self._ff_cmd_vel           # one read: the interp thread replaces it
+                    if self._interp_mode == "ff2" and cmd_vel is not None:
+                        ask_vel = (target_joints - ik_seed) / self._ff_command_period()
+                        vel = np.where(np.abs(ask_vel) > np.abs(cmd_vel), ask_vel, cmd_vel)
+                        if self._joint_gate(target_joints + vel * FF2_GATE_LOOKAHEAD_S, None):
+                            self._ff_halt = True
 
                 # Re-sync the integrator to what the accepted solution ACTUALLY
                 # achieves (the class docstring always promised this; it was
