@@ -1400,3 +1400,138 @@ def test_a_reset_waiting_behind_torque_on_pauses_the_interpolator(rig, fast_rese
     during = list(seen)
     t.join()
     assert len(during) >= 3 and not any(during[1:])
+
+
+# --------------------------------------------------------------------------- #
+# The arm's own limits behind the setpoint gate; freezes; Reset from inside the margin
+# --------------------------------------------------------------------------- #
+
+class LimitedArm(FakeVelArm):
+    """A driver that keeps each joint of a command within 8 deg of the measured pose (the OpenArm's)."""
+
+    clamp_gate = None
+
+    def send_command_rad(self, q, vel=None):
+        meas = self.get_positions()
+        lim = meas + np.clip(q - meas, -np.radians(8), np.radians(8))
+        if self.clamp_gate is not None and np.abs(lim - q).max() > 1e-9:
+            reason = self.clamp_gate(lim, meas)
+            if reason:
+                from gripette_core.arm_service import CommandRefused
+                raise CommandRefused(reason, meas)
+        super().send_command_rad(lim, vel)
+
+
+def _limited(rig, wall):
+    """A blocked arm asked to go 0.6 rad on joint 0 and 0.2 on joint 1. The straight way is clear
+    for `wall`; the same way with joint 0 held back by the limit is not."""
+    rig[0].stop()
+    _, _, kin, home = rig
+    now, arm = [0.0], LimitedArm(len(home), start=home)
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode="ff2", motor_vel_ff=True,
+                      clock=lambda: now[0], setpoint_gate=wall)
+    srv.stop()
+    return srv, arm, now, home
+
+
+def _corner(home):
+    """Refuses joint 1 ahead of joint 0 by more than the straight line allows."""
+    def wall(q, held):
+        d = q - home
+        return "corner" if d[1] > 0.06 and d[0] < 2.0 * d[1] else None
+    return wall
+
+
+def test_a_command_limited_by_the_driver_is_checked_again(rig):
+    """The gate approved the command, the driver then held joint 0 back: the motors must not get
+    that other pose. The arm stops pressing and holds where it is."""
+    home = rig[3]
+    srv, arm, now, home = _limited(rig, _corner(home))
+    arm.stalled = True
+    srv._current_cmd_joints = home.copy()
+    far = home.copy()
+    far[:2] += (0.6, 0.2)
+    srv._latest_target_joints = far
+    for _ in range(100):
+        now[0] += 0.02
+        srv._tick()
+    wall = _corner(home)
+    assert len(arm.commands) >= 100 and not any(wall(q, None) for q in arm.commands)
+    assert srv._setpoint_stops == 1
+    np.testing.assert_array_equal(arm.commands[-1], home)        # released, and stays so
+    assert not arm.velocities[-1].any()
+    arm.stalled = False                                          # free again: the next command moves on from here
+    assert srv.SendCartesianDelta(_Delta(dz=0.002), _Ctx()).success
+    assert np.abs(srv._latest_target_joints - home).max() < 0.1
+
+
+def test_a_reset_held_on_the_way_lets_go(rig, fast_reset):
+    home = rig[3]
+    srv, arm, _, home = _limited(rig, _corner(home))
+    arm.stalled = True
+    far = home.copy()
+    far[:2] += (0.6, 0.2)
+    r = srv.Reset(_ResetReq(far.tolist()), _Ctx())
+    assert not r.success and "does not follow" in r.error and not srv._interp_enabled
+    wall = _corner(home)
+    assert not any(wall(q, None) for q in arm.commands)
+    np.testing.assert_array_equal(arm.commands[-1], home)
+    r = srv.SendCartesianDelta(_Delta(), _Ctx())
+    assert "frozen (Reset failed" in r.error
+
+
+@pytest.mark.parametrize("freeze", ["ik_jump", "gate_latch", "reset_refused"])
+def test_a_freeze_in_motion_ends_at_zero_speed(rig, freeze):
+    """The motors keep the last command they got: left with its velocity reference, they push the arm
+    past it (1.3 deg at 1.1 rad/s on the OpenArm elbow) until the Reset."""
+    rig[0].stop()
+    _, _, kin, home = rig
+    now, shut = [0.0], [False]
+    arm = FakeVelArm(len(home), start=home)
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=50.0, interp_mode="exp", motor_vel_ff=True,
+                      clock=lambda: now[0], gate_latch_s=0.5, joint_gate=lambda q, held: "shut" if shut[0] else None,
+                      setpoint_gate=lambda q, held: "shut" if shut[0] else None)
+    srv.stop()
+    srv._current_cmd_joints = home.copy()
+    srv._latest_target_joints = home + 0.2
+    srv._tick()
+    last = arm.commands[-1]
+    assert arm.velocities[-1].any()                              # moving
+    if freeze == "ik_jump":
+        srv._kin = _JumpKin(kin, home + 2.0)
+        for _ in range(2):
+            srv.SendCartesianDelta(_Delta(), _Ctx())
+    else:
+        shut[0] = True
+        if freeze == "gate_latch":
+            for now[0] in (0.0, 0.4, 0.8):
+                srv.SendCartesianDelta(_Delta(dz=0.005), _Ctx())
+        else:
+            assert "Reset refused" in srv.Reset(_ResetReq((home + 0.3).tolist()), _Ctx()).error
+    assert srv._interp_enabled is (freeze == "reset_refused")
+    np.testing.assert_array_equal(arm.commands[-1], last)
+    assert len(arm.commands) == 2 and (arm.velocities[-1] is None or not arm.velocities[-1].any())
+
+
+def test_a_reset_leaving_the_margin_may_not_come_back_in(rig, fast_reset):
+    """Starting 2 mm inside, the path clears the margin and comes back to 4 mm: closer than the
+    margin, though farther than the start."""
+    rig[0].stop()
+    _, arm, kin, home = rig
+    dip = [True]
+
+    def gap(q):
+        x = q[0] - home[0]                                       # 0 .. 0.4 rad along the path
+        g = 2.0 + 60.0 * x
+        return g if x < 0.2 or not dip[0] else max(4.0, g - 200.0 * (x - 0.2))
+
+    srv = ArmServicer(arm, kin, home, start_time=0.0, interp_hz=200.0,
+                      setpoint_gate=lambda q, held: "close" if gap(q) < 8.0 and not gap(q) > gap(held) else None)
+    srv.stop()
+    goal = home.copy()
+    goal[0] += 0.4
+    arm.commands.clear()
+    r = srv.Reset(_ResetReq(goal.tolist()), _Ctx())
+    assert not r.success and "Reset refused" in r.error and not arm.commands
+    dip[0] = False                                               # same start, the way stays clear: allowed
+    assert srv.Reset(_ResetReq(goal.tolist()), _Ctx()).success

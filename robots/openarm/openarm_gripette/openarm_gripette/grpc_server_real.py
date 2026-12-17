@@ -45,7 +45,7 @@ import numpy as np
 # arm, so sim and real and OpenArm and reBot cannot drift apart behaviourally.
 # This module supplies only the OpenArm-specific half: the ArmInterface over
 # LeRobot/Damiao, the home pose, and the CLI.
-from gripette_core.arm_service import DEFAULT_MAX_TARGET_LEAD_MM, INTERP_MODES, ArmServicer
+from gripette_core.arm_service import DEFAULT_MAX_TARGET_LEAD_MM, INTERP_MODES, ArmServicer, CommandRefused
 
 # Kinematics + proto stubs from the simulator package (ensures bit-for-bit match)
 from openarm_gripette_model import names
@@ -126,6 +126,15 @@ class ArmInterface:
         self._state_cache_ttl = state_cache_ttl_s
         self._cached_positions_rad: np.ndarray | None = None
         self._cached_positions_ts: float = 0.0
+        # Set by the servicer (its setpoint gate): asked when the driver's limits change a command.
+        self.clamp_gate = None
+
+    def _check_limited(self, goal_deg: dict[str, float], present_deg: dict[str, float]):
+        q, measured = (np.array([d[n] for n in self._lerobot_arm_names]) * DEG_TO_RAD
+                       for d in (goal_deg, present_deg))
+        reason = self.clamp_gate(q, measured)
+        if reason:
+            raise CommandRefused(reason, measured)
 
     def get_positions(self) -> np.ndarray:
         """Read arm joint positions in radians, in model order (<side>_arm_pitch, ...).
@@ -162,14 +171,15 @@ class ArmInterface:
             f"{self._lerobot_arm_names[i]}.pos": float(joint_angles_deg[i])
             for i in range(len(joint_angles_rad))
         }
+        check = None if self.clamp_gate is None else self._check_limited
         with self._lock:
             if joint_vel_rad_s is None:
-                self._robot.send_action(action)
+                self._robot.send_action(action, limited_check=check)
                 return
             velocity_deg_s = {
                 name: float(v * RAD_TO_DEG) for name, v in zip(self._lerobot_arm_names, joint_vel_rad_s)
             }
-            self._robot.send_action(action, velocity_deg_s=velocity_deg_s)
+            self._robot.send_action(action, velocity_deg_s=velocity_deg_s, limited_check=check)
 
     def set_torque(self, enable: bool):
         """Enable/disable torque on all arm motors (Damiao enable/disable).

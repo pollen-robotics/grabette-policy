@@ -152,7 +152,7 @@ def test_motor_vel_ff_flag_and_velocity_units(monkeypatch):
     assert got["servicer_kw"]["motor_vel_ff"] is True
     arm, robot = got["arm"], got["robot"]
     arm.send_command_rad(np.zeros(7))
-    assert robot.action_kw == {}                       # no velocity: the plain call
+    assert robot.action_kw == {"limited_check": None}  # no velocity, no gate here: the plain call
     arm.send_command_rad(np.zeros(7), np.radians(np.arange(1.0, 8.0)))
     assert robot.action_kw["velocity_deg_s"] == pytest.approx({f"joint_{i}": float(i) for i in range(1, 8)})
 
