@@ -24,6 +24,7 @@ the solver stack present.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
@@ -204,7 +205,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         # definition of success lives in the tracker, not here: this service
         # drives an arm and has no business knowing what the arm is for.
         self._object_tracker = object_tracker
-        # Optional veto on an IK solution: f(joint_angles_rad) -> reason | None.
+        # Optional veto on an IK solution: f(joint_angles_rad, held) -> reason | None,
+        # held = the last accepted target (measured pose before the first one).
         # A reason string rejects the command; None accepts it. See the call
         # site in SendCartesianDelta for why it is a callable and not geometry.
         self._joint_gate = joint_gate
@@ -425,6 +427,20 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         self._ff_written = nxt
         return nxt
 
+    @contextlib.contextmanager
+    def _rollback_on_error(self):
+        """Restore the integrator target if the block raises (call with _cmd_lock held).
+
+        The client is told the command failed; a delta left in the target would be
+        executed anyway by the next accepted command, and repeated failures (bus
+        reads) would add up into one large step."""
+        pos, r6d = self._target_pos.copy(), self._target_r6d.copy()
+        try:
+            yield
+        except Exception:
+            self._target_pos, self._target_r6d = pos, r6d
+            raise
+
     def SendCartesianDelta(self, request, context):
         resp = self._send_cartesian_delta(request, context)
         if not resp.success:
@@ -444,7 +460,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     success=False, error=f"dr6d must have 6 values, got {len(delta_r6d)}"
                 )
 
-            with self._cmd_lock:
+            with self._cmd_lock, self._rollback_on_error():
                 # Once the IK-jump watchdog latched (or torque is off), the
                 # interpolator is disabled and motion is frozen until Reset.
                 # Reject outright instead of running IK: solving against the
@@ -631,7 +647,11 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 # drivers import; see gripette_sim.clearance for the
                 # implementation that supplies one.
                 if self._joint_gate is not None:
-                    reason = self._joint_gate(target_joints)
+                    # ik_seed = the last accepted target (the measured pose before
+                    # the first one): what a gate compares with to let the arm
+                    # RETREAT. Not the measured pose: an arm sagging toward the
+                    # obstacle would make every step into it look like a retreat.
+                    reason = self._joint_gate(target_joints, ik_seed)
                     if reason:
                         logger.error(
                             f"joint gate rejected the command: {reason}. "

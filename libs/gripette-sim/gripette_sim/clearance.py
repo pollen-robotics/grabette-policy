@@ -130,26 +130,31 @@ class GeomClearance:
         """True iff `arm_joints` brings a guarded link within `margin`."""
         return self.clearance(arm_joints) < (self.margin if margin is None else margin)
 
-    def as_joint_gate(self, current_joints=None):
-        """A `joint_gate` for `ArmServicer`: joints -> reason string or None.
+    def as_joint_gate(self):
+        """A `joint_gate` for `ArmServicer`: (joints, held) -> reason string or None.
+
+        held: the last accepted target (the servicer passes it).
 
         Moves that INCREASE clearance are always allowed. Without that, an arm
         that somehow ends up inside the margin is deadlocked there - every
         command it could use to escape is also a command inside the margin, so
         the gate would refuse all of them and the only way out would be to kill
         the server, which is the state this exists to avoid.
+
+        "Increase" is relative to the last accepted TARGET, not the measured
+        pose: an arm sitting closer to the obstacle than its target (gravity
+        sag, overshoot) would otherwise make each step toward it look like a
+        retreat, and the target would walk through the margin.
         """
         if not self.enabled:
             return None
 
-        def gate(target_joints):
+        def gate(target_joints, held=None):
             d = self.clearance(target_joints)
             if d >= self.margin:
                 return None
-            if current_joints is not None:
-                now = self.clearance(current_joints())
-                if d > now:
-                    return None        # retreating: always allowed
+            if held is not None and d > self.clearance(held):
+                return None            # retreating: always allowed
             return (f"clearance {d * 1000:.1f} mm < {self.margin * 1000:.0f} mm "
                     f"to a guarded obstacle")
 

@@ -283,13 +283,13 @@ def test_retreating_from_inside_the_margin_is_always_allowed(clearance):
     stuck = np.deg2rad([0, 90, 10, -80, 0, 0])
     assert 0 < clearance.clearance(stuck) < clearance.margin, "fixture pose moved"
 
-    gate = clearance.as_joint_gate(current_joints=lambda: stuck)
+    gate = clearance.as_joint_gate()
     retreat = np.deg2rad([0, 90, 40, -80, 0, 0])      # elbow up, away from it
     assert clearance.clearance(retreat) > clearance.clearance(stuck)
-    assert gate(retreat) is None
+    assert gate(retreat, stuck) is None
 
     deeper = np.deg2rad([0, 90, 10, -85, 0, 0])
-    assert gate(deeper) is not None, "going deeper must still be refused"
+    assert gate(deeper, stuck) is not None, "going deeper must still be refused"
 
 
 def test_the_inner_links_are_deliberately_unguarded():
@@ -313,6 +313,6 @@ def test_the_servicer_takes_the_gate_and_rolls_back_on_a_veto():
     # SendCartesianDelta is a thin wrapper (it drops the ff2 feedforward on any
     # rejection); the gate and the rollback live in _send_cartesian_delta.
     src = inspect.getsource(arm_service.ArmServicer._send_cartesian_delta)
-    gate_at = src.index("self._joint_gate(target_joints)")
+    gate_at = src.index("self._joint_gate(target_joints, ik_seed)")
     rollback = src.index("self._target_pos -= delta_pos_world", gate_at)
     assert rollback > gate_at
