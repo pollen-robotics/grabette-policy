@@ -101,8 +101,8 @@ DEFAULT_MAX_TARGET_LEAD_MM = 80.0
 
 
 class CommandRefused(Exception):
-    """Raised by ArmInterface.send_command_rad, with nothing sent: the arm's own safety limits
-    changed the command and its `clamp_gate` refused the result. measured: the joint positions (rad)
+    """Raised by ArmInterface.send_command_rad, with nothing sent: the arm held the command back
+    (too far from the measured pose) and its `clamp_gate` refused the result. measured: the joint positions (rad)
     the arm compared with."""
 
     def __init__(self, reason: str, measured: np.ndarray):
@@ -129,11 +129,12 @@ class ArmInterface(Protocol):
         argument, the joint velocities (rad/s); the servicer passes it only when
         built with motor_vel_ff=True, so other arms need not accept it.
 
-        An arm whose driver limits a command before sending it (joint limits, a maximum distance
-        from the measured pose) has an attribute `clamp_gate`, None until the servicer sets it to
-        its setpoint gate: (the limited command, the measured joints) -> reason | None. It must ask
-        it whenever the limits changed the command, and raise CommandRefused on a reason: the
-        servicer only checked the command it asked for."""
+        For the setpoint gate, an arm whose driver changes a command before sending it has:
+        - clip_to_limits(q) -> q, its joint limits: the servicer gates the clipped command;
+        - clamp_gate, None until the servicer sets it to its setpoint gate, (the command sent
+          instead, the measured joints) -> reason | None: asked when the driver holds a command back
+          because it is too far from the measured pose. On a reason, raise CommandRefused.
+        A command AT the measured pose is never held back, so the arm can always be told to hold."""
         ...
 
     def set_torque(self, enable: bool) -> None:
@@ -390,19 +391,33 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
             # The arm is far behind its command (blocked, held by hand) and what the driver would
             # send instead is too close: stop pressing and hold where the arm IS. The next Cartesian
             # command restarts from there, as after any setpoint gate stop.
-            self._note_setpoint_stop(f"{e}, after the driver's limits (the arm is not following)")
             self._current_cmd_joints = e.measured.copy()
             self._latest_target_joints = e.measured.copy()
+            # after them: a Cartesian command arriving in between would clear it and restart from the old ones
+            self._note_setpoint_stop(f"{e}, after the driver's limits (the arm is not following)")
             self._send(e.measured)
 
     def _send(self, q: np.ndarray, vel: np.ndarray | None = None):
         """Send one joint command; without a velocity the motors are told to be at rest there."""
         if vel is None:
-            self._moving_cmd = None
             self._arm.send_command_rad(q)
+            self._moving_cmd = None
         else:
             self._moving_cmd = q if np.any(vel) else None
             self._arm.send_command_rad(q, vel)
+
+    def _rest_at(self, q: np.ndarray):
+        """Tell the motors to be at rest at q. Tried again when a write fails: no other command follows."""
+        for _ in range(3):
+            try:
+                self._send(q)
+                return
+            except CommandRefused as e:
+                q = e.measured
+            except Exception as e:
+                logger.warning(f"Rest command not sent: {e}")
+                time.sleep(0.005)
+        logger.error("The motors may still hold a velocity reference: no rest command got through.")
 
     def _pause_interp(self, hold: bool = False):
         """Switch the interpolator off; when this returns, no step is under way any more, so
@@ -410,15 +425,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         last one is sent again at rest: its velocity reference would keep pushing the arm past it."""
         self._interp_enabled = False
         with self._tick_lock:
-            q, self._moving_cmd = self._moving_cmd, None
-            if not hold or q is None:
-                return
-            try:
-                self._send(q)
-            except CommandRefused as e:
-                self._send(e.measured)
-            except Exception as e:
-                logger.warning(f"Could not resend the last command at rest: {e}")
+            if hold and self._moving_cmd is not None:
+                self._rest_at(self._moving_cmd)
 
     def _interp_loop(self):
         """Drive motors at interp_hz toward the latest target (_interp_next: the
@@ -457,6 +465,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         """Why the setpoint gate refuses to send the joint command q (None = send it)."""
         if self._setpoint_gate is None:
             return None
+        clip = getattr(self._arm, "clip_to_limits", None)
+        if clip is not None:
+            q, held = clip(q), clip(held)
         with self._setpoint_gate_lock:
             return self._setpoint_gate(q, held)
 
@@ -991,12 +1002,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     interp = start_joints * (1 - alpha) + target_joints * alpha
                     try:
                         self._send(interp)
-                    except Exception as e:
-                        if self._frozen_cause is None:       # a latch stays the reason
-                            self._frozen_cause = f"Reset failed on the way: {e}"
-                        if not isinstance(e, CommandRefused):
-                            raise
+                    except CommandRefused as e:
                         # blocked or held, and the driver's limited command is too close: let go
+                        self._note_failed_reset(e)
                         self._send(e.measured)
                         logger.error(f"Reset stopped {100 * alpha:.0f}% of the way: {e}")
                         return arm_pb2.ResetResponse(
@@ -1044,8 +1052,16 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 cube_z=0.0,
                 error="cube randomization skipped (real robot)",
             )
+        except Exception as e:
+            self._note_failed_reset(e)
+            raise
         finally:
             self._reset_busy.release()
+
+    def _note_failed_reset(self, e: Exception):
+        """Name the failed Reset as the reason of the freeze (a latch from before stays the reason)."""
+        if not self._interp_enabled and self._frozen_cause is None:
+            self._frozen_cause = f"Reset failed: {e}"
 
     def _reset_path_refusal(self, start, target, num_steps, torque_off_seq) -> str | None:
         """Why the Reset ramp start -> target must not run (None = it may): the setpoint gate on
@@ -1116,8 +1132,13 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     # Nothing may be sent until the target is the held pose: a motor that had
                     # dropped out (fault) and sagged would jump back.
                     self._pause_interp()
-                    self._arm.set_torque(True)
-                    meas = self._arm.get_positions()
+                    try:
+                        self._arm.set_torque(True)
+                        meas = self._arm.get_positions()
+                    except Exception:
+                        # frozen from here: motors that were on keep their last command, at rest
+                        self._rest_at(self._arm.get_positions())
+                        raise
                     self._current_cmd_joints = meas.copy()
                     self._latest_target_joints = meas.copy()
                     self._sync_target_from_robot()

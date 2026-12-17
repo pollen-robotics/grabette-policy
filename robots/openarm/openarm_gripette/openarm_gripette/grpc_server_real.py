@@ -126,8 +126,15 @@ class ArmInterface:
         self._state_cache_ttl = state_cache_ttl_s
         self._cached_positions_rad: np.ndarray | None = None
         self._cached_positions_ts: float = 0.0
-        # Set by the servicer (its setpoint gate): asked when the driver's limits change a command.
+        # Set by the servicer (its setpoint gate): asked when the driver holds a command back because
+        # the arm is too far from it (max_relative_target).
         self.clamp_gate = None
+
+    def clip_to_limits(self, q: np.ndarray) -> np.ndarray:
+        """q (rad) as the driver clips it to its joint limits (send_action, step 1)."""
+        lim = self._robot.config.joint_limits
+        lo, hi = np.array([lim.get(n, (-np.inf, np.inf)) for n in self._lerobot_arm_names], float).T
+        return np.clip(q, lo * DEG_TO_RAD, hi * DEG_TO_RAD)
 
     def _check_limited(self, goal_deg: dict[str, float], present_deg: dict[str, float]):
         q, measured = (np.array([d[n] for n in self._lerobot_arm_names]) * DEG_TO_RAD

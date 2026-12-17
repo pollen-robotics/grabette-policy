@@ -165,8 +165,9 @@ class OpenArm7Follower(OpenArmFollower):
         for the MIT command; default 0 (the damping term brakes toward rest).
 
         limited_check: optional f(goal, present) (URDF space, deg, per motor), called just before
-        sending when step 1 or 3 changed the goal: with each joint limited on its own, the result is
-        a pose the caller never asked for. It raises to refuse; nothing is sent then.
+        sending when step 3 changed the goal: with each joint limited on its own, the result is a
+        pose the caller never asked for. It raises to refuse; nothing is sent then. (Not for step 1,
+        whose result does not depend on where the arm is: the caller can foresee it.)
         """
         # URDF-space goal from the incoming action.
         urdf_goal = {
@@ -174,8 +175,6 @@ class OpenArm7Follower(OpenArmFollower):
             for key, val in action.items()
             if key.endswith(".pos")
         }
-
-        requested = dict(urdf_goal)
 
         # 0. Refuse non-finite goals. The clip below would turn NaN into the
         #    UPPER limit (`max(lo, min(hi, nan)) == hi`) and drive the joint
@@ -193,6 +192,8 @@ class OpenArm7Follower(OpenArmFollower):
                     logger.debug(f"Clipped {motor_name} from {position:.2f}° to {clipped:.2f}°")
                 urdf_goal[motor_name] = clipped
 
+        clipped_goal = dict(urdf_goal)
+
         # 2. Flip into motor space (per-joint sign). Everything from here to
         #    the bus send happens in motor-encoder direction.
         motor_goal = {name: val * self._joint_sign(name) for name, val in urdf_goal.items()}
@@ -207,11 +208,8 @@ class OpenArm7Follower(OpenArmFollower):
             # into URDF space so the return value matches what actually got
             # commanded (in URDF convention).
             urdf_goal = {name: val * self._joint_sign(name) for name, val in motor_goal.items()}
-
-        if limited_check is not None and any(abs(urdf_goal[n] - requested[n]) > 1e-6 for n in requested):
-            if self.config.max_relative_target is None:
-                present_pos = self.bus.sync_read("Present_Position")
-            limited_check(urdf_goal, {n: present_pos[n] * self._joint_sign(n) for n in urdf_goal})
+            if limited_check is not None and any(abs(urdf_goal[n] - clipped_goal[n]) > 1e-6 for n in urdf_goal):
+                limited_check(urdf_goal, {n: present_pos[n] * self._joint_sign(n) for n in urdf_goal})
 
         # 4. Send MIT commands in motor space.
         motor_index = {name: i for i, name in enumerate(self.config.motor_config.keys())}

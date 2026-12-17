@@ -1410,8 +1410,12 @@ class LimitedArm(FakeVelArm):
     """A driver that keeps each joint of a command within 8 deg of the measured pose (the OpenArm's)."""
 
     clamp_gate = None
+    fail_next = 0                                                # bus writes to lose
 
     def send_command_rad(self, q, vel=None):
+        if self.fail_next:
+            self.fail_next -= 1
+            raise OSError("simulated bus write failure")
         meas = self.get_positions()
         lim = meas + np.clip(q - meas, -np.radians(8), np.radians(8))
         if self.clamp_gate is not None and np.abs(lim - q).max() > 1e-9:
@@ -1535,3 +1539,71 @@ def test_a_reset_leaving_the_margin_may_not_come_back_in(rig, fast_reset):
     assert not r.success and "Reset refused" in r.error and not arm.commands
     dip[0] = False                                               # same start, the way stays clear: allowed
     assert srv.Reset(_ResetReq(goal.tolist()), _Ctx()).success
+
+
+def _moving(rig):
+    """A LimitedArm under way: its last command carries a velocity."""
+    srv, arm, now, home = _limited(rig, lambda q, held: None)
+    srv._current_cmd_joints = home.copy()
+    srv._latest_target_joints = home + 0.1
+    srv._tick()
+    assert arm.velocities[-1].any()
+    return srv, arm, home
+
+
+def test_the_rest_command_of_a_freeze_survives_a_lost_write(rig):
+    srv, arm, _ = _moving(rig)
+    arm.fail_next = 1
+    srv._pause_interp(hold=True)
+    assert not srv._interp_enabled and arm.velocities[-1] is None
+
+
+def test_a_failed_torque_on_leaves_the_motors_at_rest(rig):
+    srv, arm, _ = _moving(rig)
+
+    def set_torque(enable):
+        raise OSError("simulated enable failure")
+
+    arm.set_torque = set_torque
+    r = _torque(srv, True)
+    assert not r.success and "enable failure" in r.error and not srv._interp_enabled
+    assert arm.velocities[-1] is None
+    np.testing.assert_allclose(arm.commands[-1], arm.get_positions())
+
+
+def test_the_stop_is_announced_once_the_target_is_replaced(rig):
+    """A Cartesian command that saw the stop before the new target restarted from the old one."""
+    home = rig[3]
+    srv, arm, now, home = _limited(rig, _corner(home))
+    arm.stalled = True
+    srv._current_cmd_joints = home.copy()
+    srv._latest_target_joints = home.copy()
+    srv._latest_target_joints[:2] += (0.6, 0.2)
+    seen, real = [], srv._note_setpoint_stop
+    srv._note_setpoint_stop = lambda why: (seen.append(srv._latest_target_joints.copy()), real(why))
+    for _ in range(100):
+        now[0] += 0.02
+        srv._tick()
+    assert len(seen) == 1
+    np.testing.assert_array_equal(seen[0], home)
+
+
+def test_a_reset_that_cannot_read_the_arm_is_named(rig, fast_reset):
+    srv, arm, _, home = _limited(rig, lambda q, held: None)
+    arm.read_fails = True
+    assert not srv.Reset(_ResetReq(), _Ctx()).success
+    arm.read_fails = False
+    assert "frozen (Reset failed: no feedback" in srv.SendCartesianDelta(_Delta(), _Ctx()).error
+
+
+def test_the_gate_sees_commands_as_the_driver_clips_them(rig, fast_reset):
+    """A Reset beyond a joint limit: the arm stops at the limit, which is where the wall is. The
+    unclipped path ends clear of it."""
+    home = rig[3]
+    srv, arm, _, home = _limited(rig, lambda q, held: "wall" if 0.15 < q[0] - home[0] < 0.25 else None)
+    top = home.copy() + 10.0
+    top[0] = home[0] + 0.2
+    arm.clip_to_limits = lambda q: np.minimum(q, top)
+    assert srv._setpoint_refusal(home + 0.4, home) == "wall"
+    arm.clip_to_limits = lambda q: np.minimum(q, home + 0.1)     # a limit short of the wall: clear
+    assert srv.Reset(_ResetReq((home + 0.4).tolist()), _Ctx()).success
