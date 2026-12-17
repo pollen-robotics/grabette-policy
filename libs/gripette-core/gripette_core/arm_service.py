@@ -100,6 +100,12 @@ GATE_LATCH_MAX_GAP_S = 0.5
 DEFAULT_MAX_TARGET_LEAD_MM = 80.0
 
 
+# Torque-on is refused when a joint was left further than this past its driver limit: the driver would pull
+# it back to the limit at once, where the arm was asked to hold still. Below it: a joint resting on its
+# stop, the encoder offset.
+MAX_PAST_LIMIT_DEG = 5.0
+
+
 class CommandRefused(Exception):
     """Raised by ArmInterface.send_command_rad, with nothing sent: the arm held the command back
     (too far from the measured pose) and its `clamp_gate` refused the result. measured: the joint positions (rad)
@@ -130,11 +136,12 @@ class ArmInterface(Protocol):
         built with motor_vel_ff=True, so other arms need not accept it.
 
         For the setpoint gate, an arm whose driver changes a command before sending it has:
-        - clip_to_limits(q) -> q, its joint limits: the servicer gates the clipped command;
+        - clip_to_limits(q) -> q, its joint limits: the servicer gates the clipped command, and refuses
+          a torque-on with a joint more than MAX_PAST_LIMIT_DEG past them;
         - clamp_gate, None until the servicer sets it to its setpoint gate, (the command sent
           instead, the measured joints) -> reason | None: asked when the driver holds a command back
           because it is too far from the measured pose. On a reason, raise CommandRefused.
-        A command AT the measured pose is never held back, so the arm can always be told to hold."""
+        A command AT the measured pose is then never held back: the arm can always be told to hold."""
         ...
 
     def set_torque(self, enable: bool) -> None:
@@ -263,7 +270,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         self._setpoint_blocked = None
         self._setpoint_stops = 0
         if setpoint_gate is not None and hasattr(arm, "clamp_gate"):
-            arm.clamp_gate = self._setpoint_refusal
+            arm.clamp_gate = self._gate_refusal
         self._moving_cmd = None                 # the last command sent, if it carried a velocity
         # Why motion is frozen, when it is not the default (IK-jump latch / torque off): the
         # frozen reply names it, so a client can tell a gate latch from an IK-jump latch.
@@ -427,6 +434,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         with self._tick_lock:
             if hold and self._moving_cmd is not None:
                 self._rest_at(self._moving_cmd)
+            elif not hold:
+                # the torque is being switched: never to be sent again, the arm may be moved by hand
+                self._moving_cmd = None
 
     def _interp_loop(self):
         """Drive motors at interp_hz toward the latest target (_interp_next: the
@@ -468,6 +478,10 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         clip = getattr(self._arm, "clip_to_limits", None)
         if clip is not None:
             q, held = clip(q), clip(held)
+        return self._gate_refusal(q, held)
+
+    def _gate_refusal(self, q: np.ndarray, held: np.ndarray) -> str | None:
+        """The setpoint gate on exactly this pose (the arm's clamp_gate: the pose it would send)."""
         with self._setpoint_gate_lock:
             return self._setpoint_gate(q, held)
 
@@ -1005,7 +1019,7 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                     except CommandRefused as e:
                         # blocked or held, and the driver's limited command is too close: let go
                         self._note_failed_reset(e)
-                        self._send(e.measured)
+                        self._rest_at(e.measured)
                         logger.error(f"Reset stopped {100 * alpha:.0f}% of the way: {e}")
                         return arm_pb2.ResetResponse(
                             success=False,
@@ -1126,9 +1140,14 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 self._interp_enabled = False
             elif self._reset_busy.locked():
                 return arm_pb2.ArmCommandResponse(
-                    success=False, error="refused: a Reset is running (the torque is on)")
+                    success=False, error="refused: a Reset is running")
             with self._cmd_lock:
                 if request.enable:
+                    refusal = self._past_limit_refusal()
+                    if refusal is not None:
+                        logger.error(refusal)
+                        return arm_pb2.ArmCommandResponse(success=False, error=refusal)
+                    last = self._moving_cmd
                     # Nothing may be sent until the target is the held pose: a motor that had
                     # dropped out (fault) and sagged would jump back.
                     self._pause_interp()
@@ -1137,7 +1156,12 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                         meas = self._arm.get_positions()
                     except Exception:
                         # frozen from here: motors that were on keep their last command, at rest
-                        self._rest_at(self._arm.get_positions())
+                        try:
+                            last = self._arm.get_positions()
+                        except Exception as e:
+                            logger.warning(f"No measured pose to rest at: {e}")
+                        if last is not None:
+                            self._rest_at(last)
                         raise
                     self._current_cmd_joints = meas.copy()
                     self._latest_target_joints = meas.copy()
@@ -1161,6 +1185,20 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         except Exception as e:
             logger.exception("SetTorque failed")
             return arm_pb2.ArmCommandResponse(success=False, error=str(e))
+
+    def _past_limit_refusal(self) -> str | None:
+        """Why the torque must not come on here (None = it may): see MAX_PAST_LIMIT_DEG."""
+        clip = getattr(self._arm, "clip_to_limits", None)
+        if clip is None:
+            return None
+        q = self._arm.get_positions()
+        past = np.degrees(q - clip(q))
+        i = int(np.argmax(np.abs(past)))
+        if abs(past[i]) <= MAX_PAST_LIMIT_DEG:
+            return None
+        return (f"torque-on refused: joint '{self._kin.joint_names[i]}' is at {np.degrees(q[i]):.0f} deg, "
+                f"{abs(past[i]):.0f} deg past its limit, and would be pulled back at once. Move it back by "
+                f"hand, then turn the torque on")
 
     def Ping(self, request, context):
         uptime = time.monotonic() - self._start_time

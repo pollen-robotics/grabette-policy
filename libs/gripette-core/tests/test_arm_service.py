@@ -1607,3 +1607,56 @@ def test_the_gate_sees_commands_as_the_driver_clips_them(rig, fast_reset):
     assert srv._setpoint_refusal(home + 0.4, home) == "wall"
     arm.clip_to_limits = lambda q: np.minimum(q, home + 0.1)     # a limit short of the wall: clear
     assert srv.Reset(_ResetReq((home + 0.4).tolist()), _Ctx()).success
+
+
+def test_a_command_from_before_the_torque_off_is_never_sent_again(rig, fast_reset):
+    """Torque off in motion, the arm moved by hand, torque on, Reset before the next interpolator
+    step: the Reset's rest command was the one from before the torque-off, a jump."""
+    srv, arm, home = _moving(rig)
+    assert _torque(srv, False).success
+    arm.positions = home - 0.5
+    arm.commands.clear()
+    assert _torque(srv, True).success
+    assert srv.Reset(_ResetReq(), _Ctx()).success
+    assert np.abs(arm.commands[0] - (home - 0.5)).max() < 0.1    # the ramp's first step
+
+
+def test_torque_on_is_refused_with_a_joint_far_past_its_limit(rig):
+    """The driver would pull the joint back to its limit while SetTorque answers "holding"."""
+    srv, arm, _, home = _limited(rig, lambda q, held: None)
+    arm.clip_to_limits = lambda q: np.minimum(q, home + 0.3)
+    assert _torque(srv, False).success
+    arm.positions = home.copy()
+    arm.positions[1] += 0.3 + np.radians(6)
+    r = _torque(srv, True)
+    assert not r.success and srv._kin.joint_names[1] in r.error and "past its limit" in r.error
+    assert arm.torque is False and srv._torque_off and not srv._interp_enabled
+    arm.positions[1] -= np.radians(2)                            # 4 deg past: resting on its stop
+    assert _torque(srv, True).success
+
+
+def test_a_torque_on_that_cannot_read_the_arm_leaves_it_at_rest(rig):
+    srv, arm, _ = _moving(rig)
+    last = arm.commands[-1]
+
+    def set_torque(enable):
+        arm.read_fails = True
+
+    real, arm.set_torque = arm.send_command_rad, set_torque
+
+    def send(q, vel=None):                                       # writes still work
+        arm.read_fails = False
+        real(q, vel)
+
+    arm.send_command_rad = send
+    assert not _torque(srv, True).success
+    assert arm.velocities[-1] is None
+    np.testing.assert_allclose(arm.commands[-1], last)
+
+
+def test_the_arm_asks_about_the_pose_it_would_send(rig):
+    """The clamp gate judges the pose as it is: clipping it to the joint limits first would judge another."""
+    srv, arm, _, home = _limited(rig, lambda q, held: "wall" if q[0] > home[0] + 0.5 else None)
+    arm.clip_to_limits = lambda q: np.minimum(q, home + 0.3)
+    assert srv._setpoint_refusal(home + 0.6, home) is None       # ends at the limit
+    assert arm.clamp_gate(home + 0.6, home) == "wall"
