@@ -124,3 +124,28 @@ def test_strip_prefix_leaves_non_matching_names_alone(ds):
     strip_name_prefix(ds, "left_", ("action",))
     info = json.loads((ds / "meta" / "info.json").read_text())
     assert info["features"]["action"]["names"][0] == "right_x"
+
+
+def test_existing_state_is_copied_not_rebuilt(ds, tmp_path):
+    """Captures that already have observation.state must not be refused.
+
+    The shared prep pipeline always normalises. Rebuilding the column would
+    need LeRobot; copying it keeps the recorded gripper and still applies the
+    channel renames to the copy.
+    """
+    from click.testing import CliRunner
+
+    from grabette_dataset_tools.normalize_raw import main
+
+    dst = tmp_path / "out"
+    result = CliRunner().invoke(main, [
+        "--src_root", str(ds), "--dst_root", str(dst),
+        "--repo_id", "local/x", "--strip_prefix", "right_",
+    ])
+    assert result.exit_code == 0, result.output
+    info = json.loads((dst / "meta" / "info.json").read_text())
+    assert info["features"]["action"]["names"] == [
+        "x", "y", "z", "ax", "ay", "az", "proximal", "distal"]
+    assert info["features"]["observation.state"]["names"] == ["proximal", "distal"]
+    src = json.loads((ds / "meta" / "info.json").read_text())
+    assert src["features"]["action"]["names"][0] == "right_x"
