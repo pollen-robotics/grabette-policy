@@ -327,7 +327,8 @@ def parse_args():
         help="Collision gate: refuse any command whose IK solution brings the arm closer than this "
         "(mm) to itself or to its pedestal column (openarm_gripette_simu.collision_gate). Default: "
         "the gate's GATE_MARGIN (10 mm: the demonstrations never come closer than 17 mm). Moves that "
-        "increase the clearance are always allowed.",
+        "increase the clearance are always allowed. The server does not start with a margin its own home "
+        "pose does not have (home is 17 mm clear).",
     )
     p.add_argument(
         "--collision_gate_latch_s",
@@ -372,7 +373,7 @@ def parse_args():
 
 
 def build_collision_gate(args, side: str):
-    """The collision gate (`joint_gate` of ArmServicer), or None when it is off or unavailable.
+    """(joint_gate, setpoint_gate) of ArmServicer, or (None, None) when off or unavailable.
 
     The IK-jump watchdog catches the SOLVER flipping branch; it cannot catch a smooth run of
     well-conditioned solutions that walks the Gripette into the pedestal column the arm is bolted
@@ -381,27 +382,35 @@ def build_collision_gate(args, side: str):
     server does not know the table height). A refused command is rolled back and the arm holds
     its last accepted pose; a move that increases the clearance of that pose is always
     allowed, so an arm that ended up inside the margin can leave it (rebot's bench gate pattern).
+
+    setpoint_gate: the same check, SETPOINT_SLACK tighter, on every joint command before it is sent
+    (the interpolator's steps between targets, and a Reset's whole path before it starts).
     """
     if args.no_collision_gate:
         logger.warning(
             "--no_collision_gate: the collision gate is OFF. The IK-jump watchdog still catches "
             "branch flips, but NOTHING stops a smooth IK solution driving the arm into its column.")
-        return None
+        return None, None
     if side != "r":
         # The gate's model (collision_gate.SIDE, retarget's table_grasp.xml) is the right arm.
         logger.error(
             "Collision gate UNAVAILABLE for the left arm (the gate model is the right arm only): "
             "running with the IK-jump watchdog only - nothing stops a smooth IK solution driving "
             "the arm into its column.")
-        return None
-    from openarm_gripette_simu.collision_gate import ArmCollisionGate
-    gate = ArmCollisionGate(margin=args.collision_margin_mm / 1000.0)
+        return None, None
+    from openarm_gripette_simu.collision_gate import SETPOINT_SLACK, ArmCollisionGate
+    margin = args.collision_margin_mm / 1000.0
+    gate = ArmCollisionGate(margin=margin)
+    at_home = gate.check(HOME_JOINTS_RAD)
+    if at_home:
+        raise SystemExit(f"REFUSING TO START: --collision_margin_mm {args.collision_margin_mm:g} refuses the arm's "
+                         f"own home pose ({at_home}). Use a smaller margin (default {COLLISION_MARGIN_MM:.0f}).")
     logger.info(
         f"Collision gate armed: {args.collision_margin_mm:.0f} mm from the arm itself and its "
         f"pedestal. A command that would breach it is REFUSED and the arm holds its last good pose; "
         f"moves that increase clearance are always allowed. Refused for "
         f"{args.collision_gate_latch_s:.1f} s without a break: motion frozen until Reset.")
-    return gate.as_joint_gate()
+    return gate.as_joint_gate(), ArmCollisionGate(margin=max(margin - SETPOINT_SLACK, 0.0)).as_joint_gate()
 
 
 def main():
@@ -469,7 +478,7 @@ def main():
                 + ", ".join(f"{n} [{np.degrees(lo):.0f}, {np.degrees(hi):.0f}]" for n, lo, hi in joint_limits))
     logger.info("Kinematics loaded")
 
-    joint_gate = build_collision_gate(args, side)
+    joint_gate, setpoint_gate = build_collision_gate(args, side)
 
     # ---- gRPC server ----
     # SINGLE-INSTANCE GUARD. gRPC enables SO_REUSEPORT by default on Linux, so a
@@ -524,6 +533,7 @@ def main():
             max_ik_jump_violations=args.max_ik_jump_violations,
             max_target_lead_mm=args.max_target_lead_mm,
             joint_gate=joint_gate,
+            setpoint_gate=setpoint_gate,
             gate_latch_s=args.collision_gate_latch_s,
             interp_mode=args.interp_mode,
             motor_vel_ff=args.motor_vel_ff,

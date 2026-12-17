@@ -199,18 +199,30 @@ def test_collision_gate_armed_on_the_right(monkeypatch, caplog):
     r = gate(COLUMN_HIT)
     assert r.startswith("body collision") and names.BASE_LINK in r
     assert got["servicer_kw"]["gate_latch_s"] == 1.0       # latch after 1 s of refusals
-    wide = run_main(monkeypatch, "--collision_margin_mm", "20", "--collision_gate_latch_s", "2.5")["servicer_kw"]
-    assert wide["joint_gate"](COLUMN_CLEAR) is not None    # ~10 mm clear: inside a 20 mm margin
+    sent = got["servicer_kw"]["setpoint_gate"]             # the commands sent: 8 mm, its own model
+    assert sent is not gate and sent(COLUMN_CLEAR) is None and "< 8 mm" in sent(COLUMN_HIT)
+    wide = run_main(monkeypatch, "--collision_margin_mm", "15", "--collision_gate_latch_s", "2.5")["servicer_kw"]
+    assert wide["joint_gate"](COLUMN_CLEAR) is not None    # ~10 mm clear: inside a 15 mm margin
     assert wide["gate_latch_s"] == 2.5
+
+
+def test_a_margin_the_home_pose_does_not_have_is_refused(monkeypatch):
+    """Home is 17 mm clear: a 20 mm margin would refuse Reset's own goal and nearly every move. The
+    server says so and stops before the motors are touched."""
+    monkeypatch.setattr(FakeFollower, "connect", lambda *a, **kw: pytest.fail("connected"))
+    with pytest.raises(SystemExit, match="home pose"):
+        run_main(monkeypatch, "--collision_margin_mm", "20")
 
 
 def test_collision_gate_off_or_unavailable(monkeypatch, caplog):
     """--no_collision_gate: no gate, said loudly. Left arm: the gate model is right-only, so no gate
     and an ERROR saying the arm runs unguarded (as before this gate existed)."""
     with caplog.at_level(logging.WARNING):
-        assert run_main(monkeypatch, "--no_collision_gate")["servicer_kw"]["joint_gate"] is None
+        kw = run_main(monkeypatch, "--no_collision_gate")["servicer_kw"]
+        assert kw["joint_gate"] is None and kw["setpoint_gate"] is None
     assert "collision gate is OFF" in caplog.text
     caplog.clear()
     with caplog.at_level(logging.WARNING):
-        assert run_main(monkeypatch, "--side", "left")["servicer_kw"]["joint_gate"] is None
+        kw = run_main(monkeypatch, "--side", "left")["servicer_kw"]
+        assert kw["joint_gate"] is None and kw["setpoint_gate"] is None
     assert any(r.levelno == logging.ERROR and "UNAVAILABLE" in r.getMessage() for r in caplog.records)

@@ -82,15 +82,15 @@ def test_normal_shutdown_disables_and_disconnects(mocked_main):
 def test_main_arms_the_collision_gate_before_touching_the_motors(mocked_main, monkeypatch):
     """The gate is built before connect() and reaches the servicer."""
     follower, _ = mocked_main
-    gate = object()
+    gate, setpoint_gate = object(), object()
 
     def build(args, side):
         follower.connect.assert_not_called()
-        return gate
+        return gate, setpoint_gate
 
     monkeypatch.setattr(srv, "build_collision_gate", build)
     srv.main()
     follower.connect.assert_called_once()
     kwargs = srv.ArmServicer.call_args.kwargs
-    assert kwargs["joint_gate"] is gate
+    assert kwargs["joint_gate"] is gate and kwargs["setpoint_gate"] is setpoint_gate
     assert kwargs["gate_latch_s"] == srv.COLLISION_GATE_LATCH_S

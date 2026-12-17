@@ -59,6 +59,10 @@ FINGER_JOINTS = names.gripper_joints(SIDE)
 
 # Refuse a configuration closer than this to a collision (m): see the module doc.
 GATE_MARGIN = 0.010
+# The gate on the commands SENT to the motors (ArmServicer's setpoint_gate) sits this far (m) inside
+# the gate on the targets: a target may be held AT the margin, and the interpolated command wobbles
+# around it by less than this.
+SETPOINT_SLACK = 0.002
 
 # Link pairs never checked although MuJoCo would (no joint-adjacency between them in its filter):
 EXCLUDED_PAIRS = (

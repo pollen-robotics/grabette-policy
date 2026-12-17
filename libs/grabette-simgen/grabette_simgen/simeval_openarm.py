@@ -196,9 +196,10 @@ class OpenArmEvalEnv(SimEvalEnv):
         self._R_jit = emb.camera_jitter_rotation()
         logging.getLogger("gripette_core.arm_service").setLevel(logging.CRITICAL)
         self.invalid_start = None
-        from openarm_gripette_simu.collision_gate import ArmCollisionGate
+        from openarm_gripette_simu.collision_gate import GATE_MARGIN, SETPOINT_SLACK, ArmCollisionGate
         self._gate = ArmCollisionGate(detect=GATE_GAP_CAP)    # per-frame check, measured joints (Task 25)
         self._srv_gate = ArmCollisionGate()                   # the server's joint_gate (grpc_server_real: no table)
+        self._srv_setpoint_gate = ArmCollisionGate(margin=GATE_MARGIN - SETPOINT_SLACK)      # and its setpoint_gate
 
     # --- episode ---------------------------------------------------------------
     def reset(self, seed: int, third_person: bool = False) -> dict | None:
@@ -266,6 +267,7 @@ class OpenArmEvalEnv(SimEvalEnv):
                                max_ik_jump_violations=MAX_IK_JUMP_VIOLATIONS,
                                max_target_lead_mm=MAX_TARGET_LEAD_MM, interp_mode=self.interp_mode,
                                joint_gate=self._srv_gate.as_joint_gate(),
+                               setpoint_gate=self._srv_setpoint_gate.as_joint_gate(),
                                gate_latch_s=GATE_LATCH_S,
                                clock=lambda: self.t_sim)    # targets stamped in sim time
         self.srv.stop()                                     # its thread: run on sim time instead
