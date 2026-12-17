@@ -240,8 +240,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
         self._interp_running = True
         # Held by the interpolator during each step: see _pause_interp.
         self._tick_lock = threading.Lock()
-        # Held by the running Reset: a second one is refused, not queued. Queued Resets would fill
-        # the gRPC workers and keep a torque-off from being received at all.
+        # Held by the running Reset. Meanwhile every other command but a torque-off is refused, not
+        # queued: waiting calls would fill the gRPC workers and keep a torque-off from being
+        # received at all (and a queued move would run after the Reset).
         self._reset_busy = threading.Lock()
         # Bumped by SetTorque(enable=False) BEFORE it waits for _cmd_lock. A
         # Reset ramp (which holds _cmd_lock for RESET_DURATION_S) polls it
@@ -478,6 +479,8 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 return arm_pb2.ArmCommandResponse(
                     success=False, error=f"dr6d must have 6 values, got {len(delta_r6d)}"
                 )
+            if self._reset_busy.locked():
+                return arm_pb2.ArmCommandResponse(success=False, error="refused: a Reset is running")
 
             with self._cmd_lock, self._rollback_on_error():
                 # Once the IK-jump watchdog latched (or torque is off), the
@@ -889,6 +892,9 @@ class ArmServicer(arm_pb2_grpc.ArmServiceServicer):
                 # wait is at most one ramp step instead of the whole ramp.
                 self._torque_off_seq += 1
                 self._interp_enabled = False
+            elif self._reset_busy.locked():
+                return arm_pb2.ArmCommandResponse(
+                    success=False, error="refused: a Reset is running (the torque is on)")
             with self._cmd_lock:
                 if request.enable:
                     # Nothing may be sent until the target is the held pose: a motor that had

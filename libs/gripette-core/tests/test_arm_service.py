@@ -1085,27 +1085,47 @@ def test_no_command_is_sent_after_a_pause(rig):
     assert len(arm.commands) == n
 
 
+def _reset_during_set_torque(servicer, arm, goal, on):
+    """A Reset that arrives while SetTorque(on) is at work: it waits for the lock and runs next.
+    Returns its reply, and the interpolator's state at each command the Reset itself sent."""
+    out, seen, real_torque, real_send = {}, [], arm.set_torque, arm.send_command_rad
+    t = threading.Thread(target=lambda: out.setdefault("r", servicer.Reset(_ResetReq(goal.tolist()), _Ctx())))
+
+    def set_torque(enable):
+        real_torque(enable)
+        t.start()
+        while not servicer._reset_busy.locked():
+            time.sleep(0.001)
+
+    def send(q):
+        if threading.current_thread() is t:
+            seen.append(servicer._interp_enabled)
+        real_send(q)
+
+    arm.set_torque, arm.send_command_rad = set_torque, send
+    assert _torque(servicer, on).success
+    t.join()
+    return out["r"], seen
+
+
 def test_a_reset_arriving_after_a_torque_off_is_refused(rig, fast_reset):
     """A Reset that waited behind the torque-off used to run after it and re-arm the interpolator."""
-    servicer, arm, _, _ = rig
-    with servicer._cmd_lock:                                     # both RPCs wait here, torque-off first
-        off = threading.Thread(target=_torque, args=(servicer, False))
-        off.start()
-        _settle(0.05)
-        out = {}
-        reset = threading.Thread(target=lambda: out.setdefault("r", servicer.Reset(_ResetReq(), _Ctx())))
-        reset.start()
-        _settle(0.05)
-    off.join()
-    reset.join()
-    if out["r"].success:                                         # the lock let the Reset through first
-        pytest.skip("the Reset ran before the torque-off")
+    servicer, arm, _, home = rig
+    r, seen = _reset_during_set_torque(servicer, arm, home + 0.1, on=False)
+    assert not r.success and "torque is off" in r.error and not seen
     assert not servicer._interp_enabled and servicer._torque_off
 
 
+def test_a_reset_waiting_behind_torque_on_pauses_the_interpolator(rig, fast_reset):
+    """SetTorque(True) re-arms the interpolator; a Reset that waited for it must still ramp alone."""
+    servicer, arm, _, home = rig
+    r, seen = _reset_during_set_torque(servicer, arm, home + 0.1, on=True)
+    assert r.success and len(seen) >= 3 and not any(seen)
+
+
 def test_only_one_reset_runs_at_a_time(rig, monkeypatch):
-    """Extra Resets are refused at once: queued, they filled the gRPC workers and a torque-off waited
-    for them; the second one also ran with the interpolator switched back on."""
+    """While a Reset runs, other Resets, moves and torque-ons are refused at once: queued, they filled
+    the gRPC workers and a torque-off waited for them, and they ran after the Reset."""
     from gripette_core import arm_service
     monkeypatch.setattr(arm_service, "RESET_DURATION_S", 0.4)
     servicer, arm, _, home = rig
@@ -1113,32 +1133,12 @@ def test_only_one_reset_runs_at_a_time(rig, monkeypatch):
     first = threading.Thread(target=lambda: out.setdefault("r", servicer.Reset(_ResetReq((home + 0.2).tolist()), _Ctx())))
     first.start()
     _settle(0.1)
-    t0 = time.monotonic()
     r = servicer.Reset(_ResetReq((home - 0.2).tolist()), _Ctx())
-    assert not r.success and "another Reset" in r.error and time.monotonic() - t0 < 0.1
+    assert not r.success and "another Reset" in r.error
+    for r in (servicer.SendCartesianDelta(_Delta(dz=0.002), _Ctx()), _torque(servicer, True)):
+        assert not r.success and "a Reset is running" in r.error
+    assert first.is_alive()                                      # none of them waited for it
     first.join()
     assert out["r"].success and servicer._interp_enabled
     np.testing.assert_allclose(arm.get_positions(), home + 0.2, atol=1e-6)
     assert servicer.Reset(_ResetReq(), _Ctx()).success           # free again
-
-
-def test_a_reset_waiting_behind_torque_on_pauses_the_interpolator(rig, fast_reset):
-    """SetTorque(True) re-arms the interpolator; a Reset that waited for it must still ramp alone."""
-    servicer, arm, _, home = rig
-    seen = []
-    real = arm.send_command_rad
-
-    def send(q):
-        seen.append(servicer._interp_enabled)
-        real(q)
-
-    with servicer._cmd_lock:
-        t = threading.Thread(target=servicer.Reset, args=(_ResetReq((home + 0.1).tolist()), _Ctx()))
-        t.start()
-        _settle(0.05)
-        servicer._interp_enabled = True                          # what SetTorque(True) leaves behind
-        arm.send_command_rad = send
-    _settle(0.1)
-    during = list(seen)
-    t.join()
-    assert len(during) >= 3 and not any(during[1:])
