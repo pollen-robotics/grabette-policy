@@ -34,6 +34,7 @@ Usage:
 import argparse
 import logging
 import shutil
+import stat
 from pathlib import Path
 
 import numpy as np
@@ -148,14 +149,36 @@ def audit(repo_id: str, root, cfg) -> list[int]:
     return reject
 
 
+def make_writable(root: Path) -> None:
+    """Give the current user write access to every file and directory under `root`.
+
+    The HF cache stores snapshot files and directories read-only, and
+    `shutil.copytree` copies those modes. Downstream pipeline steps (for example
+    normalize_raw's camera rename) rewrite metadata and data files in the copy,
+    so the copy must be writable or they fail with PermissionError.
+    """
+    paths = [root, *root.rglob("*")]
+    for path in paths:
+        if path.is_symlink() or not path.exists():
+            continue
+        mode = path.stat().st_mode
+        if not mode & stat.S_IWUSR:
+            path.chmod(mode | stat.S_IWUSR)
+
+
 def copy_dataset(src_root: Path, dst_root: Path, overwrite: bool) -> None:
-    """Self-contained copy (deref HF-cache symlinks), used when nothing is rejected."""
+    """Self-contained copy (deref HF-cache symlinks), used when nothing is rejected.
+
+    The copy is made writable: the HF-cache snapshot is read-only, and the next
+    pipeline steps rewrite files in place.
+    """
     if dst_root.exists():
         if not overwrite:
             raise FileExistsError(f"{dst_root} exists; pass --overwrite_output or pick another output.")
         shutil.rmtree(dst_root)
     dst_root.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src_root, dst_root)  # symlinks=False: dereference into a snapshot
+    make_writable(dst_root)
     for req in ("meta/info.json", "meta/stats.json"):
         if not (dst_root / req).exists():
             raise FileNotFoundError(f"Copy incomplete: {dst_root/req} missing.")
