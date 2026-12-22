@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 from lerobot.processor import DataProcessorPipeline, ProcessorStepRegistry
-from grabette_chunkrel._lerobot_types import TransitionKey
+from grabette_chunkrel._lerobot_types import TransitionKey  # See WARNING in _lerobot_types.py
 
 from grabette_chunkrel.chunk_relative import from_chunk_relative
 from grabette_chunkrel.chunk_relative_processor import (
