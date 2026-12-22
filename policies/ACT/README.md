@@ -18,11 +18,13 @@ cd policies/ACT && uv sync
 - `observation.state` is the 2-D gripper pair (`action[6:8]`). Datasets older
   than `generate_dataset.py` emitting it must have it added first.
 
-**One-shot prep:** `run_pipeline.sh` cleans, normalises, optionally projects
-the gripper, resizes the images to 648x486 (the Gripette's stream size: ACT
-has no internal resize; `evaluate.py` also rescales live frames to the
-checkpoint's size), decode-checks the videos and writes the stats below, then
-prints the train command:
+**One-shot prep:** `run_pipeline.sh` is the ACT defaults for the shared pipeline
+([`../run_pipeline.sh`](../run_pipeline.sh)): `--actions chunk-relative` and
+`--image-size 648x486`. It cleans, normalises, optionally projects the gripper,
+resizes the images to 648x486 (the Gripette's stream size: ACT has no internal
+resize; `evaluate.py` also rescales live frames to the checkpoint's size),
+decode-checks the videos and writes the stats below, then prints the train
+command. `--image-size WxH` overrides the training resolution.
 
 ```bash
 ./run_pipeline.sh simheo/red-cube-blue-box --camera right_cam0 --strip-prefix right_

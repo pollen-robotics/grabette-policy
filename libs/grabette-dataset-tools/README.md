@@ -3,7 +3,12 @@
 Training-side transforms for GRABETTE LeRobot datasets. They run on a dataset
 **after** it has been built from raw recordings by the SLAM pipeline
 ([grabette-slam](https://github.com/pollen-robotics/grabette-slam)), and
-before training.
+before training. Every policy runs the same stages from
+[`policies/run_pipeline.sh`](../../policies/run_pipeline.sh). `--actions` chooses
+per-step deltas or chunk-relative stats, `--grasp-projection` rewrites the
+gripper, and `--image-size` sets the training resolution. The scripts in
+`policies/DiffusionPolicy` and `policies/ACT` are wrappers that pass the
+defaults those policies train with.
 
 ```bash
 uv sync --package grabette-dataset-tools
@@ -59,14 +64,16 @@ from grabette_dataset_tools.checks.publish import check_publish
 status = check_publish("<user>/<dataset>")   # Hub id or local path -> dict of findings
 ```
 
-## Relative action stats (optional chunk-relative mode)
+## Relative action stats (chunk-relative mode)
 
-Chunk-relative training (`GRABETTE_CHUNK_RELATIVE=1`, see
+`--actions chunk-relative` on the shared prep pipeline keeps the absolute 8D
+poses and finishes by calling `write_relative_action_stats`. Chunk-relative
+training (`GRABETTE_CHUNK_RELATIVE=1`, see
 [`../grabette-chunkrel/docs/relative_actions_lerobot_native.md`](../grabette-chunkrel/docs/relative_actions_lerobot_native.md))
 normalizes actions with statistics of the *relative* representation, not of the
-stored deltas. `write_relative_action_stats` computes them and stamps the stats
-file with a provenance marker; the training guard refuses a stats/representation
-mismatch. Deltas (the default) do not need this step.
+stored poses. The function stamps the stats file with a provenance marker; the
+training guard refuses a stats/representation mismatch. `--actions deltas` does
+not need this step.
 
 ```python
 from grabette_dataset_tools.chunk_relative_stats import write_relative_action_stats
