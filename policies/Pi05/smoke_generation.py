@@ -42,7 +42,7 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.policies.factory import get_policy_class, make_pre_post_processors
 
 
-def report_execution_quality(pred, gt_rel, n_exec, differenced=True):
+def report_execution_quality(pred, gt_rel, n_exec, differenced=True, closure_cols=None):
     """What the ROBOT gets, which is not what check 3 measures.
 
     Execution needs per-step motion, obtained by differencing consecutive chunk
@@ -55,6 +55,8 @@ def report_execution_quality(pred, gt_rel, n_exec, differenced=True):
     Measured on hardware for reference: x travelled 40 mm of path for 0.5 mm of
     net displacement (straightness 0.01), lag-1 autocorr -0.10/-0.32/-0.28 on
     x/y/z. This tells us offline whether that is expected.
+
+    `closure_cols` holds the last channel of each arm's block (default: one arm).
     """
     def lag1(x):
         """Lag-1 autocorrelation, or None when the series is too flat to have one.
@@ -72,43 +74,60 @@ def report_execution_quality(pred, gt_rel, n_exec, differenced=True):
         return float((c[:-1] * c[1:]).sum() / denom)
 
     m = min(len(pred), len(gt_rel))
-    if differenced:
-        # Chunk-relative: the actions are OFFSETS from the chunk reference, so
-        # the per-step motion is their difference.
-        dp, dg = np.diff(pred[:m, :3], axis=0), np.diff(gt_rel[:m, :3], axis=0)
+    n_arms = len(closure_cols or [None])
+    width = pred.shape[1] // n_arms
+    errs, snrs = [], []
+    for arm in range(n_arms):
+        sl = slice(arm * width, arm * width + 3)
+        if differenced:
+            # Chunk-relative: the actions are OFFSETS from the chunk reference, so
+            # the per-step motion is their difference.
+            dp, dg = np.diff(pred[:m, sl], axis=0), np.diff(gt_rel[:m, sl], axis=0)
+        else:
+            # Per-step deltas: the actions ARE the motion. No differencing, and
+            # therefore none of the differencing noise — which is the whole point of
+            # comparing the two representations here.
+            dp, dg = pred[:m, sl], gt_rel[:m, sl]
+        # One arm keeps the original heading. Several: one table per arm, and the
+        # returned error is the mean so a bad second arm is not hidden.
+        if n_arms == 1:
+            print("   -- executed deltas (what the arm actually receives), mm --")
+        else:
+            print(f"   -- arm {arm}: executed deltas, mm --")
+        print(f"   {'axis':>6} {'demo/step':>10} {'pred/step':>10} {'scatter':>9} "
+              f"{'straightness':>13} {'lag-1 ac':>9}")
+        for i, ax in enumerate("xyz"):
+            net, path = abs(dp[:, i].sum()), np.abs(dp[:, i]).sum()
+            ac = lag1(dp[:, i])
+            print(f"   {ax:>6} {np.abs(dg[:, i]).mean() * 1000:10.2f} "
+                  f"{np.abs(dp[:, i]).mean() * 1000:10.2f} {dp[:, i].std() * 1000:9.2f} "
+                  f"{(net / path if path else 0):13.2f} "
+                  f"{'     flat' if ac is None else f'{ac:9.2f}'}")
+        err = np.linalg.norm(dp - dg, axis=1) * 1000
+        true = np.linalg.norm(dg, axis=1) * 1000
+        snr = (true.mean() / err.mean()) if err.mean() > 1e-9 else float("inf")
+        print(f"   per-step error {err.mean():5.2f} mm against {true.mean():5.2f} mm "
+              f"of true motion -> SNR "
+              + ("exact" if snr == float("inf") else f"{snr:.2f}"))
+        if arm == 0:
+            print("   (straightness ~0, or lag-1 ac toward -0.5, means differencing "
+                  "noise rather than motion)")
+        errs.append(float(err.mean()))
+        snrs.append(float(snr))
+
+        if n_exec < len(pred):
+            de = np.diff(pred[:n_exec, sl], axis=0)
+            print(f"   over the {n_exec} actions --n_action_steps would execute: "
+                  f"net {np.linalg.norm(de.sum(axis=0)) * 1000:.1f} mm of "
+                  f"{np.abs(de).sum() * 1000:.1f} mm travelled")
+    if all(not np.isfinite(s) for s in snrs):
+        snr_out = float("inf")
     else:
-        # Per-step deltas: the actions ARE the motion. No differencing, and
-        # therefore none of the differencing noise — which is the whole point of
-        # comparing the two representations here.
-        dp, dg = pred[:m, :3], gt_rel[:m, :3]
-    print("   -- executed deltas (what the arm actually receives), mm --")
-    print(f"   {'axis':>6} {'demo/step':>10} {'pred/step':>10} {'scatter':>9} "
-          f"{'straightness':>13} {'lag-1 ac':>9}")
-    for i, ax in enumerate("xyz"):
-        net, path = abs(dp[:, i].sum()), np.abs(dp[:, i]).sum()
-        ac = lag1(dp[:, i])
-        print(f"   {ax:>6} {np.abs(dg[:, i]).mean() * 1000:10.2f} "
-              f"{np.abs(dp[:, i]).mean() * 1000:10.2f} {dp[:, i].std() * 1000:9.2f} "
-              f"{(net / path if path else 0):13.2f} "
-              f"{'     flat' if ac is None else f'{ac:9.2f}'}")
-    err = np.linalg.norm(dp - dg, axis=1) * 1000
-    true = np.linalg.norm(dg, axis=1) * 1000
-    snr = (true.mean() / err.mean()) if err.mean() > 1e-9 else float("inf")
-    print(f"   per-step error {err.mean():5.2f} mm against {true.mean():5.2f} mm "
-          f"of true motion -> SNR "
-          + ("exact" if snr == float("inf") else f"{snr:.2f}"))
-    print("   (straightness ~0, or lag-1 ac toward -0.5, means differencing "
-          "noise rather than motion)")
-
-    if n_exec < len(pred):
-        de = np.diff(pred[:n_exec, :3], axis=0)
-        print(f"   over the {n_exec} actions --n_action_steps would execute: "
-              f"net {np.linalg.norm(de.sum(axis=0)) * 1000:.1f} mm of "
-              f"{np.abs(de).sum() * 1000:.1f} mm travelled")
-    return {"step_err_mm": float(err.mean()), "snr": float(snr)}
+        snr_out = float(np.mean([s for s in snrs if np.isfinite(s)]))
+    return {"step_err_mm": float(np.mean(errs)), "snr": snr_out}
 
 
-def report_gripper_schedule(pred, gt_rel, n_exec):
+def report_gripper_schedule(pred, gt_rel, n_exec, closure_cols=None):
     """WHEN in the chunk does the policy close? Decides --n_action_steps.
 
     On the robot, closure reached ~1.0 only at chunk index 14 with
@@ -117,31 +136,43 @@ def report_gripper_schedule(pred, gt_rel, n_exec):
     ramp starts after n_exec, executing more of the chunk is the fix; if it
     starts inside it, something else is wrong.
     """
-    close = pred[:, -1]
-    gt_close = gt_rel[:min(len(gt_rel), len(pred)), -1]
-
     def first_above(v, thr=0.9):
         idx = np.where(np.asarray(v) >= thr)[0]
         return int(idx[0]) if len(idx) else None
 
-    fp, fg = first_above(close), first_above(gt_close)
-    print("   -- gripper closure across the chunk --")
-    step = max(1, len(close) // 10)
-    print("   idx :  " + " ".join(f"{i:5d}" for i in range(0, len(close), step)))
-    print("   pred:  " + " ".join(f"{close[i]:5.2f}" for i in range(0, len(close), step)))
-    print("   GT  :  " + " ".join(
-        f"{gt_close[i]:5.2f}" if i < len(gt_close) else "    -"
-        for i in range(0, len(close), step)))
-    print(f"   first closure >= 0.9 : pred index {fp}, GT index {fg}")
-    if fp is None:
-        print("   -> no close anywhere in this chunk (frame is before the grasp?)")
-    elif fp >= n_exec:
-        print(f"   -> !! the close is at index {fp} but --n_action_steps only "
-              f"executes 0..{n_exec - 1}: the grasp command is DISCARDED every "
-              f"replan. Raise --n_action_steps above {fp}.")
-    else:
-        print(f"   -> the close falls inside the executed window (0..{n_exec - 1}).")
-    return {"pred_close": fp, "gt_close": fg}
+    cols = closure_cols or [pred.shape[1] - 1]
+    found_p, found_g = [], []
+    for arm_i, col in enumerate(cols):
+        close = pred[:, col]
+        gt_close = gt_rel[:min(len(gt_rel), len(pred)), col]
+        fp, fg = first_above(close), first_above(gt_close)
+        if len(cols) == 1:
+            print("   -- gripper closure across the chunk --")
+        else:
+            print(f"   -- arm {arm_i} gripper closure (channel {col}) --")
+        step = max(1, len(close) // 10)
+        print("   idx :  " + " ".join(f"{i:5d}" for i in range(0, len(close), step)))
+        print("   pred:  " + " ".join(f"{close[i]:5.2f}" for i in range(0, len(close), step)))
+        print("   GT  :  " + " ".join(
+            f"{gt_close[i]:5.2f}" if i < len(gt_close) else "    -"
+            for i in range(0, len(close), step)))
+        print(f"   first closure >= 0.9 : pred index {fp}, GT index {fg}")
+        if fp is None:
+            print("   -> no close anywhere in this chunk (frame is before the grasp?)")
+        elif fp >= n_exec:
+            print(f"   -> !! the close is at index {fp} but --n_action_steps only "
+                  f"executes 0..{n_exec - 1}: the grasp command is DISCARDED every "
+                  f"replan. Raise --n_action_steps above {fp}.")
+        else:
+            print(f"   -> the close falls inside the executed window (0..{n_exec - 1}).")
+        found_p.append(fp)
+        found_g.append(fg)
+
+    def earliest(xs):
+        ys = [x for x in xs if x is not None]
+        return min(ys) if ys else None
+
+    return {"pred_close": earliest(found_p), "gt_close": earliest(found_g)}
 
 
 def main():
@@ -225,7 +256,7 @@ def main():
                       if "AbsoluteFromChunkRelative" not in type(st).__name__]
         print(f"chunk-relative: removed {before - len(post.steps)} inverse "
               "step(s) from the postprocessor")
-    cams = [k for k in policy.config.input_features if "image" in k]
+    cams = list(policy.config.image_features)
     print(f"loaded {args.checkpoint} on {device} | cameras {cams} | "
           f"chunk {policy.config.chunk_size}")
 
@@ -254,13 +285,18 @@ def main():
         item = ds[min(args.frame, len(ds) - 1)]
         batch = {"task": args.task}
         for k in cams:
-            # our datasets have ONE camera (cam0); empty_cameras slots are
-            # zero-filled, matching training's empty-camera padding.
+            # A camera the checkpoint lists but this frame lacks (an empty slot)
+            # is zero-filled, matching training's empty-camera padding. A bimanual
+            # frame has one image per arm and each is passed under its own key.
             batch[k] = (item[k] if k in item else torch.zeros_like(item[cams[0]])
                         ).unsqueeze(0).to(device)
         batch["observation.state"] = torch.as_tensor(
             np.asarray(item["observation.state"], dtype=np.float32)).unsqueeze(0).to(device)
         gt = np.asarray(item["action"], dtype=np.float32)
+        # Each arm's block ends in its closure (projected) or distal (raw) channel.
+        names = [str(n).lower() for n in ds.meta.features["action"].get("names") or []]
+        closure_cols = [i for i, n in enumerate(names) if n.endswith(("closure", "distal"))]
+        n_arms = len(closure_cols) or 1
         if first_batch is None:
             first_batch = dict(batch)   # reused by the --task2 probe
         try:
@@ -276,18 +312,27 @@ def main():
                                    for j in range(idx, min(idx + n_pred, len(ds)))])
                 gt_rel, _rep = to_chunk_relative(gt_abs)
                 m = min(len(gt_rel), n_pred)
-                pos_err = np.linalg.norm(a[:m, :3] - gt_rel[:m, :3], axis=1)
+                width = a.shape[1] // n_arms
+                pos_err = np.mean([np.linalg.norm(
+                    a[:m, i * width:i * width + 3] - gt_rel[:m, i * width:i * width + 3], axis=1)
+                    for i in range(n_arms)], axis=0)
                 print(f"ep {ep} frame {args.frame} (chunk of {n_pred}, {m} GT frames):")
                 print(f"   action 0 pose dims  = {np.round(a[0, :6], 5)} "
                       "(should be ~0 by construction)")
-                print(f"   final offset  pred  = {np.round(a[m - 1, :3], 4)} m")
-                print(f"                 GT    = {np.round(gt_rel[m - 1, :3], 4)} m")
+                for i in range(n_arms):
+                    who = "" if n_arms == 1 else f" arm {i}"
+                    print(f"   final offset{who}  pred  = {np.round(a[m - 1, i * width:i * width + 3], 4)} m")
+                    print(f"                 GT    = {np.round(gt_rel[m - 1, i * width:i * width + 3], 4)} m")
                 print(f"   position error       mean {pos_err.mean() * 1000:6.1f} mm "
                       f"| max {pos_err.max() * 1000:6.1f} mm")
-                print(f"   gripper pred[0]     = {np.round(a[0, 6:], 4)} "
-                      f"| GT {np.round(gt_rel[0, 6:], 4)}")
-                q = report_execution_quality(a, gt_rel, args.n_action_steps)
-                g = report_gripper_schedule(a, gt_rel, args.n_action_steps)
+                for i in range(n_arms):
+                    who = "" if n_arms == 1 else f" arm {i}"
+                    grip = slice(i * width + 6, i * width + 8)
+                    print(f"   gripper pred[0]{who} = {np.round(a[0, grip], 4)} "
+                          f"| GT {np.round(gt_rel[0, grip], 4)}")
+                q = report_execution_quality(a, gt_rel, args.n_action_steps,
+                                             closure_cols=closure_cols)
+                g = report_gripper_schedule(a, gt_rel, args.n_action_steps, closure_cols)
                 rows.append({"ep": ep, "chunk_err_mm": float(pos_err.mean()) * 1000,
                              "chunk_max_mm": float(pos_err.max()) * 1000, **q, **g})
             else:
@@ -308,12 +353,15 @@ def main():
                                                              len(ds)))])
                 n_pred = chunk.shape[0]
                 m = min(len(gt_chunk), n_pred)
-                err = np.linalg.norm(chunk[:m, :3] - gt_chunk[:m, :3], axis=1)
+                width = chunk.shape[1] // n_arms
+                err = np.mean([np.linalg.norm(
+                    chunk[:m, i * width:i * width + 3] - gt_chunk[:m, i * width:i * width + 3],
+                    axis=1) for i in range(n_arms)], axis=0)
                 print(f"   chunk of {n_pred} ({m} GT frames): per-step error "
                       f"mean {err.mean() * 1000:5.2f} mm | max {err.max() * 1000:5.2f} mm")
                 q = report_execution_quality(chunk, gt_chunk, args.n_action_steps,
-                                             differenced=False)
-                g = report_gripper_schedule(chunk, gt_chunk, args.n_action_steps)
+                                             differenced=False, closure_cols=closure_cols)
+                g = report_gripper_schedule(chunk, gt_chunk, args.n_action_steps, closure_cols)
                 rows.append({"ep": ep, "chunk_err_mm": float(err.mean()) * 1000,
                              "chunk_max_mm": float(err.max()) * 1000, **q, **g})
             outs.append(comparable(a))

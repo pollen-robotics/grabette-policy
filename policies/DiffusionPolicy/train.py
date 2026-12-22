@@ -2,7 +2,8 @@
 
 This script trains a DiffusionPolicy on a dataset prepared by convert_dataset.py:
   - observation.state = [proximal, distal]  (2D gripper joints — no absolute position)
-  - action = [dx, dy, dz, dr6d_0..5, proximal, distal]  (11D: deltas + gripper)
+  - action = [dx, dy, dz, dr6d_0..5, proximal, distal] per arm (11D; a bimanual
+    dataset concatenates one block per arm)
   - observation.images.cam0 = camera image
 
 The model sees camera + gripper state as input, and predicts delta actions.
@@ -457,13 +458,22 @@ def main():
     # pointing train.py at it crashes deep in the policy init with an opaque
     # AttributeError. Fail here with the actual diagnosis instead.
     action_dim = dataset_metadata.features["action"]["shape"][0]
-    if action_dim != 11 or "observation.state" not in dataset_metadata.features:
+    n_arms, rem = divmod(action_dim, 11)
+    # One 11D delta block per arm. 8 and 16 are the raw absolute layout
+    # (one arm, two arms); those still have to go through convert_dataset.py.
+    if rem or n_arms < 1 or "observation.state" not in dataset_metadata.features:
         raise SystemExit(
             f"\nERROR: this looks like a RAW dataset (action dim {action_dim}, "
             f"state {'present' if 'observation.state' in dataset_metadata.features else 'MISSING'}).\n"
-            f"train.py needs the CONVERTED dataset (11D delta actions + 2D gripper state).\n"
+            f"train.py needs the CONVERTED dataset (11D delta actions per arm + gripper state).\n"
             f"Run the prep pipeline first:  ./run_pipeline.sh {args.dataset_repo_id}\n"
             f"then train on its printed output (repo_id local/<name>_cartesian + --dataset_root)."
+        )
+    missing = [c for c in args.cameras if c not in dataset_metadata.camera_keys]
+    if missing:
+        raise SystemExit(
+            f"\nERROR: --cameras {missing} are not in this dataset.\n"
+            f"Available: {dataset_metadata.camera_keys or '(none)'}"
         )
 
     # ---- Policy configuration ----
@@ -704,7 +714,7 @@ def main():
     # ---- Training loop ----
     print(f"\nStarting training for {args.training_steps} steps on {device}")
     print(f"  Batch size:       {args.batch_size}")
-    print("  Actions:          pre-computed deltas (11D)")
+    print(f"  Actions:          pre-computed deltas ({action_dim}D, {n_arms} arm(s))")
     print(f"  Eval every:       {args.eval_freq} steps")
     print(f"  Checkpoints:      {output_dir}")
     if use_wandb:

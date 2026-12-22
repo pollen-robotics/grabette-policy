@@ -51,22 +51,33 @@ import torch
 from lerobot.datasets import LeRobotDataset
 from lerobot.policies import make_pre_post_processors
 
-from offline_eval import load_policy
+from offline_eval import arm_blocks, load_policy
 
 
-def get_chunk(policy, pre, post, device, img_prev, img_now, state, n_samples):
+def grip_signal(acts: np.ndarray) -> np.ndarray:
+    """How closed the gripper is. A bimanual action closes when either arm does."""
+    sig = None
+    for block in arm_blocks(acts):
+        closed = np.maximum(block[:, -2], block[:, -1])
+        sig = closed if sig is None else np.maximum(sig, closed)
+    return sig
+
+
+def get_chunk(policy, pre, post, device, frames_prev, frames_now, state, n_samples):
     """Predicted action chunk for an observation pair, averaged over a few
-    diffusion samples to suppress sampling noise."""
+    diffusion samples to suppress sampling noise.
+
+    frames_* are {camera key: CHW tensor}. Every camera the checkpoint was
+    trained on is swapped together: that is the observation, not one view of it.
+    """
     chunks = []
     for _ in range(n_samples):
         policy.reset()
         with torch.no_grad():
-            for img in (img_prev, img_now):
-                batch = {
-                    "observation.state": torch.as_tensor(state).float().unsqueeze(0).to(device),
-                    "observation.images.cam0": img.unsqueeze(0).to(device),
-                    "task": "pick",
-                }
+            for frames in (frames_prev, frames_now):
+                batch = {k: v.unsqueeze(0).to(device) for k, v in frames.items()}
+                batch["observation.state"] = torch.as_tensor(state).float().unsqueeze(0).to(device)
+                batch["task"] = "pick"
                 a0 = policy.select_action(pre(batch))
         acts = [post(a0)]
         q = policy._queues["action"]
@@ -77,12 +88,17 @@ def get_chunk(policy, pre, post, device, img_prev, img_now, state, n_samples):
 
 
 def describe(tag, chunk):
-    dz = chunk[:, 2].mean() * 1000
-    speed = np.linalg.norm(chunk[:, :3], axis=1).mean() * 1000
-    grip = np.maximum(chunk[:, 9], chunk[:, 10])
-    print(f"  {tag:36s} fwd dz {dz:6.2f} mm/step  |dp| {speed:5.2f}  "
-          f"grip start {grip[0]:.3f} end {grip[-1]:.3f}")
-    return dz, grip[-1]
+    blocks = arm_blocks(chunk)
+    stats = []
+    for i, block in enumerate(blocks):
+        dz = block[:, 2].mean() * 1000
+        speed = np.linalg.norm(block[:, :3], axis=1).mean() * 1000
+        grip = np.maximum(block[:, -2], block[:, -1])
+        stats.append((dz, float(grip[-1])))
+        label = tag if len(blocks) == 1 else f"{tag} [{i}]"
+        print(f"  {label:36s} fwd dz {dz:6.2f} mm/step  |dp| {speed:5.2f}  "
+              f"grip start {grip[0]:.3f} end {grip[-1]:.3f}")
+    return stats
 
 
 def main():
@@ -105,10 +121,11 @@ def main():
     ds = LeRobotDataset(args.dataset_repo_id, root=args.dataset_root, episodes=[args.episode])
     n = len(ds)
     acts = np.stack([np.asarray(ds[i]["action"]) for i in range(n)])
+    cams = list(policy.config.image_features)
 
     # locate the close from the gripper command signal (adaptive threshold,
     # same recipe as trim_release.py)
-    sig = np.maximum(acts[:, 9], acts[:, 10])
+    sig = grip_signal(acts)
     p10, p98 = np.percentile(sig, 10), np.percentile(sig, 98)
     if p98 - p10 < 0.08:
         raise SystemExit(f"episode {args.episode} shows no close (gripper range "
@@ -120,16 +137,23 @@ def main():
     print(f"episode {args.episode}: {n} frames, close starts t={t_close} "
           f"(probing mid={t_mid}, pre-grasp={t_pre})")
 
-    frame = lambda t: ds[t]["observation.images.cam0"]
+    frame = lambda t: {k: ds[t][k] for k in cams}
     state = lambda t: np.asarray(ds[t]["observation.state"])
 
     print("\n== 1. STOP-SWAP (close-trigger channel) ==")
     print("at MID-APPROACH state:")
-    dz_base, grip_base = describe("mid image (baseline)", chunk(frame(t_mid), frame(t_mid + 1), state(t_mid)))
-    dz_swap, grip_swap = describe("PRE-GRASP image swapped in", chunk(frame(t_pre), frame(t_pre + 1), state(t_mid)))
+    base = describe("mid image (baseline)", chunk(frame(t_mid), frame(t_mid + 1), state(t_mid)))
+    # The arm that is moving in the baseline is the one the verdict is about.
+    # One arm: index 0, and the numbers match the single-camera probe.
+    arm_i = int(np.argmax([abs(dz) for dz, _g in base]))
+    dz_base, grip_base = base[arm_i]
+    dz_swap, grip_swap = describe(
+        "PRE-GRASP image swapped in", chunk(frame(t_pre), frame(t_pre + 1), state(t_mid)))[arm_i]
     print("at PRE-GRASP state:")
-    dz_pre, _ = describe("pre-grasp image (baseline)", chunk(frame(t_pre), frame(t_pre + 1), state(t_pre)))
-    dz_rev, _ = describe("MID-APPROACH image swapped in", chunk(frame(t_mid), frame(t_mid + 1), state(t_pre)))
+    dz_pre = describe(
+        "pre-grasp image (baseline)", chunk(frame(t_pre), frame(t_pre + 1), state(t_pre)))[arm_i][0]
+    dz_rev = describe(
+        "MID-APPROACH image swapped in", chunk(frame(t_mid), frame(t_mid + 1), state(t_pre)))[arm_i][0]
 
     brakes = abs(dz_base) > 2 * abs(dz_swap) and grip_swap > grip_base + 0.02
     resumes = abs(dz_rev) > 2 * abs(dz_pre)
@@ -138,11 +162,15 @@ def main():
 
     print("\n== 2. PIXEL-SHIFT (lateral-servoing channel) ==")
     responses, fwd = [], []
+    def roll_all(frames, shift):
+        return {k: torch.roll(v, shifts=shift, dims=-1) for k, v in frames.items()}
+
     for shift in (-60, -30, 0, 30, 60):
-        f0 = torch.roll(frame(t_mid), shifts=shift, dims=-1)
-        f1 = torch.roll(frame(t_mid + 1), shifts=shift, dims=-1)
-        c = chunk(f0, f1, state(t_mid))
-        dx, dz = c[:8, 0].mean() * 1000, c[:8, 2].mean() * 1000
+        c = chunk(roll_all(frame(t_mid), shift), roll_all(frame(t_mid + 1), shift), state(t_mid))
+        # First 8 steps of the arm the stop-swap is judging. Column 0 is that
+        # arm's lateral delta, column 2 its forward delta.
+        moving = arm_blocks(c)[arm_i]
+        dx, dz = moving[:8, 0].mean() * 1000, moving[:8, 2].mean() * 1000
         responses.append(dx)
         fwd.append(abs(dz))
         print(f"  shift {shift:+4d}px: dx {dx:+6.2f} mm/step   dz {dz:+6.2f}")

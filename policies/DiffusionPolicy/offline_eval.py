@@ -115,20 +115,33 @@ def gripper_lag(pred: np.ndarray, gt: np.ndarray, max_lag: int = 60) -> tuple[in
     return list(lags)[best], corr0
 
 
+# [dp(3), dr6d(6), gripper(2)], once per arm.
+DELTA_WIDTH = 11
+
+
+def arm_blocks(a: np.ndarray) -> list[np.ndarray]:
+    """One 11D delta block per arm."""
+    if a.shape[1] % DELTA_WIDTH:
+        raise ValueError(f"expected 11D delta actions per arm, got {a.shape[1]}D")
+    return [a[:, i:i + DELTA_WIDTH] for i in range(0, a.shape[1], DELTA_WIDTH)]
+
+
 def replay_episode(policy, pre, post, ds: LeRobotDataset, start: int, end: int,
                    device: str) -> tuple[np.ndarray, np.ndarray]:
     """Feed one episode's recorded observations through the deployment inference
-    path; return (predicted, ground-truth) action arrays of shape (T, 11)."""
+    path; return (predicted, ground-truth) action arrays of shape (T, 11 * arms)."""
     policy.reset()  # fresh obs/action queues, like an episode start on the robot
+    cams = list(policy.config.image_features)
     preds, gts = [], []
     for i in range(start, end):
         sample = ds[i]
         batch = {
             # dataset frames are already float32 CHW in [0,1]
-            "observation.images.cam0": sample["observation.images.cam0"].unsqueeze(0).to(device),
             "observation.state": sample["observation.state"].unsqueeze(0).to(device),
             "task": sample.get("task", ""),
         }
+        for k in cams:
+            batch[k] = sample[k].unsqueeze(0).to(device)
         batch = pre(batch)
         with torch.no_grad():
             action = policy.select_action(batch)
@@ -138,8 +151,8 @@ def replay_episode(policy, pre, post, ds: LeRobotDataset, start: int, end: int,
     return np.stack(preds), np.stack(gts)
 
 
-def episode_metrics(pred: np.ndarray, gt: np.ndarray) -> dict:
-    """Open-loop agreement metrics for one episode (11D delta actions)."""
+def _block_metrics(pred: np.ndarray, gt: np.ndarray) -> dict:
+    """Open-loop agreement for one arm's 11D delta block."""
     pos_p, pos_g = pred[:, :3], gt[:, :3]
     # cosine similarity of the position delta DIRECTION, where GT actually moves
     moving = np.linalg.norm(pos_g, axis=1) > 1e-4  # > 0.1 mm
@@ -162,6 +175,17 @@ def episode_metrics(pred: np.ndarray, gt: np.ndarray) -> dict:
     }
 
 
+def episode_metrics(pred: np.ndarray, gt: np.ndarray) -> dict:
+    """Open-loop agreement, averaged across arms. One arm is that arm's numbers."""
+    parts = [_block_metrics(p, g) for p, g in zip(arm_blocks(pred), arm_blocks(gt))]
+    out = {}
+    for key in parts[0]:
+        vals = [p[key] for p in parts if np.isfinite(p[key])]
+        out[key] = float(np.mean(vals)) if vals else float("nan")
+    out["grip_lag"] = int(round(out["grip_lag"])) if np.isfinite(out["grip_lag"]) else 0
+    return out
+
+
 def plot_episode(pred: np.ndarray, gt: np.ndarray, ep: int, out_dir: Path) -> None:
     """3-panel overlay PNG: integrated path, per-step |Δpos|, gripper channels."""
     try:
@@ -171,25 +195,28 @@ def plot_episode(pred: np.ndarray, gt: np.ndarray, ep: int, out_dir: Path) -> No
     except ImportError:
         print("  (matplotlib not installed — skipping plots)")
         return
-    path_p, path_g = integrate_deltas(pred), integrate_deltas(gt)
+    blocks = list(zip(arm_blocks(pred), arm_blocks(gt)))
     fig = plt.figure(figsize=(15, 4.5))
     ax = fig.add_subplot(1, 3, 1, projection="3d")
-    ax.plot(*path_g.T, label="GT", lw=2)
-    ax.plot(*path_p.T, label="pred", lw=1.5, alpha=0.8)
-    ax.scatter(*path_g[0], c="k", s=30)
+    ax2 = fig.add_subplot(1, 3, 2)
+    ax3 = fig.add_subplot(1, 3, 3)
+    for i, (p, g) in enumerate(blocks):
+        tag = f" a{i}" if len(blocks) > 1 else ""
+        path_p, path_g = integrate_deltas(p), integrate_deltas(g)
+        ax.plot(*path_g.T, label=f"GT{tag}", lw=2)
+        ax.plot(*path_p.T, label=f"pred{tag}", lw=1.5, alpha=0.8)
+        ax.scatter(*path_g[0], c="k", s=30)
+        ax2.plot(np.linalg.norm(g[:, :3], axis=1) * 1000, label=f"GT{tag}", lw=2)
+        ax2.plot(np.linalg.norm(p[:, :3], axis=1) * 1000, label=f"pred{tag}", lw=1, alpha=0.8)
+        ax3.plot(g[:, 9], label=f"prox GT{tag}", lw=2)
+        ax3.plot(p[:, 9], label=f"prox pred{tag}", lw=1, alpha=0.8)
+        ax3.plot(g[:, 10], label=f"dist GT{tag}", lw=2, ls="--")
+        ax3.plot(p[:, 10], label=f"dist pred{tag}", lw=1, ls="--", alpha=0.8)
     ax.set_title(f"ep {ep} — integrated path (m)")
     ax.legend()
-    ax2 = fig.add_subplot(1, 3, 2)
-    ax2.plot(np.linalg.norm(gt[:, :3], axis=1) * 1000, label="GT", lw=2)
-    ax2.plot(np.linalg.norm(pred[:, :3], axis=1) * 1000, label="pred", lw=1, alpha=0.8)
     ax2.set_title("per-step |Δpos| (mm)")
     ax2.set_xlabel("step")
     ax2.legend()
-    ax3 = fig.add_subplot(1, 3, 3)
-    ax3.plot(gt[:, 9], label="prox GT", lw=2)
-    ax3.plot(pred[:, 9], label="prox pred", lw=1, alpha=0.8)
-    ax3.plot(gt[:, 10], label="dist GT", lw=2, ls="--")
-    ax3.plot(pred[:, 10], label="dist pred", lw=1, ls="--", alpha=0.8)
     ax3.set_title("gripper (rad)")
     ax3.set_xlabel("step")
     ax3.legend(fontsize=8)
@@ -203,7 +230,8 @@ def plot_episode(pred: np.ndarray, gt: np.ndarray, ep: int, out_dir: Path) -> No
 def main():
     p = argparse.ArgumentParser(description="Offline open-loop policy check on recorded episodes")
     p.add_argument("--checkpoint", required=True, help="Trained checkpoint (local dir or Hub id)")
-    p.add_argument("--dataset_repo_id", required=True, help="Converted (11D delta) dataset")
+    p.add_argument("--dataset_repo_id", required=True,
+                   help="Converted dataset (11D delta actions per arm)")
     p.add_argument("--dataset_root", default=None, help="Local dataset root (else HF cache/Hub)")
     p.add_argument("--episodes", type=int, nargs="+", default=None,
                    help="Explicit episode indices. Default: the split saved next to the "
@@ -224,13 +252,14 @@ def main():
     # Guard: a RAW dataset (8D actions, no observation.state) is not what the
     # checkpoint trained on — comparing against it is meaningless and crashes
     # later. Same guard as train.py / ood_check.py.
-    if "observation.state" not in meta.features or meta.features["action"]["shape"][0] != 11:
+    action_dim = meta.features["action"]["shape"][0]
+    if "observation.state" not in meta.features or action_dim % DELTA_WIDTH or action_dim < DELTA_WIDTH:
         raise SystemExit(
             f"\nERROR: '{args.dataset_repo_id}' looks like a RAW dataset "
-            f"(action dim {meta.features['action']['shape'][0]}, "
+            f"(action dim {action_dim}, "
             f"state {'present' if 'observation.state' in meta.features else 'MISSING'}).\n"
             f"Point --dataset_repo_id at the converted *_cartesian dataset the checkpoint\n"
-            f"was trained on (run_pipeline.sh output)."
+            f"was trained on (run_pipeline.sh output; 11D delta actions per arm)."
         )
     split_src = "explicit --episodes"
     episodes = args.episodes

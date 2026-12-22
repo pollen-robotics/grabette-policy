@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 import torch
 from lerobot.processor import DataProcessorPipeline, ProcessorStepRegistry
-from grabette_chunkrel._lerobot_types import TransitionKey
+from grabette_chunkrel._lerobot_types import TransitionKey  # See WARNING in _lerobot_types.py
 
+from grabette_chunkrel.chunk_relative import from_chunk_relative
 from grabette_chunkrel.chunk_relative_processor import (
     INVERSE_STEP_NAME,
     STEP_NAME,
@@ -35,10 +36,13 @@ def transition(action):
 
 # ── forward / inverse pairing ───────────────────────────────────────────
 
-def test_forward_then_inverse_recovers_the_absolute_actions():
+@pytest.mark.parametrize("n_arms", [1, 2])
+def test_forward_then_inverse_recovers_the_absolute_actions(n_arms):
     """The pair must be exact: any error is a systematic offset on every
-    commanded pose."""
-    act = make_batch()
+    commanded pose. Bimanual [left 8D | right 8D]: each arm is relative to its
+    OWN first pose, exactly as if it were alone."""
+    arms = [make_batch(seed=i) for i in range(n_arms)]
+    act = torch.cat(arms, dim=-1)
     fwd = ChunkRelativeActionsStep()
     inv = AbsoluteFromChunkRelativeStep(relative_step=fwd)
 
@@ -46,8 +50,14 @@ def test_forward_then_inverse_recovers_the_absolute_actions():
     back = inv(transition(rel))[TransitionKey.ACTION]
 
     assert rel.shape == act.shape
-    assert torch.abs(back[..., :3] - act[..., :3]).max() < 2e-3
-    assert torch.abs(back[..., 6:] - act[..., 6:]).max() < 1e-4
+    for i, arm in enumerate(arms):
+        block = slice(8 * i, 8 * (i + 1))
+        alone = ChunkRelativeActionsStep()(transition(arm))[TransitionKey.ACTION]
+        assert torch.allclose(rel[..., block], alone, atol=1e-6)
+        assert torch.abs(back[..., block][..., :3] - arm[..., :3]).max() < 2e-3
+        assert torch.abs(back[..., block][..., 6:] - arm[..., 6:]).max() < 1e-4
+    with pytest.raises(ValueError, match=f"{6 * n_arms}D reference"):
+        from_chunk_relative(np.zeros((5, 8 * n_arms)), np.zeros(6 * n_arms + 6))
 
 
 def test_the_forward_step_actually_changes_the_actions():

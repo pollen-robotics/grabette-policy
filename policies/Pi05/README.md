@@ -371,6 +371,38 @@ uv run python examples/evaluate.py \
     --num_episodes 10 --ask_success session.jsonl --dump_obs /tmp/dump_pi05
 ```
 
+**Bimanual checkpoints** (one `<arm>_cam0` camera and one 11D action block per
+arm, e.g. `left`/`right`) run in mode A. Start one arm server per arm
+(`grpc_server_real --side left --arm_port 50053` next to the right one on
+50052) and one Gripette per arm, then name each address after its arm. The
+startup log gives the arm order that `--home_joints` (7 values per arm) and
+`--start_gripper` (one pair per arm, or a single shared pair) follow:
+
+```bash
+uv run python examples/evaluate.py \
+    --checkpoint <user>/<task>_pi05 \
+    --task "<training task string>" \
+    --arm_addr left=<robot-ip>:50053 right=<robot-ip>:50052 \
+    --gripper_addr left=<left-gripette>:50051 right=<right-gripette>:50051 \
+    --grasp_projection on --grip_torque_limit 0.25 \
+    --n_action_steps 25 --fps 30 \
+    --home_joints <left 7 joints> <right 7 joints> \
+    --start_gripper <left prox dist> <right prox dist> \
+    --num_episodes 10 --ask_success session.jsonl --dump_obs /tmp/dump_pi05
+```
+
+Bimanual checkpoints run through the same sync loop as single-arm ones, so
+every sync option (`--grip_assist`, `--latch_close`, `--commit_close`,
+`--skip_stale`, `--max_ticks`, `--log_gripper`, chunk-relative checkpoints)
+applies per arm; only `--async_exec` is refused. The left arm server loads the
+`openarm_left` model (`grpc_server_real.py --side left`). Validate the left arm
+with `cartesian_square.py` before any policy run.
+
+Bimanual checkpoints also run in mode B. On the robot side, pass `--checkpoint`
+next to `--policy_addr`. Only the config is read, no weights are loaded. It
+supplies the arm order from the action names and the chunk-relative and
+grasp-projection detection. Without it, arms follow camera order.
+
 Deployment settings that matter (each traced to a measured failure):
 
 - `--grasp_projection on` (both modes) — the dataset's gripper channels are

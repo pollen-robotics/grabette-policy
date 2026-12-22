@@ -305,32 +305,39 @@ def select_stride(episodes: list[int], k: int) -> list[int]:
     return sorted({episodes[i] for i in idx})
 
 
-def episode_descriptors(actions_by_episode: dict[int, np.ndarray],
-                        closure_col: int | None) -> dict[int, np.ndarray]:
+def episode_descriptors(actions_by_episode: dict[int, np.ndarray], closure_cols: list[int],
+                        n_arms: int = 1) -> dict[int, np.ndarray]:
     """One vector per episode describing the situation it represents.
 
     Where a closure channel exists the grasp POINT is the most meaningful
-    descriptor — it is literally where the object was. Otherwise fall back to the
-    trajectory's start, end and extent, which still separates episodes that go to
-    different places.
+    descriptor — it is literally where the object was. A bimanual action has one
+    closure channel per arm, the last of its block, and each arm contributes the
+    position of its own block at its own peak. Otherwise fall back to the
+    trajectory's start, end and extent (every one of `n_arms` positions), which
+    still separates episodes that go to different places.
     """
     out = {}
     for ep, a in actions_by_episode.items():
         if len(a) == 0:
             continue
-        if closure_col is not None:
+        width = a.shape[1] // (len(closure_cols) or n_arms)
+        if closure_cols:
             # The frame of PEAK closure, not merely of a detected close: 12% of
             # sugar-cup episodes never reach 0.9 (the fingers stop on the cube),
             # and mixing 3-vectors for those that do with 9-vectors for those
             # that do not gives a ragged set that cannot be stacked. Peak closure
             # is the right answer for both — it is where the grasp was attempted.
-            cl = a[:, closure_col]
-            hit = np.where(cl >= 0.9)[0]
-            i = int(hit[0]) if len(hit) else int(np.argmax(cl))
-            out[ep] = np.asarray(a[i, :3], dtype=np.float64)
+            parts = []
+            for col in closure_cols:
+                cl = a[:, col]
+                hit = np.where(cl >= 0.9)[0]
+                i = int(hit[0]) if len(hit) else int(np.argmax(cl))
+                start = col + 1 - width
+                parts.append(np.asarray(a[i, start:start + 3], dtype=np.float64))
+            out[ep] = np.concatenate(parts)
             continue
-        out[ep] = np.concatenate([a[0, :3], a[-1, :3],
-                                  a[:, :3].max(axis=0) - a[:, :3].min(axis=0)])
+        pos = np.concatenate([a[:, i * width:i * width + 3] for i in range(n_arms)], axis=1)
+        out[ep] = np.concatenate([pos[0], pos[-1], pos.max(axis=0) - pos.min(axis=0)])
     return out
 
 
@@ -493,9 +500,12 @@ def _make_train_eval_datasets(cfg):
         if not by_ep:
             raise RuntimeError("no action data found")
         names = (meta.features.get("action") or {}).get("names") or []
-        closure_col = next(
-            (i for i, n in enumerate(names) if str(n).lower() == "closure"), None)
-        descriptors = episode_descriptors(by_ep, closure_col)
+        # `closure` on one arm, `left_closure` / `right_closure` on two; each arm
+        # ends in closure (projected) or distal (raw).
+        low = [str(n).lower() for n in names]
+        closure_cols = [i for i, n in enumerate(low) if n == "closure" or n.endswith("_closure")]
+        n_arms = max(1, sum(n.endswith(("closure", "distal")) for n in low))
+        descriptors = episode_descriptors(by_ep, closure_cols, n_arms)
 
         base = list(cfg.dataset.episodes) if cfg.dataset.episodes else sorted(by_ep)
         ep_tasks = meta.episodes["tasks"]
