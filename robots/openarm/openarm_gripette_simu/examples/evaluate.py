@@ -2982,7 +2982,11 @@ def main():
         if args.no_reset:
             logger.info("--no_reset: starting from the arm's current pose")
         else:
-            reset_resps = [lift_then_reset(s, arm_pb2, home, args.home_lift, args.fps, check)
+            # Only the previous episode's end pose is near the table; with
+            # --return_home the arm is already home, before the first episode
+            # it is wherever the operator left it.
+            lift = args.home_lift if ep > 0 and not args.return_home else 0.0
+            reset_resps = [lift_then_reset(s, arm_pb2, home, lift, args.fps, check)
                            for s, home, check in zip(arm_stubs, home_joints, lift_checks)]
             if not all(r.success for r in reset_resps):
                 logger.error(f"Reset failed: {'; '.join(r.error for r in reset_resps if not r.success)}")
