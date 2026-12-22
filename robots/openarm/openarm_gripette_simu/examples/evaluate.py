@@ -2743,7 +2743,7 @@ def main():
         raise SystemExit(
             f"--home_joints has {len(args.home_joints)} values but the arm has "
             f"{arm_dof} joints" + (f" (x{n_arms} arms)" if n_arms > 1 else "") + ". Reset would "
-            f"be handed a pose of the wrong width.")
+            "be handed a pose of the wrong width.")
     home_joints = ([args.home_joints[i * arm_dof:(i + 1) * arm_dof] for i in range(n_arms)]
                    if args.home_joints is not None else [None] * n_arms)
     if len(args.start_gripper) not in (2, 2 * n_arms):
@@ -2774,7 +2774,12 @@ def main():
             logger.info(f"{arm_dof}-joint arm (not the OpenArm): no pose-frame conversion")
         else:
             logger.info(f"Policy pose frame: {pose_frame}")
-            arm_stub = wrap_pose_frame(arm_stub, arm_pb2, pose_frame)
+            # cad_oak_l is a right-arm, pre-#42 frame: no left-arm conversion exists.
+            if n_arms > 1 and pose_frame != "P":
+                raise SystemExit(f"--pose_frame {pose_frame} is single (right) arm only; "
+                                 "multi-arm checkpoints run in P.")
+            arm_stubs = [wrap_pose_frame(s, arm_pb2, pose_frame) for s in arm_stubs]
+            arm_stub = arm_stubs[0]
 
     # Persistent camera stream: opened ONCE for the whole run. Opening a fresh
     # gRPC stream per observation blocked ~200 ms/step (measured), silently
