@@ -1742,7 +1742,7 @@ def run_episode(
     the tick loop below. remote_k/remote_img_wh configure it (see main()).
 
     arms: for a multi-arm checkpoint, one dict per arm in the checkpoint's arm
-    order (name, arm_stub, gripper_stub, camera, grip_ref, grip_assist,
+    order (name, arm_stub, gripper_stub, stream, grip_ref, grip_assist,
     chunk_relative), replacing the single-arm arguments of the same names. Each
     arm's camera is `observation.images.<name>_cam0`, the states concatenate
     in arm order and the action splits into one block per arm. Cartesian
@@ -1751,9 +1751,9 @@ def run_episode(
     them."""
     if arms is None:
         arms = [{"name": None, "arm_stub": arm_stub, "gripper_stub": gripper_stub,
-                 "camera": camera, "grip_ref": grip_ref, "grip_assist": grip_assist,
+                 "stream": camera, "grip_ref": grip_ref, "grip_assist": grip_assist,
                  "chunk_relative": chunk_relative}]
-    arm_stub, camera = arms[0]["arm_stub"], arms[0]["camera"]
+    arm_stub, camera = arms[0]["arm_stub"], arms[0]["stream"]
     rels = [arm["chunk_relative"] for arm in arms if arm["chunk_relative"] is not None]
     for arm in arms:
         arm.update(grip_latch=None, prev_ts=None, min_offset=float("inf"),
@@ -1831,7 +1831,7 @@ def run_episode(
             img, st, frame_ts_ms = build_observation(
                 arm["arm_stub"],
                 arm_pb2,
-                arm["camera"],
+                arm["stream"],
                 use_relative_proprio,
                 arm.get("start_pos", start_pos),
                 arm.get("start_rot", start_rot),
@@ -1993,7 +1993,7 @@ def run_episode(
                         # states concatenate in arm order (one arm: cam0, 2D).
                         obs = {"task": task}
                         if remote_frames == 2:
-                            pairs = [arm["camera"].get_pair() for arm in arms]
+                            pairs = [arm["stream"].get_pair() for arm in arms]
                             for arm, ((img_prev, _, _), (img_now, _, _)) in zip(arms, pairs):
                                 obs[arm["image_key"]] = np.stack([_img(img_prev), _img(img_now)])
                             obs["observation.state"] = np.stack(
@@ -2002,7 +2002,7 @@ def run_episode(
                         else:
                             # Single-frame policies (Pi0/Pi0.5): freshest frame
                             # at replan time, unstacked wire shapes.
-                            frames = [arm["camera"].get() for arm in arms]
+                            frames = [arm["stream"].get() for arm in arms]
                             for arm, (img_now, _, _) in zip(arms, frames):
                                 obs[arm["image_key"]] = _img(img_now)
                             obs["observation.state"] = np.concatenate(
@@ -2112,7 +2112,7 @@ def run_episode(
 
         for arm in arms:
             gripper_goal, state, tag = arm["goal"], arm["state"], arm["tag"]
-            grip_assist, cam = arm["grip_assist"], arm["camera"]
+            grip_assist, cam = arm["grip_assist"], arm["stream"]
             gg1 = float(gripper_goal[0])
             gg2 = float(gripper_goal[1]) if len(gripper_goal) > 1 else 0.0
             if grasp_projection is not None:
@@ -3042,7 +3042,7 @@ def main():
         ) if args.grip_assist is not None else None for ref in grip_refs]
         assist = assists[0]
         # Each arm differences its own chunk, so each needs its own converter.
-        arm_dicts = ([{"name": n, "arm_stub": a, "gripper_stub": g, "camera": c, "grip_ref": r,
+        arm_dicts = ([{"name": n, "arm_stub": a, "gripper_stub": g, "stream": c, "grip_ref": r,
                        "grip_assist": s, "start_pos": sp, "start_rot": sr,
                        "chunk_relative": type(chunk_relative)() if chunk_relative else None}
                       for n, a, g, c, r, s, (sp, sr) in zip(arms, arm_stubs, gripper_stubs,

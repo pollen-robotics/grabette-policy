@@ -177,7 +177,7 @@ def test_each_arm_gets_its_own_half(ev, remote, tmp_path):
     client = FakeClient(np.concatenate([left, right])) if remote else None
     proj = GraspProjection()
     arms = [{"name": n, "arm_stub": FakeArm(x), "gripper_stub": FakeGripper(),
-             "camera": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
+             "stream": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
              "chunk_relative": None}
             for n, v, g, x in (("left", 10, (0.1, 0.2), 0.0), ("right", 200, (0.5, 0.6), 1.0))]
     pb2 = SimpleNamespace(
@@ -237,7 +237,7 @@ def test_relative_state_uses_each_arms_start(ev):
     """
     policy = FakePolicy(np.zeros(22))
     arms = [{"name": n, "arm_stub": FakeArm(x), "gripper_stub": FakeGripper(),
-             "camera": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
+             "stream": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
              "chunk_relative": None,
              "start_pos": np.array(origin, np.float32), "start_rot": np.eye(3)}
             for n, v, g, x, origin in (
