@@ -1,11 +1,13 @@
 """Quantify a Grabette dataset — RAW (8D absolute pose) or CONVERTED (11D delta).
 
-Handles both action layouts the converter accepts, so it works at README step 1
-(inspect the raw dataset, before conversion) AND step 2 (the converted dataset):
+Handles both action layouts the converter accepts, one block per arm, so it
+works at README step 1 (inspect the raw dataset, before conversion) AND step 2
+(the converted dataset). A bimanual recording is those blocks concatenated:
   raw 8D:        [x, y, z, ax, ay, az, proximal(6), distal(7)]   — absolute pose
   converted 11D: [dx, dy, dz, r6d_0..5, proximal(9), distal(10)] — per-step deltas
 Position-delta / SLAM-spike checks are computed consistently for both (raw poses
-are diffed within-episode; converted actions are already per-step deltas).
+are diffed within-episode; converted actions are already per-step deltas). An
+episode is flagged when ANY arm spikes.
 
 Prints the QA numbers that gate training: dataset size, per-step action-delta
 magnitudes (position + rotation), supervision SNR (motion vs SLAM noise),
@@ -23,6 +25,33 @@ from lerobot.datasets import LeRobotDataset, load_episodes
 from scipy.spatial.transform import Rotation
 
 from rotation import rotation_6d_to_rotation_matrix_numpy
+
+def action_layout(dim: int) -> tuple[int, bool] | None:
+    """(block width, is_delta) for a Grabette action, or None.
+
+    11 (converted per-step deltas) wins over 8 when both divide, except that a
+    plain 8-wide raw action is not a multiple of 11. A bimanual recording is
+    an integer number of those blocks.
+    """
+    if dim >= 11 and dim % 11 == 0 and (dim % 8 != 0 or dim == 11):
+        return 11, True
+    if dim >= 8 and dim % 8 == 0:
+        return 8, False
+    return None
+
+
+def arm_labels(names: list | None, n_arms: int, width: int) -> list[str]:
+    """Side prefix of each block (`left`, `right`), or '' for one unprefixed arm."""
+    names = [str(n) for n in names or []]
+    if len(names) != n_arms * width:
+        return ["" if n_arms == 1 else str(i) for i in range(n_arms)]
+    labels = []
+    for i in range(n_arms):
+        block = names[i * width:(i + 1) * width]
+        prox = next((n for n in block if n.endswith("proximal")), "")
+        labels.append(prox[: -len("proximal")].rstrip("_"))
+    return labels
+
 
 def per_step_rotation_deg(A: np.ndarray, ep: np.ndarray, eps: np.ndarray, is_delta: bool) -> np.ndarray:
     """Per-step rotation-delta magnitude in degrees, for both action layouts.
@@ -84,78 +113,91 @@ def video_length_mismatches(meta) -> list[tuple[int, str, int, int]]:
 def analyze(repo_id: str, root: str | None = None):
     ds = LeRobotDataset(repo_id, root=root)
     hf = ds.hf_dataset.select_columns(["action", "episode_index"])
-    A = np.stack([np.asarray(a, dtype=np.float64) for a in hf["action"]])  # [T, 11]
+    A = np.stack([np.asarray(a, dtype=np.float64) for a in hf["action"]])  # [T, D]
     ep = np.asarray(hf["episode_index"])
     eps = np.unique(ep)
 
     print(f"\n{'='*64}\n  {repo_id}\n{'='*64}")
 
     # --- Layout detection. The converter accepts a raw 8D or converted 11D
-    #     action; the gripper columns and the meaning of the first 3 dims
-    #     differ, so branch on the action dim rather than assuming 11D. ---
-    D = A.shape[1]
-    if D == 8:
-        is_delta = False
-        layout = "raw 8D (absolute pose + axis-angle + 2D gripper)"
-    elif D == 11:
-        is_delta = True
-        layout = "converted 11D (camera-local delta actions + 2D gripper)"
-    else:
-        print(f"  ERROR: action dim = {D}; expected 8 (raw) or 11 (converted).")
+    #     action, once per arm; the gripper columns and the meaning of the
+    #     first 3 dims differ, so branch on the block width. ---
+    layout_of = action_layout(A.shape[1])
+    if layout_of is None:
+        print(f"  ERROR: action dim = {A.shape[1]}; expected a multiple of 8 (raw) "
+              "or 11 (converted).")
         print("  This tool inspects Grabette datasets. If this is a raw recording,")
-        print("  it should be 8D; if converted, 11D. Nothing to analyze — skipping.")
+        print("  it should be 8D per arm; if converted, 11D per arm. Nothing to analyze — skipping.")
         return
+    width, is_delta = layout_of
+    n_arms = A.shape[1] // width
+    kind = "converted 11D (camera-local delta actions)" if is_delta else "raw 8D (absolute pose + axis-angle)"
+    labels = arm_labels((ds.meta.features.get("action") or {}).get("names"), n_arms, width)
+    layout = kind if n_arms == 1 else f"bimanual {A.shape[1]}D ({n_arms} x {kind})"
 
-    # Per-step position-delta magnitude (mm), consistent across layouts:
-    #   converted 11D → first 3 dims are already the per-step delta;
-    #   raw 8D        → positions are absolute, so diff consecutive frames
-    #                   WITHIN each episode (this is where SLAM spikes appear).
-    if is_delta:
-        dpos_mm = np.linalg.norm(A[:, :3], axis=1) * 1000.0
-    else:
-        dpos_mm = np.zeros(len(A))
-        pos = A[:, :3]
+    def position_deltas(block: np.ndarray) -> np.ndarray:
+        # converted → first 3 dims are already the per-step delta;
+        # raw → positions are absolute, so diff consecutive frames WITHIN each
+        # episode (this is where SLAM spikes appear).
+        if is_delta:
+            return np.linalg.norm(block[:, :3], axis=1) * 1000.0
+        dpos_mm = np.zeros(len(block))
         for e in eps:
             idx = np.where(ep == e)[0]
             if len(idx) > 1:
-                dpos_mm[idx[1:]] = np.linalg.norm(np.diff(pos[idx], axis=0), axis=1) * 1000.0
+                dpos_mm[idx[1:]] = np.linalg.norm(np.diff(block[idx, :3], axis=0), axis=1) * 1000.0
+        return dpos_mm
 
     print(f"  layout: {layout}")
     lens = np.array([(ep == e).sum() for e in eps])
     print(f"  episodes: {len(eps)}   frames: {len(A)}   "
           f"ep length min/mean/max: {lens.min()}/{lens.mean():.0f}/{lens.max()}")
 
-    # --- Action deltas (position) ---
-    print("\n  POSITION DELTAS (per-step, mm)")
-    print(f"    |Δpos| mean {dpos_mm.mean():.2f}  p50 {np.median(dpos_mm):.2f}  "
-          f"p95 {np.percentile(dpos_mm,95):.2f}  max {dpos_mm.max():.2f}")
+    per_arm_dpos, per_arm_drot = [], []
+    for i in range(n_arms):
+        block = A[:, i * width:(i + 1) * width]
+        dpos_mm = position_deltas(block)
+        drot_deg = per_step_rotation_deg(block, ep, eps, is_delta)
+        per_arm_dpos.append(dpos_mm)
+        per_arm_drot.append(drot_deg)
+        head = f"\n  ARM {labels[i] or i}" if n_arms > 1 else ""
+        if head:
+            print(head)
 
-    # --- Supervision SNR (is the delta signal motion or SLAM noise?) ---
-    # smooth-motion : residual ratio inside a 5-frame window; ≥3 is healthy.
-    # Low SNR means the per-step deltas the policy must imitate are dominated
-    # by tracking jitter — convert_dataset.py --smooth_poses exists to fix
-    # exactly this.
-    snr = []
-    for e in eps:
-        d = A[ep == e][:, :3] if is_delta else np.diff(A[ep == e][:, :3], axis=0)
-        if len(d) < 12:
-            continue
-        k = 5
-        smooth = np.stack([np.convolve(d[:, j], np.ones(k) / k, mode="valid")
-                           for j in range(3)], 1)
-        resid = d[k // 2: k // 2 + len(smooth)] - smooth
-        snr.append(np.linalg.norm(smooth, axis=1).mean()
-                   / max(np.linalg.norm(resid, axis=1).mean(), 1e-9))
-    print("\n  SUPERVISION SNR (smooth-motion : noise, 5-frame window; ≥3 is healthy)")
-    print(f"    median over episodes: {np.median(snr):.2f}" if snr else
-          "    n/a (episodes too short)")
+        # --- Action deltas (position) ---
+        print("\n  POSITION DELTAS (per-step, mm)")
+        print(f"    |Δpos| mean {dpos_mm.mean():.2f}  p50 {np.median(dpos_mm):.2f}  "
+              f"p95 {np.percentile(dpos_mm,95):.2f}  max {dpos_mm.max():.2f}")
 
-    # --- Action deltas (rotation) ---
-    drot_deg = per_step_rotation_deg(A, ep, eps, is_delta)
-    print("\n  ROTATION DELTAS (per-step, deg)")
-    print(f"    |Δrot| mean {drot_deg.mean():.2f}  p50 {np.median(drot_deg):.2f}  "
-          f"p95 {np.percentile(drot_deg,95):.2f}  p99 {np.percentile(drot_deg,99):.2f}  "
-          f"max {drot_deg.max():.2f}")
+        # --- Supervision SNR (is the delta signal motion or SLAM noise?) ---
+        # smooth-motion : residual ratio inside a 5-frame window; ≥3 is healthy.
+        # Low SNR means the per-step deltas the policy must imitate are dominated
+        # by tracking jitter — convert_dataset.py --smooth_poses exists to fix
+        # exactly this.
+        snr = []
+        for e in eps:
+            d = block[ep == e][:, :3] if is_delta else np.diff(block[ep == e][:, :3], axis=0)
+            if len(d) < 12:
+                continue
+            k = 5
+            smooth = np.stack([np.convolve(d[:, j], np.ones(k) / k, mode="valid")
+                               for j in range(3)], 1)
+            resid = d[k // 2: k // 2 + len(smooth)] - smooth
+            snr.append(np.linalg.norm(smooth, axis=1).mean()
+                       / max(np.linalg.norm(resid, axis=1).mean(), 1e-9))
+        print("\n  SUPERVISION SNR (smooth-motion : noise, 5-frame window; ≥3 is healthy)")
+        print(f"    median over episodes: {np.median(snr):.2f}" if snr else
+              "    n/a (episodes too short)")
+
+        # --- Action deltas (rotation) ---
+        print("\n  ROTATION DELTAS (per-step, deg)")
+        print(f"    |Δrot| mean {drot_deg.mean():.2f}  p50 {np.median(drot_deg):.2f}  "
+              f"p95 {np.percentile(drot_deg,95):.2f}  p99 {np.percentile(drot_deg,99):.2f}  "
+              f"max {drot_deg.max():.2f}")
+
+    # An episode is glitchy if any arm spikes. Single-arm: this is that arm.
+    dpos_mm = np.max(per_arm_dpos, axis=0)
+    drot_deg = np.max(per_arm_drot, axis=0)
 
     # --- Data-hygiene anomalies: glitchy (position-delta spike) + truncated ---
     SPIKE_MM = 80.0    # per-step delta this large = SLAM glitch, not motion (matches clean/convert --despike_max_mm; 80mm/step ≈ 4 m/s at 50fps)

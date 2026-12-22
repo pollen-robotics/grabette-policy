@@ -6,9 +6,9 @@ mirrors the certified Pollen training recipe. Managed with **uv**.
 
 | File | Purpose |
 |---|---|
-| `analyze_dataset.py` | Dataset QA (raw 8D **or** converted 11D): action-delta magnitudes, supervision SNR, anomaly detection (SLAM spikes / truncated episodes / video-parquet mismatches). Run first. |
+| `analyze_dataset.py` | Dataset QA (raw 8D **or** converted 11D, per arm): action-delta magnitudes, supervision SNR, anomaly detection (SLAM spikes / truncated episodes / video-parquet mismatches). Run first. |
 | `clean_dataset.py` | Reject glitch-ridden episodes (tracking-loss segments too long to absorb, or glitches in the grasp window). Non-destructive; writes a new dataset. |
-| `convert_dataset.py` | Convert a raw Grabette dataset (absolute camera poses) → **camera-local delta actions (11D) + 2D gripper state**, zeroing per-step outlier deltas (isolated SLAM glitches) along the way. |
+| `convert_dataset.py` | Convert a raw Grabette dataset (absolute camera poses) → **camera-local delta actions (11D per arm) + gripper state**, zeroing per-step outlier deltas (isolated SLAM glitches) along the way. A bimanual recording is one block per arm. |
 | `train.py` | Train a `DiffusionPolicy` with the certified recipe: lean loop, best-by-val-loss checkpoint, periodic val-loss eval, UMI augmentations. |
 | `offline_eval.py` | Open-loop sanity check of a trained checkpoint against the held-out val episodes (deployment inference path fed recorded observations). Run before a robot session. |
 | `ood_check.py` | Is the robot seeing what the policy was trained on? Scores deployment frames (from `evaluate.py --dump_obs`) against the training distribution in the policy's own encoder features, + state-range parity. Run when the robot behaves "stereotyped"/ignores the scene. |
@@ -118,8 +118,9 @@ mopped up by step 3's despike. Non-destructive (uses lerobot's `delete_episodes`
 ### 3. Convert the dataset
 
 The policy trains on **camera-local delta actions** (`[dx,dy,dz, dr6d_0..5,
-proximal, distal]`, 11D) and **2D gripper state**, derived from the raw recorded
-camera poses. Any single-step delta above the physical cap (an isolated SLAM
+proximal, distal]`, 11D per arm) and **gripper state** (2D per arm), derived
+from the raw recorded camera poses. A bimanual recording keeps one `left_` /
+`right_` block and one camera per arm (`--cameras "left_cam0 right_cam0"`). Any single-step delta above the physical cap (an isolated SLAM
 glitch) is replaced by a hold (zero translation, identity rotation) — which removes the bad action without
 disturbing the rest of the trajectory:
 

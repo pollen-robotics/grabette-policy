@@ -31,6 +31,7 @@ Usage:
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -38,7 +39,8 @@ import torch
 
 from lerobot.datasets import LeRobotDataset, LeRobotDatasetMetadata
 
-from offline_eval import load_policy, val_episodes_from_checkpoint, val_episodes_like_train
+from offline_eval import (DELTA_WIDTH, load_policy, val_episodes_from_checkpoint,
+                          val_episodes_like_train)
 
 
 # ---------------------------------------------------------------------------
@@ -53,21 +55,34 @@ class FeatureExtractor:
         self.encoder = policy.diffusion.rgb_encoder
         self.pre = pre
         self.device = device
-        self.mid_state = torch.zeros(1, 2)  # state doesn't affect image features
+        self.cams = list(policy.config.image_features)
+        # State width follows the checkpoint: 2D gripper, or 2D per arm, or the
+        # 11D relative pose. It does not affect the image features, but the
+        # preprocessor still has to see a vector of the trained width.
+        state_dim = int(policy.config.robot_state_feature.shape[0])
+        self.mid_state = torch.zeros(1, state_dim)
 
     @torch.no_grad()
-    def __call__(self, images: list[torch.Tensor]) -> np.ndarray:
-        """images: list of (C,H,W) float32 [0,1] RGB tensors → (N, D) features."""
+    def __call__(self, frames: list[dict[str, torch.Tensor]]) -> np.ndarray:
+        """frames: list of {camera key: (C,H,W) float32 [0,1]} → (N, D) features.
+
+        One camera is that camera's encoding. Several cameras (one per arm) are
+        encoded and concatenated, in the checkpoint's camera order, so a view
+        that is wrong on either arm lands out of distribution.
+        """
         feats = []
-        for i in range(0, len(images), 32):
-            chunk = torch.stack(images[i:i + 32])
-            batch = {
-                "observation.images.cam0": chunk,
-                "observation.state": self.mid_state.expand(len(chunk), -1),
-                "task": "",
-            }
+        separate = isinstance(self.encoder, torch.nn.ModuleList)
+        for i in range(0, len(frames), 32):
+            chunk = frames[i:i + 32]
+            batch = {cam: torch.stack([fr[cam] for fr in chunk]) for cam in self.cams}
+            batch["observation.state"] = self.mid_state.expand(len(chunk), -1)
+            batch["task"] = ""
             batch = self.pre(batch)
-            feats.append(self.encoder(batch["observation.images.cam0"]).cpu().numpy())
+            encoded = []
+            for j, cam in enumerate(self.cams):
+                enc = self.encoder[j] if separate else self.encoder
+                encoded.append(enc(batch[cam]))
+            feats.append(torch.cat(encoded, dim=-1).cpu().numpy())
         return np.concatenate(feats)
 
 
@@ -87,9 +102,10 @@ class Mahalanobis:
 # ---------------------------------------------------------------------------
 # Frame sources
 # ---------------------------------------------------------------------------
-def dataset_frames(ds: LeRobotDataset, stride: int) -> tuple[list[torch.Tensor], np.ndarray]:
-    """Every `stride`-th frame (C,H,W float [0,1]) + all observation.state rows."""
-    frames = [ds[i]["observation.images.cam0"] for i in range(0, len(ds), stride)]
+def dataset_frames(ds: LeRobotDataset, stride: int, cams: list[str]
+                   ) -> tuple[list[dict[str, torch.Tensor]], np.ndarray]:
+    """Every `stride`-th frame, one tensor per camera, + those rows' state."""
+    frames = [{cam: ds[i][cam] for cam in cams} for i in range(0, len(ds), stride)]
     states = np.stack([np.asarray(ds[i]["observation.state"]) for i in range(0, len(ds), stride)])
     return frames, states
 
@@ -115,24 +131,59 @@ def extract_dataset_pairs(ds: LeRobotDataset, stride: int, extract,
         it0, it1 = ds[i], ds[i + 1]
         if int(it0["episode_index"]) != int(it1["episode_index"]):
             continue
-        buf_a.append(it0["observation.images.cam0"])
-        buf_b.append(it1["observation.images.cam0"])
+        buf_a.append({cam: it0[cam] for cam in extract.cams})
+        buf_b.append({cam: it1[cam] for cam in extract.cams})
         if len(buf_a) >= batch:
             flush()
     flush()
     return np.concatenate(fa), np.concatenate(fb)
 
 
-def image_dir_frames(dir_: Path) -> tuple[list[torch.Tensor], np.ndarray | None]:
-    """PNGs from an evaluate.py --dump_obs dir (+ state.jsonl if present)."""
+_DUMP_NAME = re.compile(r"obs_(\d+)(?:_([^./]+))?\.(?:png|jpg)$", re.IGNORECASE)
+
+
+def _load_rgb(path: Path) -> torch.Tensor:
     import cv2
+    img = cv2.cvtColor(cv2.imread(str(path)), cv2.COLOR_BGR2RGB)
+    return torch.from_numpy(img).float().permute(2, 0, 1) / 255.0
+
+
+def _dump_key(suffix: str | None, cams: list[str]) -> str:
+    """Map an evaluate.py dump suffix (`left` in obs_00010_left.png) to a camera key."""
+    if suffix is None:
+        if len(cams) == 1:
+            return cams[0]
+        raise SystemExit(f"dump frames have no arm suffix but the checkpoint has cameras {cams}")
+    matches = [k for k in cams if k.removeprefix("observation.images.").removesuffix("_cam0") == suffix
+               or k.endswith("." + suffix)]
+    if len(matches) != 1:
+        raise SystemExit(f"dump suffix {suffix!r} matches {matches} of {cams}")
+    return matches[0]
+
+
+def image_dir_frames(dir_: Path, cams: list[str]) -> tuple[list[dict[str, torch.Tensor]], np.ndarray | None]:
+    """PNGs from an evaluate.py --dump_obs dir (+ state.jsonl if present).
+
+    A single-arm dump is `obs_00010.png`. A bimanual dump is one file per arm,
+    `obs_00010_left.png` and `obs_00010_right.png`, grouped back into one
+    observation per step.
+    """
     paths = sorted(dir_.glob("*.png")) + sorted(dir_.glob("*.jpg"))
-    if not paths:
+    grouped: dict[int, dict[str, Path]] = {}
+    for p in paths:
+        m = _DUMP_NAME.search(p.name)
+        if m is None:
+            continue
+        grouped.setdefault(int(m.group(1)), {})[_dump_key(m.group(2), cams)] = p
+    if not grouped:
         raise SystemExit(f"No images found in {dir_}")
     frames = []
-    for p in paths:
-        img = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)
-        frames.append(torch.from_numpy(img).float().permute(2, 0, 1) / 255.0)
+    for step in sorted(grouped):
+        got = grouped[step]
+        missing = [k for k in cams if k not in got]
+        if missing:
+            raise SystemExit(f"{dir_} step {step} is missing {missing} (has {sorted(got)})")
+        frames.append({k: _load_rgb(got[k]) for k in cams})
     states = None
     sj = dir_ / "state.jsonl"
     if sj.is_file():
@@ -140,15 +191,18 @@ def image_dir_frames(dir_: Path) -> tuple[list[torch.Tensor], np.ndarray | None]
     return frames, states
 
 
-def corrupt(frames: list[torch.Tensor], kind: str) -> list[torch.Tensor]:
-    """The classic deployment-bug corruptions, for --self_test."""
-    if kind == "bgr_swap":
-        return [f.flip(0) for f in frames]                     # RGB<->BGR
-    if kind == "rot180":
-        return [f.flip(1).flip(2) for f in frames]             # upside-down mount
-    if kind == "dark":
-        return [(f * 0.4) for f in frames]                     # exposure shift
-    raise ValueError(kind)
+def corrupt(frames: list[dict[str, torch.Tensor]], kind: str) -> list[dict[str, torch.Tensor]]:
+    """The classic deployment-bug corruptions, for --self_test. Applied to every camera."""
+    def one(f: torch.Tensor) -> torch.Tensor:
+        if kind == "bgr_swap":
+            return f.flip(0)                                    # RGB<->BGR
+        if kind == "rot180":
+            return f.flip(1).flip(2)                            # upside-down mount
+        if kind == "dark":
+            return f * 0.4                                      # exposure shift
+        raise ValueError(kind)
+
+    return [{k: one(v) for k, v in fr.items()} for fr in frames]
 
 
 # ---------------------------------------------------------------------------
@@ -195,10 +249,11 @@ def main():
     # Guard: fitting on a RAW dataset (8D actions, no state, extra cameras,
     # pre-rejection episodes) would score against the WRONG distribution — and
     # crash later with an opaque KeyError. Fail with the diagnosis.
-    if "observation.state" not in meta.features or meta.features["action"]["shape"][0] != 11:
+    action_dim = meta.features["action"]["shape"][0]
+    if "observation.state" not in meta.features or action_dim % DELTA_WIDTH or action_dim < DELTA_WIDTH:
         raise SystemExit(
             f"\nERROR: '{args.dataset_repo_id}' looks like a RAW dataset "
-            f"(action dim {meta.features['action']['shape'][0]}, "
+            f"(action dim {action_dim}, "
             f"state {'present' if 'observation.state' in meta.features else 'MISSING'}).\n"
             f"This check must fit on the dataset the checkpoint TRAINED on — the converted\n"
             f"*_cartesian output of run_pipeline.sh. If it only exists on the training\n"
@@ -211,13 +266,14 @@ def main():
 
     print(f"Fitting on {len(train_eps)} training episodes (stride {args.fit_stride})...")
     ds_train = LeRobotDataset(args.dataset_repo_id, root=args.dataset_root, episodes=train_eps)
-    fit_frames, fit_states = dataset_frames(ds_train, args.fit_stride)
+    fit_frames, fit_states = dataset_frames(ds_train, args.fit_stride, extract.cams)
     dist = Mahalanobis(extract(fit_frames))
-    print(f"  {len(fit_frames)} frames → 64-D features → Gaussian fit")
+    print(f"  {len(fit_frames)} frames, cameras {extract.cams} → "
+          f"{dist.mu.shape[0]}-D features → Gaussian fit")
 
     print(f"Calibrating on val episodes {val_eps}...")
     ds_val = LeRobotDataset(args.dataset_repo_id, root=args.dataset_root, episodes=val_eps)
-    val_frames, _ = dataset_frames(ds_val, max(1, args.fit_stride // 2))
+    val_frames, _ = dataset_frames(ds_val, max(1, args.fit_stride // 2), extract.cams)
     d_val = dist(extract(val_frames))
     val_p95, val_p99 = np.percentile(d_val, 95), np.percentile(d_val, 99)
 
@@ -232,7 +288,7 @@ def main():
 
     frames = None
     if args.images:
-        frames, states = image_dir_frames(Path(args.images))
+        frames, states = image_dir_frames(Path(args.images), extract.cams)
         print(f"\nScoring {len(frames)} deployment frames from {args.images}")
         f_dep = extract(frames)
         d_dep = dist(f_dep)
@@ -254,13 +310,18 @@ def main():
         #     entirely INSIDE the dataset range and still be extreme-tail OOD,
         #     e.g. the robot's "open" reading below 96% of training frames) ---
         if states is not None:
-            print("\nSTATE PARITY (observation.state = [proximal, distal])")
-            print(f"  {'':<10} {'p5':>16} {'p50':>16} {'p95':>16}   (dataset / deployment)")
+            state_names = list((meta.features.get("observation.state") or {}).get("names")
+                               or [f"state[{j}]" for j in range(fit_states.shape[1])])
+            print("\nSTATE PARITY (observation.state, one gripper pair per arm)")
+            print(f"  {'':<18} {'p5':>16} {'p50':>16} {'p95':>16}   (dataset / deployment)")
             suspect = False
-            for j, name in enumerate(["proximal", "distal"]):
+            if states.shape[1] != fit_states.shape[1]:
+                raise SystemExit(f"deployment state is {states.shape[1]}D, the dataset's "
+                                 f"{fit_states.shape[1]}D: different arm count or state mode")
+            for j, name in enumerate(state_names):
                 cells = [f"{np.percentile(fit_states[:, j], p):7.3f}/{np.percentile(states[:, j], p):7.3f}"
                          for p in (5, 50, 95)]
-                print(f"  {name:<10} {cells[0]:>16} {cells[1]:>16} {cells[2]:>16}")
+                print(f"  {name:<18} {cells[0]:>16} {cells[1]:>16} {cells[2]:>16}")
                 # where does the deployment MEDIAN sit inside the dataset distribution?
                 tail = float((fit_states[:, j] <= np.median(states[:, j])).mean())
                 if tail < 0.05 or tail > 0.95:
