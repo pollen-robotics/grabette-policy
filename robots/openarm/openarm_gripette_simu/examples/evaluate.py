@@ -1667,7 +1667,9 @@ def run_episode(
     chunk_relative), replacing the single-arm arguments of the same names. Each
     arm's camera is `observation.images.<name>_cam0`, the states concatenate
     in arm order and the action splits into one block per arm. Cartesian
-    deltas with a 2D gripper state per arm."""
+    deltas, with a 2D gripper state or an 11D relative pose per arm. A relative
+    pose uses that arm's own `start_pos` / `start_rot` when the dict carries
+    them."""
     if arms is None:
         arms = [{"name": None, "arm_stub": arm_stub, "gripper_stub": gripper_stub,
                  "camera": camera, "grip_ref": grip_ref, "grip_assist": grip_assist,
@@ -1752,8 +1754,8 @@ def run_episode(
                 arm_pb2,
                 arm["camera"],
                 use_relative_proprio,
-                start_pos,
-                start_rot,
+                arm.get("start_pos", start_pos),
+                arm.get("start_rot", start_rot),
                 joint_mode=joint_mode,
                 grasp_projection=grasp_projection,
             )
@@ -2793,9 +2795,9 @@ def main():
         joint_mode = resolve_action_space(action_dim, arm_dof, chunk_relative,
                                           args.checkpoint)
         use_relative_proprio = (state_dim > 2) and not joint_mode
-        if arms and (joint_mode or use_relative_proprio):
-            raise SystemExit("Multi-arm checkpoints are supported with Cartesian deltas and "
-                             "a 2D gripper state per arm only.")
+        if arms and joint_mode:
+            raise SystemExit("Multi-arm checkpoints are Cartesian (per-step deltas or "
+                             "chunk-relative). Joint space is single-arm only.")
         logger.info(
             f"Policy: action_space={'joint' if joint_mode else 'cartesian'}, "
             f"state_dim={state_dim}, action_dim={action_dim}, "
@@ -2925,10 +2927,12 @@ def main():
         # Small delay for physics to settle (and for gripper to actually open)
         time.sleep(0.5)
 
-        # Capture start pose for relative proprioception (after reset)
-        start_pos, start_rot = None, None
-        if use_relative_proprio:
-            start_pos, start_rot = capture_start_pose(arm_stub, arm_pb2)
+        # Capture start pose for relative proprioception (after reset). Each arm
+        # is relative to its own start: one shared origin would put the second
+        # arm's state in the first arm's frame.
+        starts = ([capture_start_pose(s, arm_pb2) for s in arm_stubs] if use_relative_proprio
+                  else [(None, None)] * n_arms)
+        start_pos, start_rot = starts[0]
 
         if args.no_reset:
             logger.info(f"Episode {ep + 1}/{args.num_episodes} — from current arm pose")
@@ -2954,10 +2958,10 @@ def main():
         assist = assists[0]
         # Each arm differences its own chunk, so each needs its own converter.
         arm_dicts = ([{"name": n, "arm_stub": a, "gripper_stub": g, "camera": c, "grip_ref": r,
-                       "grip_assist": s,
+                       "grip_assist": s, "start_pos": sp, "start_rot": sr,
                        "chunk_relative": type(chunk_relative)() if chunk_relative else None}
-                      for n, a, g, c, r, s in zip(arms, arm_stubs, gripper_stubs, cameras,
-                                                  grip_refs, assists)]
+                      for n, a, g, c, r, s, (sp, sr) in zip(arms, arm_stubs, gripper_stubs,
+                                                            cameras, grip_refs, assists, starts)]
                      if arms else None)
 
         if args.async_exec:
@@ -3079,7 +3083,8 @@ def main():
     print(f"\n{'=' * 60}")
     print("  EVALUATION SUMMARY")
     print(f"{'=' * 60}")
-    print(f"  State mode:       {'relative proprio (11D)' if use_relative_proprio else 'gripper only (2D)'}")
+    per_arm = f" x{n_arms}" if n_arms > 1 else ""
+    print(f"  State mode:       {'relative proprio (11D)' if use_relative_proprio else 'gripper only (2D)'}{per_arm}")
     print(f"  Episodes:         {num_total}")
     print(f"  Success rate:     {num_success}/{num_total} ({success_rate:.1f}%)")
     print(f"  Avg displacement: {avg_displacement:.1f} mm")
