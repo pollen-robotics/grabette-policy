@@ -37,11 +37,12 @@ Usage:
 import argparse
 import logging
 import time
+from functools import partial
 
 import grpc
 import numpy as np
 
-from evaluate import lift_then_reset, per_arm_addrs
+from evaluate import LiftCollisionCheck, lift_then_reset, per_arm_addrs
 from grabette_dataset_tools.grasp_projection import GraspProjection, clamp_to_command_limits
 from lerobot.datasets import LeRobotDataset
 
@@ -67,7 +68,7 @@ def parse_args():
                         "every arm's joints, concatenated in the dataset's action order.")
     p.add_argument("--home_lift", type=float, default=0.05, metavar="M",
                    help="Lift the gripper straight up by this much (m) before the Reset, "
-                        "as evaluate.py. "
+                        "when the URDF shows no new collision along the way, as evaluate.py. "
                         "0 = no lift.")
     p.add_argument("--grasp_projection", choices=["auto", "on", "off"], default="auto",
                    help="Decode the last two action channels from (strategy, closure) to "
@@ -122,9 +123,11 @@ def main():
                      for a in per_arm_addrs(args.gripper_addr, arms, "--gripper_addr")]
 
     if not args.no_reset:
-        for arm_stub, home in zip(arm_stubs, homes):
+        lift_check = LiftCollisionCheck.for_arms(arm_stubs, arm_pb2, arms, args.home_lift)
+        for i, (arm_stub, home) in enumerate(zip(arm_stubs, homes)):
             resp = lift_then_reset(arm_stub, arm_pb2, None if home is None else home.tolist(),
-                                   args.home_lift, args.fps)
+                                   args.home_lift, args.fps,
+                                   partial(lift_check, i) if lift_check else None)
             if not resp.success:
                 raise SystemExit(f"Reset failed: {resp.error}")
 

@@ -22,6 +22,7 @@ import math
 import threading
 import time
 from collections import deque
+from functools import partial
 from types import SimpleNamespace
 
 import cv2
@@ -55,7 +56,10 @@ def _load_policy_any(checkpoint: str):
     if cfg.type in ("pi05", "pi0"):
         policy = policy.to(dtype=torch.float32)
     return policy
+import placo
 from scipy.spatial.transform import Rotation
+from openarm_gripette_model import MODEL_DIR, names
+from openarm_gripette_simu import Kinematics
 from openarm_gripette_simu.rotation import (
     rotation_6d_to_matrix as rotation_6d_to_rotation_matrix_numpy,
     rotation_matrix_to_6d as rotation_matrix_to_rotation_6d_numpy,
@@ -585,8 +589,11 @@ def parse_args():
                         "lift the gripper straight up by this much (m), so the "
                         "straight joint-space ramp starts clear of the table. Adds "
                         "~4 s per return on the real arm (a re-sync Reset in place, "
-                        "then the lift). Best-effort: if the server refuses the lift, "
-                        "Reset runs from where the arm is. 0 = no lift.")
+                        "then the lift). Only lifts when the URDF collision meshes show "
+                        "no new contact along the way (each arm with itself and, "
+                        "bimanual, with the other arm; OpenArm only, a single arm taken "
+                        "as the right one). Best-effort: if the lift is skipped or the "
+                        "server refuses it, Reset runs from where the arm is. 0 = no lift.")
     p.add_argument("--grip_gain", type=float, default=1.0,
                    help="Actuator calibration for the gripper: scale the model's gripper "
                         "commands around the open reference (--start_gripper), so open "
@@ -1105,17 +1112,89 @@ def capture_start_pose(arm_stub, arm_pb2):
 
 LIFT_STEP_M = 0.005  # per SendCartesianDelta, one per control tick
 LIFT_SETTLE_S = 0.5  # let the interpolator reach the lifted pose before Reset
+LIFT_CHECK_STEP_M = 0.01  # spacing of the lift waypoints checked for collisions
 
 
-def lift_then_reset(arm_stub, arm_pb2, home_joints, lift_m, fps):
+class LiftCollisionCheck:
+    """Would lifting one OpenArm straight up bring two of its links, or the two
+    arms, into contact?
+
+    Checked on the URDF collision meshes (placo): the arm's own model, or the
+    bimanual one when there are two arms. The lift is followed through IK in
+    LIFT_CHECK_STEP_M waypoints, the other arm held where it is. Link pairs
+    already in contact at the neutral pose (meshes overlapping at the joints) or
+    before the lift are not counted: only a contact the lift creates is.
+    """
+
+    def __init__(self, arm_stubs, arm_pb2, sides, lift_m):
+        self.arm_stubs, self.arm_pb2, self.sides, self.lift_m = arm_stubs, arm_pb2, sides, lift_m
+        self.kins = {s: Kinematics(side=s) for s in sides}
+        self.robot = (self.kins[sides[0]].robot if len(sides) == 1
+                      else placo.RobotWrapper(str(MODEL_DIR / "openarm_bimanual")))
+        self.robot.update_kinematics()
+        self.neutral = self._contacts()
+
+    @classmethod
+    def for_arms(cls, arm_stubs, arm_pb2, arms, lift_m):
+        """The check for these arms, or None (no lift) where no URDF describes
+        them: not a 7-joint OpenArm, or arms not named left/right. One arm is
+        taken to be the right one, the arm server's default side."""
+        if lift_m <= 0:
+            return None
+        sides = [{"left": "l", "right": "r"}.get(a) for a in arms] if arms else ["r"]
+        dof = len(arm_stubs[0].GetArmState(arm_pb2.GetArmStateRequest()).joint_positions)
+        if None in sides or dof != 7:
+            logger.warning("--home_lift: no URDF collision model for these arms, no lift")
+            return None
+        return cls(arm_stubs, arm_pb2, sides, lift_m)
+
+    def _contacts(self):
+        return {tuple(sorted((c.bodyA, c.bodyB))) for c in self.robot.self_collisions(False)}
+
+    def _set(self, side, q):
+        for name, v in zip(names.arm_joints(side), q):
+            self.robot.set_joint(name, float(v))
+        self.robot.update_kinematics()
+
+    def __call__(self, i):
+        """The contact lifting arm i would create, or None."""
+        for side, stub in zip(self.sides, self.arm_stubs):
+            self._set(side, stub.GetArmState(self.arm_pb2.GetArmStateRequest()).joint_positions)
+        allowed = self.neutral | self._contacts()
+        side = self.sides[i]
+        kin = self.kins[side]
+        q = np.array([self.robot.get_joint(n) for n in names.arm_joints(side)])
+        start = kin.forward(q)
+        n = math.ceil(self.lift_m / LIFT_CHECK_STEP_M)
+        for k in range(1, n + 1):
+            target = start.copy()
+            target[2, 3] += self.lift_m * k / n
+            q = kin.inverse(target, q)
+            at = f"+{self.lift_m * k / n * 1000:.0f} mm"
+            if np.linalg.norm(kin.forward(q)[:3, 3] - target[:3, 3]) > 0.005:
+                return f"lift out of IK reach at {at}"
+            self._set(side, q)
+            new = self._contacts() - allowed
+            if new:
+                return f"{' / '.join(min(new))} in contact at {at}"
+        return None
+
+
+def lift_then_reset(arm_stub, arm_pb2, home_joints, lift_m, fps, lift_check=None):
     """Lift the gripper straight up by lift_m, then Reset to home_joints (None =
     the server's home).
 
     Reset is a straight joint-space ramp from wherever the episode ended, which
     can drag the gripper along the table. Starting it higher keeps it clear.
-    Best-effort: a refused lift only warns, and the Reset runs anyway, as it
-    did before the lift existed.
+    The lift only runs when lift_check (no argument -> the contact the lift
+    would create, or None) clears it. Best-effort: a skipped or refused lift
+    only warns, and the Reset runs anyway, as it did before the lift existed.
     """
+    if lift_m > 0:
+        reason = lift_check() if lift_check is not None else "no collision check"
+        if reason is not None:
+            logger.warning(f"No lift before Reset: {reason}")
+            lift_m = 0.0
     if lift_m > 0:
         # Re-sync first: a Reset to the measured joints (no motion, ~3 s on the
         # real server). The lift moves the server's integrated TARGET, which
@@ -2829,6 +2908,8 @@ def main():
         c.get()  # block until the first frame arrives
     camera = cameras[0]
     logger.info("Camera stream up")
+    lift_check = LiftCollisionCheck.for_arms(arm_stubs, arm_pb2, arms, args.home_lift)
+    lift_checks = [partial(lift_check, i) if lift_check else None for i in range(n_arms)]
 
     # ---- SAFETY: never leave the gripper clamped on exit ----------------
     # The servo holds its last commanded goal, so a run that ends while the
@@ -2859,9 +2940,9 @@ def main():
         if args.return_home:
             # Reset blocks until the ramp is done, so it must also run before
             # the channels close.
-            for a_stub, home in zip(arm_stubs, home_joints):
+            for a_stub, home, check in zip(arm_stubs, home_joints, lift_checks):
                 try:
-                    resp = lift_then_reset(a_stub, arm_pb2, home, args.home_lift, args.fps)
+                    resp = lift_then_reset(a_stub, arm_pb2, home, args.home_lift, args.fps, check)
                     if resp.success:
                         print(f"arm returned home {when}", flush=True)
                     else:
@@ -2901,8 +2982,8 @@ def main():
         if args.no_reset:
             logger.info("--no_reset: starting from the arm's current pose")
         else:
-            reset_resps = [lift_then_reset(s, arm_pb2, home, args.home_lift, args.fps)
-                           for s, home in zip(arm_stubs, home_joints)]
+            reset_resps = [lift_then_reset(s, arm_pb2, home, args.home_lift, args.fps, check)
+                           for s, home, check in zip(arm_stubs, home_joints, lift_checks)]
             if not all(r.success for r in reset_resps):
                 logger.error(f"Reset failed: {'; '.join(r.error for r in reset_resps if not r.success)}")
                 continue

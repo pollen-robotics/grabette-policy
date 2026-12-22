@@ -77,18 +77,60 @@ class FakeClient:
 
 class FakeArm:
     def __init__(self, x=0.0):
-        self.deltas, self.x = [], x
+        self.deltas, self.resets, self.x = [], [], x
+        self.joints = [0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0]
 
     def SendCartesianDelta(self, msg):
         self.deltas.append((np.array([msg.dx, msg.dy, msg.dz]), np.array(msg.dr6d)))
         return SimpleNamespace(success=True)
+
+    def Reset(self, req):
+        self.resets.append(list(req.joint_positions))
+        return SimpleNamespace(success=True, error="")
 
     def GetSuccessStatus(self, _req):
         return SimpleNamespace(goal_reached=False, cube_displacement=0.0)
 
     def GetArmState(self, _req):
         return SimpleNamespace(x=self.x, y=0.0, z=0.0, r6d=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-                               joint_positions=[0.0] * 7)
+                               joint_positions=list(self.joints))
+
+
+_ARM_PB2 = SimpleNamespace(
+    GetArmStateRequest=lambda: None,
+    ResetRequest=lambda joint_positions=(): SimpleNamespace(joint_positions=list(joint_positions)),
+    CartesianDelta=lambda dx, dy, dz, dr6d: SimpleNamespace(dx=dx, dy=dy, dz=dz, dr6d=dr6d))
+
+
+@pytest.mark.parametrize("arms", [None, ["left", "right"]])
+def test_lift_check_on_the_urdf(ev, arms):
+    stubs = [FakeArm() for _ in arms or [None]]
+    check = ev.LiftCollisionCheck.for_arms(stubs, _ARM_PB2, arms, 0.03)
+    assert [check(i) for i in range(len(stubs))] == [None] * len(stubs)
+
+    contacts = check._contacts
+    calls = []
+
+    def lifted_into_contact():
+        calls.append(None)
+        return contacts() | ({("link_a", "link_b")} if len(calls) > 1 else set())
+
+    check._contacts = lifted_into_contact
+    assert check(0) == "link_a / link_b in contact at +10 mm"
+
+    stubs[0].joints = stubs[0].joints[:6]
+    assert ev.LiftCollisionCheck.for_arms(stubs, _ARM_PB2, arms, 0.03) is None
+    assert ev.LiftCollisionCheck.for_arms(stubs, _ARM_PB2, arms, 0.0) is None
+
+
+@pytest.mark.parametrize("reason", [None, "link_a / link_b in contact at +10 mm"])
+def test_lift_only_when_the_check_clears_it(ev, reason, monkeypatch):
+    monkeypatch.setattr(ev.time, "sleep", lambda _s: None)
+    arm = FakeArm()
+    ev.lift_then_reset(arm, _ARM_PB2, [0.1] * 7, 0.02, 1000.0, lambda: reason)
+    assert len(arm.deltas) == (0 if reason else 4)
+    # re-sync to the measured joints before a lift, then the Reset home
+    assert arm.resets == ([[0.1] * 7] if reason else [arm.joints, [0.1] * 7])
 
 
 class _GripFuture:
