@@ -1116,15 +1116,9 @@ LIFT_CHECK_STEP_M = 0.01  # spacing of the lift waypoints checked for collisions
 
 
 class LiftCollisionCheck:
-    """Would lifting one OpenArm straight up bring two of its links, or the two
-    arms, into contact?
-
-    Checked on the URDF collision meshes (placo): the arm's own model, or the
-    bimanual one when there are two arms. The lift is followed through IK in
-    LIFT_CHECK_STEP_M waypoints, the other arm held where it is. Link pairs
-    already in contact at the neutral pose (meshes overlapping at the joints) or
-    before the lift are not counted: only a contact the lift creates is.
-    """
+    """Would lifting one OpenArm straight up create a contact between URDF
+    collision meshes (its own links, or the two arms)? Contacts already present
+    at the neutral pose or before the lift don't count."""
 
     def __init__(self, arm_stubs, arm_pb2, sides, lift_m):
         self.arm_stubs, self.arm_pb2, self.sides, self.lift_m = arm_stubs, arm_pb2, sides, lift_m
@@ -1136,9 +1130,8 @@ class LiftCollisionCheck:
 
     @classmethod
     def for_arms(cls, arm_stubs, arm_pb2, arms, lift_m):
-        """The check for these arms, or None (no lift) where no URDF describes
-        them: not a 7-joint OpenArm, or arms not named left/right. One arm is
-        taken to be the right one, the arm server's default side."""
+        """None (no lift) unless the arms are 7-joint OpenArms named left/right;
+        a single arm is the server's default, right."""
         if lift_m <= 0:
             return None
         sides = [{"left": "l", "right": "r"}.get(a) for a in arms] if arms else ["r"]
@@ -1158,24 +1151,22 @@ class LiftCollisionCheck:
 
     def __call__(self, i):
         """The contact lifting arm i would create, or None."""
-        for side, stub in zip(self.sides, self.arm_stubs):
-            self._set(side, stub.GetArmState(self.arm_pb2.GetArmStateRequest()).joint_positions)
+        qs = [np.array(s.GetArmState(self.arm_pb2.GetArmStateRequest()).joint_positions)
+              for s in self.arm_stubs]
+        for side, q in zip(self.sides, qs):
+            self._set(side, q)
         allowed = self.neutral | self._contacts()
-        side = self.sides[i]
-        kin = self.kins[side]
-        q = np.array([self.robot.get_joint(n) for n in names.arm_joints(side)])
+        kin, q = self.kins[self.sides[i]], qs[i]
         start = kin.forward(q)
-        n = math.ceil(self.lift_m / LIFT_CHECK_STEP_M)
-        for k in range(1, n + 1):
+        for dz in np.linspace(0, self.lift_m, math.ceil(self.lift_m / LIFT_CHECK_STEP_M) + 1)[1:]:
             target = start.copy()
-            target[2, 3] += self.lift_m * k / n
+            target[2, 3] += dz
             q = kin.inverse(target, q)
-            at = f"+{self.lift_m * k / n * 1000:.0f} mm"
+            at = f"+{dz * 1000:.0f} mm"
             if np.linalg.norm(kin.forward(q)[:3, 3] - target[:3, 3]) > 0.005:
                 return f"lift out of IK reach at {at}"
-            self._set(side, q)
-            new = self._contacts() - allowed
-            if new:
+            self._set(self.sides[i], q)
+            if new := self._contacts() - allowed:
                 return f"{' / '.join(min(new))} in contact at {at}"
         return None
 
