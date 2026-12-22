@@ -42,11 +42,21 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 
 def get_obs(repo_id, root, episode, frame):
+    """Every camera the frame carries, under the key it was trained on.
+
+    A single-arm dataset has `observation.images.cam0`. A bimanual one has one
+    `observation.images.<arm>_cam0` per arm; sending only cam0 would ask the
+    server for a camera the checkpoint does not have.
+    """
     ds = LeRobotDataset(repo_id, root=root, episodes=[episode], video_backend="pyav")
     item = ds[min(frame, len(ds) - 1)]
-    img = (item["observation.images.cam0"].permute(1, 2, 0) * 255.0).round().clamp(0, 255)
-    return (np.ascontiguousarray(img.to(torch.uint8).numpy()),
-            np.asarray(item["observation.state"], dtype=np.float32))
+    images = {}
+    for key in ds.meta.camera_keys:
+        img = (item[key].permute(1, 2, 0) * 255.0).round().clamp(0, 255)
+        images[key] = np.ascontiguousarray(img.to(torch.uint8).numpy())
+    if not images:
+        raise SystemExit(f"episode {episode} has no observation.images.* camera")
+    return images, np.asarray(item["observation.state"], dtype=np.float32)
 
 
 def main():
@@ -69,21 +79,24 @@ def main():
     print(f"connected: {client.metadata['policy_type']} "
           f"from {client.metadata['checkpoint']}")
 
-    def infer(img, state, task):
-        return client.infer({"observation.images.cam0": img,
-                             "observation.state": state, "task": task})["actions"]
+    def infer(images, state, task):
+        obs = dict(images)
+        obs["observation.state"] = state
+        obs["task"] = task
+        return client.infer(obs)["actions"]
 
     obs = [get_obs(args.dataset_repo_id, args.dataset_root, ep, args.frame)
            for ep in args.episodes]
+    print(f"cameras: {sorted(obs[0][0])}")
 
     # 1. sampling-noise floor: identical request twice (flow samples noise)
     a, b = infer(*obs[0], args.tasks[0]), infer(*obs[0], args.tasks[0])
     floor = float(np.abs(a - b).mean())
 
-    # 2. language sensitivity: same image, task swapped (both scenes)
-    swaps = [float(np.abs(infer(img, st, args.tasks[0])
-                          - infer(img, st, args.tasks[1])).mean())
-             for img, st in obs]
+    # 2. language sensitivity: same images, task swapped (both scenes)
+    swaps = [float(np.abs(infer(images, st, args.tasks[0])
+                          - infer(images, st, args.tasks[1])).mean())
+             for images, st in obs]
 
     # 3. vision sensitivity: different images, same task
     cross = float(np.abs(infer(*obs[0], args.tasks[0])

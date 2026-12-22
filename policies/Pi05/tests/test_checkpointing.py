@@ -89,16 +89,30 @@ def test_descriptors_prefer_the_grasp_point():
     a = np.zeros((10, 8))
     a[:, :3] = np.arange(10)[:, None] * 0.01
     a[6:, 7] = 1.0                      # closure crosses at index 6
-    d = ck.episode_descriptors({0: a}, closure_col=7)
+    d = ck.episode_descriptors({0: a}, [7])
     assert d[0].shape == (3,)
     assert np.allclose(d[0], a[6, :3])
 
 
-def test_descriptors_fall_back_without_a_closure_channel():
-    a = np.zeros((10, 8))
+def test_descriptors_locate_each_arms_grasp():
+    """Two arms: each closure column points at that arm's position, not at
+    columns 0:3 of the concatenated action (which is only the first arm)."""
+    a = np.zeros((10, 16))
+    a[:, 0] = 1.0
+    a[:, 8] = 2.0
+    a[4:, 7] = 1.0                       # left closure crosses at index 4
+    a[7:, 15] = 1.0                      # right closure crosses at index 7
+    d = ck.episode_descriptors({0: a}, [7, 15])
+    assert d[0].shape == (6,)
+    assert np.allclose(d[0], [a[4, 0], a[4, 1], a[4, 2], a[7, 8], a[7, 9], a[7, 10]])
+
+
+@pytest.mark.parametrize("n_arms", [1, 2])
+def test_descriptors_fall_back_without_a_closure_channel(n_arms):
+    a = np.zeros((10, 8 * n_arms))
     a[:, :3] = np.arange(10)[:, None] * 0.01
-    d = ck.episode_descriptors({0: a}, closure_col=None)
-    assert d[0].shape == (9,)           # start, end, extent
+    d = ck.episode_descriptors({0: a}, [], n_arms)
+    assert d[0].shape == (9 * n_arms,)  # start, end, extent per arm
 
 
 def test_descriptors_stay_comparable_when_an_episode_never_closes():
@@ -111,7 +125,7 @@ def test_descriptors_stay_comparable_when_an_episode_never_closes():
     closing[6:, 7] = 1.0
     partial[:, 7] = 0.5
     partial[4, 7] = 0.62                      # peak closure, never reaching 0.9
-    d = ck.episode_descriptors({0: closing, 1: partial}, closure_col=7)
+    d = ck.episode_descriptors({0: closing, 1: partial}, [7])
     assert d[0].shape == d[1].shape == (3,)
     assert np.allclose(d[1], partial[4, :3]), "should use the peak-closure frame"
 
@@ -163,7 +177,7 @@ def test_diverse_beats_tail_on_the_real_dataset():
     arr = np.stack(df["action"].to_numpy()).astype(np.float64)
     eps = df["episode_index"].to_numpy()
     by_ep = {int(e): arr[eps == e] for e in np.unique(eps)}
-    desc = ck.episode_descriptors(by_ep, closure_col=7)
+    desc = ck.episode_descriptors(by_ep, [7])
 
     k = 8   # what eval_split=0.05 gave on this dataset
     diverse = ck.select_diverse(desc, k)
@@ -289,7 +303,7 @@ def test_the_whole_selection_runs_end_to_end_locally():
     names = (meta.features.get("action") or {}).get("names") or []
     closure = next((i for i, n in enumerate(names) if str(n).lower() == "closure"), None)
     assert closure == 7
-    desc = ck.episode_descriptors(by_ep, closure)
+    desc = ck.episode_descriptors(by_ep, [closure])
     held = ck.plan_eval_split({"t": sorted(by_ep)}, desc, 0.15, "diverse")
     assert len(held) == 23
     assert ck.spread(desc, held) > ck.spread(desc, sorted(desc)), (
@@ -435,17 +449,21 @@ def test_gripper_schedule_is_width_agnostic(capsys):
         assert "pred index 30, GT index 30" in out, f"failed at width {width}"
 
 
-def test_reports_return_the_numbers_the_summary_needs():
+@pytest.mark.parametrize("closure_cols", [None, [7, 15]])
+def test_reports_return_the_numbers_the_summary_needs(closure_cols):
     """The N-episode summary aggregates what these return; if they go back to
-    printing only, the summary silently reports nothing."""
+    printing only, the summary silently reports nothing. Two arms report the
+    earliest close of either."""
     sg = _smoke()
     K = 50
-    gt = np.zeros((K, 8))
+    gt = np.zeros((K, 8 * len(closure_cols or [7])))
     gt[:, 2] = np.arange(K) * 0.00283
     gt[:, 7] = 0.2
     gt[28:, 7] = 1.0
-    q = sg.report_execution_quality(gt.copy(), gt, 50)
-    g = sg.report_gripper_schedule(gt.copy(), gt, 50)
+    if closure_cols:
+        gt[35:, 15] = 1.0
+    q = sg.report_execution_quality(gt.copy(), gt, 50, closure_cols=closure_cols)
+    g = sg.report_gripper_schedule(gt.copy(), gt, 50, closure_cols)
     assert set(q) == {"step_err_mm", "snr"}
     assert g == {"pred_close": 28, "gt_close": 28}
 
