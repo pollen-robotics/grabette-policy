@@ -77,11 +77,15 @@ class FakeClient:
 
 class FakeArm:
     def __init__(self, x=0.0):
-        self.deltas, self.resets, self.x = [], [], x
+        self.deltas, self.resets, self.joint_cmds, self.x = [], [], [], x
         self.joints = [0.0, 0.0, 0.0, 1.57, 0.0, 0.0, 0.0]
 
     def SendCartesianDelta(self, msg):
         self.deltas.append((np.array([msg.dx, msg.dy, msg.dz]), np.array(msg.dr6d)))
+        return SimpleNamespace(success=True)
+
+    def SendJointCommand(self, msg):
+        self.joint_cmds.append(list(msg.joint_positions))
         return SimpleNamespace(success=True)
 
     def Reset(self, req):
@@ -261,3 +265,30 @@ def test_relative_state_uses_each_arms_start(ev):
     assert state.shape == (22,)
     assert state[0] == pytest.approx(0.01, abs=1e-5)
     assert state[11] == pytest.approx(0.02, abs=1e-5)
+
+
+def test_joint_mode_drives_each_arm(ev):
+    left, right = np.r_[np.full(7, 0.1), 0.2, 0.3], np.r_[np.full(7, -0.1), 0.4, 0.5]
+    policy = FakePolicy(np.concatenate([left, right]))
+    arms = [{"name": n, "arm_stub": FakeArm(), "gripper_stub": FakeGripper(),
+             "stream": FakeCamera(v, g), "grip_ref": (0.0, 0.0), "grip_assist": None,
+             "chunk_relative": None}
+            for n, v, g in (("left", 10, (0.1, 0.2)), ("right", 200, (0.5, 0.6)))]
+    pb2 = SimpleNamespace(JointCommand=lambda joint_positions: SimpleNamespace(joint_positions=joint_positions),
+                          SuccessStatusRequest=lambda: None, GetArmStateRequest=lambda: None)
+    grip_pb2 = SimpleNamespace(MotorCommand=lambda motor1_goal, motor2_goal, **_: SimpleNamespace(
+        motor1_goal=motor1_goal, motor2_goal=motor2_goal))
+
+    ev.run_episode(
+        policy=policy, preprocessor=lambda b: b, postprocessor=lambda a: a,
+        arm_stub=None, gripper_stub=None, camera=None, arms=arms,
+        arm_pb2=pb2, gripper_pb2=grip_pb2, device=torch.device("cpu"),
+        max_steps=1, fps=500.0, success_check_freq=1000, debug=False,
+        use_relative_proprio=False, start_pos=None, start_rot=None,
+        task="pick", grasp_projection=None, joint_mode=True)
+
+    q = FakeArm().joints
+    assert np.allclose(policy.batches[0]["observation.state"][0].numpy(), [*q, 0.1, 0.2, *q, 0.5, 0.6])
+    for arm, a in zip(arms, (left, right)):
+        assert np.allclose(arm["arm_stub"].joint_cmds, [a[:7]])
+        assert np.allclose(arm["gripper_stub"].goals[0], a[7:], atol=1e-6)

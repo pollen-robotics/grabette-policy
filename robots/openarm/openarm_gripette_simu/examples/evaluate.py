@@ -1903,13 +1903,13 @@ def run_episode(
             action = postprocessor(action)
             infer_ms = (time.perf_counter() - t_inf) * 1000.0
             action_np = action.squeeze(0).cpu().numpy()
-            # 9D joint action: [arm_q(7), proximal, distal] — absolute, no
-            # composition needed; slow loops just track a slower reference.
-            arm_joints = action_np[:7]
-            arms[0]["goal"] = action_np[7:9]
-            t0 = time.perf_counter()
-            arm_stub.SendJointCommand(arm_pb2.JointCommand(joint_positions=arm_joints.tolist()))
-            t_arm += time.perf_counter() - t0
+            # [arm_q, proximal, distal] per arm — absolute, no composition
+            # needed; slow loops just track a slower reference.
+            for arm, block in zip(arms, np.split(action_np, len(arms))):
+                arm["goal"] = block[-2:]
+                t0 = time.perf_counter()
+                arm["arm_stub"].SendJointCommand(arm_pb2.JointCommand(joint_positions=block[:-2].tolist()))
+                t_arm += time.perf_counter() - t0
             n_ticks = 1
         else:
             now = time.perf_counter()
@@ -2871,12 +2871,9 @@ def main():
                  else tuple(args.start_gripper) for i in range(n_arms)]
 
     if not args.policy_addr:
-        joint_mode = resolve_action_space(action_dim, arm_dof, chunk_relative,
+        joint_mode = resolve_action_space(action_dim // n_arms, arm_dof, chunk_relative,
                                           args.checkpoint)
-        use_relative_proprio = (state_dim > 2) and not joint_mode
-        if arms and joint_mode:
-            raise SystemExit("Multi-arm checkpoints are Cartesian (per-step deltas or "
-                             "chunk-relative). Joint space is single-arm only.")
+        use_relative_proprio = (state_dim > 2 * n_arms) and not joint_mode
         logger.info(
             f"Policy: action_space={'joint' if joint_mode else 'cartesian'}, "
             f"state_dim={state_dim}, action_dim={action_dim}, "
